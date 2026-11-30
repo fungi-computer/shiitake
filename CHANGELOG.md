@@ -1,5 +1,15 @@
 # @fungi.computer/shiitake
 
+## 0.24.7
+
+### Patch Changes
+
+- Updated dependencies
+  - @fungi.computer/agar@0.31.0
+  - @fungi.computer/mycelium@0.5.11
+  - @fungi.computer/knapsack@0.4.42
+  - @fungi.computer/veil@0.11.23
+
 ## 0.24.6
 
 ### Patch Changes
