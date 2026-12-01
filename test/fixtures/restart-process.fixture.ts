@@ -379,6 +379,7 @@ const agent = await makeAgent({
   ...dependencies,
   store,
   runtime: runtime.runtime,
+  compaction: mode === "finish-summary" ? { keepRecentTokens: 1_000_000 } : {},
   tools: {
     ...dependencies.tools,
     recoverInterruptedTool: ({ sessionId, call }) => {
@@ -397,7 +398,12 @@ const agent = await makeAgent({
     },
   },
   model: {
-    acquire: async () => {
+    acquire: async (request) => {
+      if (
+        mode === "finish-summary" &&
+        request.preference?.modelId !== faux.model.id
+      )
+        throw new Error("The summary model selection was not recovered");
       if (mode === "paused")
         throw new Error("Host model acquisition is paused");
       const acquired = await dependencies.model.acquire();
@@ -423,6 +429,21 @@ const agent = await makeAgent({
             : acquired.release,
         stream: (model, context, options) => {
           requests += 1;
+          if (
+            (mode === "crash-summary" && requests === 2) ||
+            mode === "crash-summary-resume" ||
+            (mode === "finish-summary" && requests === 1)
+          )
+            appendFileSync(
+              databasePath + ".summary-requests",
+              JSON.stringify({
+                model: model.id,
+                messages: context.messages.map((message) => ({
+                  role: message.role,
+                  content: message.content,
+                })),
+              }) + "\n",
+            );
           if (
             exhaustZero ||
             exhaustOne ||

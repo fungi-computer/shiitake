@@ -71,6 +71,11 @@ it(
       await killed(path, "crash-summary", "model-started");
       for (let recovery = 0; recovery < 2; recovery += 1)
         await killed(path, "crash-summary-resume", "model-started");
+      const requests = (await readFile(path + ".summary-requests", "utf8"))
+        .trim()
+        .split("\n");
+      expect(requests).toHaveLength(3);
+      expect(new Set(requests).size).toBe(1);
       const snapshot = await finished(path);
       expect(snapshot.terminals.at(-1)).toMatchObject({
         outcome: "interrupted",
@@ -108,6 +113,35 @@ it(
       } finally {
         fixture.close();
       }
+    }),
+  60_000,
+);
+
+it(
+  "repeats the pinned summary range and model after a crash despite changed budgets",
+  () =>
+    withDatabase(async (path) => {
+      await killed(path, "crash-summary", "model-started");
+      const fixture = createNativeSqliteOwnerFixture(path);
+      try {
+        const rows = woodstock.readSelectedPath(fixture.owner, {
+          sessionId: "restart",
+        });
+        expect(
+          rows.filter(({ entry }) => entry.kind === "compaction_selection"),
+        ).toHaveLength(1);
+        expect(
+          rows.some(({ entry }) => entry.kind === "compaction_checkpoint"),
+        ).toBe(false);
+      } finally {
+        fixture.close();
+      }
+      expectVerifiedAnswer(await finished(path, "finish-summary"));
+      const requests = (await readFile(path + ".summary-requests", "utf8"))
+        .trim()
+        .split("\n");
+      expect(requests).toHaveLength(2);
+      expect(requests[1]).toBe(requests[0]);
     }),
   60_000,
 );

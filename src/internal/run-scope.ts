@@ -43,6 +43,7 @@ import {
 } from "./run-failure-reason.js";
 import {
   isCompactCommand,
+  unsettledCompactionCheckpoint,
   jsonValueCodec,
   openMuleRecorder,
   readSessionGrants,
@@ -98,11 +99,15 @@ function acquireRunModel(
   prepared: PreparedSessionRun,
   custody: RunCustody,
 ) {
+  const checkpoint = unsettledCompactionCheckpoint(prepared.path);
   return acquireOwnedModel(
     options.model
       .acquire({
         sessionId: prepared.command.sessionId,
-        preference: prepared.modelPreference,
+        preference:
+          checkpoint?.kind === "compaction_selection"
+            ? checkpoint.model
+            : prepared.modelPreference,
       })
       .pipe(
         Effect.map((model) => ({
@@ -342,6 +347,7 @@ export function runAcceptedCommand(
         sessionId: prepared.command.sessionId,
         workId: prepared.command.entry.workId,
         model: acquired.model,
+        reasoning: prepared.modelPreference?.reasoning,
         stream: acquired.stream,
         handoff: compactionHandoff,
         settings,
@@ -564,6 +570,7 @@ export function runAcceptedCompaction(
         sessionId: prepared.command.sessionId,
         workId: entry.workId,
         model: acquired.model,
+        reasoning: prepared.modelPreference?.reasoning,
         stream: acquired.stream,
         handoff: compactionHandoff,
         settings: openCompactionSettings(options.compaction)(acquired.model),

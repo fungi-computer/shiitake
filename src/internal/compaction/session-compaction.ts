@@ -55,6 +55,7 @@ import {
   operatorContextMessage,
   placeCompactionTransition,
   appendCompactionCheckpointOwned,
+  appendCompactionSelectionOwned,
   unsettledCompactionCheckpoint,
   promptCommand,
   readSessionContextPath,
@@ -64,6 +65,7 @@ import {
   type StoredSessionRow,
 } from "../woodstock/index.js";
 import type { SqliteOwner } from "../contracts.js";
+import type { ModelPreference } from "../model-preference.js";
 import {
   redactOwnedText,
   retainedOutput,
@@ -178,6 +180,7 @@ export type SessionCompactionInput = Readonly<{
   sessionId: string;
   workId: string;
   model: Model<Api>;
+  reasoning?: ModelPreference["reasoning"];
   stream?: MuleStreamFunction | undefined;
   cleanup?: CompactionCleanup | undefined;
   handoff?: CompactionHandoffV0 | undefined;
@@ -205,6 +208,7 @@ type CommitInput = Pick<
   | "sessionId"
   | "workId"
   | "model"
+  | "reasoning"
   | "stream"
   | "handoff"
   | "settings"
@@ -238,10 +242,49 @@ function tokensAfterCompaction(
   );
 }
 
-/** The stored checkpoint a crash could leave: a completed summary, pinned. */
+/** The selection or completed summary a crash could leave pinned. */
 type CompactionCheckpoint = NonNullable<
   ReturnType<typeof unsettledCompactionCheckpoint>
 >;
+
+/** Pin only references and policy; source messages remain in their existing rows. */
+function pinSelection(
+  input: CommitInput,
+  preparation: CompactionPreparation,
+  request: CommitRequest,
+  contextRevision: string,
+): Effect.Effect<StoredSessionRow, ShiitakeError> {
+  const entry: Extract<
+    StoredSessionRow["entry"],
+    { kind: "compaction_selection" }
+  > = {
+    kind: "compaction_selection",
+    workId: input.workId,
+    trigger: request.trigger,
+    resumesRun: request.resumesRun,
+    head: preparation.firstKeptEntryId,
+    contextRevision,
+    model: {
+      providerId: input.model.provider,
+      modelId: input.model.id,
+      reasoning: input.reasoning,
+    },
+    prefixMessages: preparation.turnPrefixMessages.length,
+    tokensBefore: preparation.tokensBefore,
+    settings: preparation.settings,
+  };
+  return Effect.try({
+    try: () =>
+      appendCompactionSelectionOwned(input.store, {
+        sessionId: input.sessionId,
+        entry:
+          request.instructions === undefined
+            ? entry
+            : { ...entry, instructions: request.instructions },
+      }),
+    catch: () => runtimeFailure("Woodstock compaction selection append failed"),
+  });
+}
 
 /**
  * Pin a finished summary on the lineage before its handoff and placement, so a
@@ -275,9 +318,9 @@ function pinSummary(
 }
 
 /**
- * Place the summary a crash left pinned, without another model call. The cut is
- * the one pinned: its preparation is rebuilt from the rows the summary saw, and
- * a cut that no longer matches or lies off the lineage is dropped as stale.
+ * Rebuild the pinned range. An unfinished selection requests its summary again;
+ * a finished checkpoint proceeds directly to handoff. A cut off the current
+ * lineage is dropped as stale.
  */
 function recoverCheckpoint(
   input: CommitInput,
@@ -285,34 +328,91 @@ function recoverCheckpoint(
   checkpoint: CompactionCheckpoint,
   request: CommitRequest,
 ): Effect.Effect<CompactionContext | undefined, ShiitakeError> {
-  const result: SummarizedResult = {
-    // The pinned summary was redacted before it was stored.
-    summary: retainedOutput({ text: checkpoint.summary }),
-    firstKeptEntryId: checkpoint.head,
-    tokensBefore: checkpoint.tokensBefore,
-    usage: checkpoint.usage,
-    details: checkpoint.details,
-  };
+  const selection =
+    checkpoint.kind === "compaction_selection"
+      ? checkpoint
+      : path
+          .map(({ entry }) => entry)
+          .reverse()
+          .find(
+            (entry) =>
+              entry.kind === "compaction_selection" &&
+              entry.contextRevision === checkpoint.contextRevision &&
+              entry.head === checkpoint.head,
+          );
+  const pinnedSelection =
+    selection?.kind === "compaction_selection" ? selection : undefined;
   const seen = path.findIndex(({ id }) => id === checkpoint.contextRevision);
   const preparation =
     seen < 0
       ? undefined
       : prepareCompaction(
           sourceEntries(path.slice(0, seen + 1), input.workId),
-          input.settings,
+          pinnedSelection?.settings ?? input.settings,
+          pinnedSelection,
         );
-  if (preparation?.firstKeptEntryId !== checkpoint.head)
-    return recordDropped(input, result, "stale");
-  return handOffPinned(
-    input,
-    preparation,
-    result,
-    checkpoint.contextRevision,
-  ).pipe(
-    Effect.flatMap((handedOff) =>
-      handedOff === undefined
-        ? Effect.succeed(undefined)
-        : appendPlaced(input, handedOff, request),
+  return Effect.gen(function* () {
+    beginCompactionActivity(input.store, input.sessionId, checkpoint.trigger);
+    if (preparation?.firstKeptEntryId !== checkpoint.head) {
+      yield* writeNotice(input, {
+        sessionId: input.sessionId,
+        workId: input.workId,
+        trigger: checkpoint.trigger,
+        result: "stale",
+        usage:
+          checkpoint.kind === "compaction_checkpoint"
+            ? checkpoint.usage
+            : undefined,
+      });
+      return undefined;
+    }
+    let result: SummarizedResult;
+    if (checkpoint.kind === "compaction_selection") {
+      if (
+        input.model.provider !== checkpoint.model.providerId ||
+        input.model.id !== checkpoint.model.modelId
+      )
+        return yield* Effect.fail(
+          new ShiitakeError(
+            "model",
+            "rejected",
+            "The selected compaction model is unavailable",
+          ),
+        );
+      result = yield* redactedSummary(input.store, (redact) =>
+        compact(
+          preparation,
+          input.model,
+          redact,
+          input.stream,
+          checkpoint.instructions,
+          input.cleanup,
+        ),
+      );
+      yield* pinSummary(input, result, checkpoint, checkpoint.contextRevision);
+    } else {
+      result = {
+        summary: retainedOutput({ text: checkpoint.summary }),
+        firstKeptEntryId: checkpoint.head,
+        tokensBefore: checkpoint.tokensBefore,
+        usage: checkpoint.usage,
+        details: checkpoint.details,
+      };
+    }
+    const handedOff = yield* handOffPinned(
+      input,
+      preparation,
+      result,
+      checkpoint.contextRevision,
+    );
+    return handedOff === undefined
+      ? undefined
+      : yield* appendPlaced(input, handedOff, request);
+  }).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        endCompactionActivity(input.store, input.sessionId);
+      }),
     ),
   );
 }
@@ -377,6 +477,12 @@ function commitCompactionEffect(
     if (preparation === undefined) return undefined;
     const expected = path.at(-1);
     if (expected === undefined) return undefined;
+    const selected = yield* pinSelection(
+      input,
+      preparation,
+      request,
+      expected.id,
+    );
     const result = yield* redactedSummary(input.store, (redact) =>
       compact(
         preparation,
@@ -391,7 +497,7 @@ function commitCompactionEffect(
     const receipt = yield* handOff(input, preparation, result, expected.id);
     return yield* appendSummary(
       input,
-      [...path, pinned],
+      [...path, selected, pinned],
       result,
       request,
       expected.id,
@@ -698,7 +804,7 @@ function forkBackground(
   input: SessionCompactionInput,
   scope: Scope.Scope,
   path: readonly StoredSessionRow[],
-): Effect.Effect<BackgroundSlot | undefined> {
+): Effect.Effect<BackgroundSlot | undefined, ShiitakeError> {
   const tail = path.at(-1);
   const preparation = prepareCompaction(
     sourceEntries(path, input.workId),
@@ -706,8 +812,14 @@ function forkBackground(
   );
   if (tail === undefined || preparation === undefined)
     return Effect.succeed(undefined);
-  return claimSlot(input.store, scope, (handBack) =>
-    summarize(input, preparation, tail.id, handBack),
+  return pinSelection(input, preparation, thresholdRequest, tail.id).pipe(
+    Effect.andThen(
+      claimSlot<BackgroundSummary, ShiitakeError>(
+        input.store,
+        scope,
+        (handBack) => summarize(input, preparation, tail.id, handBack),
+      ),
+    ),
   );
 }
 
@@ -1191,6 +1303,7 @@ export function compactSession(
     | "sessionId"
     | "workId"
     | "model"
+    | "reasoning"
     | "stream"
     | "cleanup"
     | "handoff"

@@ -4084,6 +4084,23 @@ export function readRecentFailedRuns(
     });
 }
 
+/** Commit the range and secret-free model identity before summarization. */
+export function appendCompactionSelectionOwned(
+  owner: SqliteOwner,
+  input: Readonly<{
+    sessionId: string;
+    entry: Extract<StoredSessionEntry, { kind: "compaction_selection" }>;
+  }>,
+): StoredSessionRow {
+  return owner.transactionSync(() =>
+    appendSessionEntry(owner, {
+      sessionId: input.sessionId,
+      id: sessionIds.fact.generate(),
+      entry: input.entry,
+    }),
+  );
+}
+
 /** One finished summary, pinned before its handoff and placement. */
 export type CompactionCheckpointInput = Readonly<{
   sessionId: string;
@@ -4128,21 +4145,34 @@ export function appendCompactionCheckpointOwned(
 }
 
 /**
- * The newest pinned summary nothing has settled yet: no later placed
- * compaction and no later notice on the lineage. A crash between the summary
- * and its placement leaves exactly this.
+ * The newest selection or summary not settled by placement, a notice or work
+ * completion. A crash leaves the unfinished attempt on the selected lineage.
  */
 export function unsettledCompactionCheckpoint(
   path: readonly StoredSessionRow[],
 ):
-  | Extract<StoredSessionRow["entry"], { kind: "compaction_checkpoint" }>
+  | Extract<
+      StoredSessionRow["entry"],
+      { kind: "compaction_checkpoint" | "compaction_selection" }
+    >
   | undefined {
+  const settledWorks = new Set<string>();
   for (let index = path.length - 1; index >= 0; index -= 1) {
     const entry = path[index]?.entry;
     if (entry === undefined) continue;
     if (entry.kind === "compaction" || entry.kind === "compaction_notice")
       return undefined;
-    if (entry.kind === "compaction_checkpoint") return entry;
+    if (entry.kind === "cancellation") settledWorks.add(entry.targetWorkId);
+    if (
+      entry.kind === "work_terminal" ||
+      (entry.kind === "run_terminal" && entry.outcome === "cancelled")
+    )
+      settledWorks.add(entry.workId);
+    if (
+      entry.kind === "compaction_checkpoint" ||
+      entry.kind === "compaction_selection"
+    )
+      return settledWorks.has(entry.workId) ? undefined : entry;
   }
   return undefined;
 }

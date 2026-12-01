@@ -1,5 +1,13 @@
 # @fungi.computer/shiitake
 
+## 0.24.8
+
+### Patch Changes
+
+- Changes since 0.24.7:
+
+  - fix(shiitake): pin compaction selection before summarization
+
 ## 0.24.7
 
 ### Patch Changes

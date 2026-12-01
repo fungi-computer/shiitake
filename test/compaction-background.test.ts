@@ -42,6 +42,7 @@ import {
 } from "../src/internal/woodstock/index.js";
 import {
   readSelectedPath,
+  unsettledCompactionCheckpoint,
   type StoredSessionRow,
 } from "../src/internal/woodstock/session-store.js";
 import { requireAcceptedWorkId } from "./fixtures/accepted-work.fixture.js";
@@ -271,6 +272,14 @@ function harness(
   };
   const dispatch: FauxResponseFactory = async (context, options) => {
     if (isSummaryRequest(context)) {
+      const selection = readSelectedPath(fixture.owner, { sessionId })
+        .slice()
+        .reverse()
+        .find(({ entry }) => entry.kind === "compaction_selection");
+      expect(selection?.entry).toMatchObject({
+        kind: "compaction_selection",
+        model: { providerId: faux.model.provider, modelId: faux.model.id },
+      });
       summaryRequests.push(context);
       contextReadsAtFork ??= contextReads;
       active += 1;
@@ -607,7 +616,7 @@ it("(b) drops a held summary as a stale notice when a later head was committed",
   }
 }, 30_000);
 
-it("(c) cancelling the run leaves no entry, no notice and no activity", async () => {
+it("(c) cancelling the run settles its selection without a placed summary, notice or activity", async () => {
   const cancelPoint = deferred();
   const scenario = harness({
     script: (run, _request, signal) => {
@@ -635,6 +644,7 @@ it("(c) cancelling the run leaves no entry, no notice and no activity", async ()
     await session.abort();
     await running;
     expect(scenario.summaryAborted()).toBe(true);
+    expect(unsettledCompactionCheckpoint(selected(scenario))).toBeUndefined();
     expect(compactionRows(scenario)).toEqual([]);
     expect(noticeRows(scenario)).toEqual([]);
     expect(readProcessCompaction(scenario.owner, sessionId)).toBeNull();

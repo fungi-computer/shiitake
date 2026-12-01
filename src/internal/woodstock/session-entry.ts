@@ -513,6 +513,25 @@ const StoredSessionEntrySchema = Schema.Union([
       ),
     }),
   }),
+  // The immutable selection committed before opening the summary request.
+  Schema.Struct({
+    ...common,
+    kind: Schema.Literal("compaction_selection"),
+    trigger: CompactionTriggerSchema,
+    resumesRun: Schema.Boolean,
+    head: boundedId,
+    contextRevision: boundedId,
+    model: ModelPreferenceSchema,
+    prefixMessages: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    tokensBefore: Schema.Number,
+    settings: Schema.Struct({
+      enabled: Schema.Boolean,
+      reserveTokens: Schema.Number,
+      keepRecentTokens: Schema.Number,
+      backgroundTokens: Schema.Number,
+    }),
+    instructions: Schema.optionalKey(CompactionInstructionsSchema),
+  }),
   // A finished summary pinned before its handoff and placement (Pi Durable's
   // committed summary result). It has no model contribution: reopening after a
   // crash places this summary instead of paying for another one. Placement

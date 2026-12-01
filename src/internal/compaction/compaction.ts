@@ -278,6 +278,11 @@ function findCutPoint(
 export function prepareCompaction(
   entries: readonly CompactionSourceEntry[],
   settings: CompactionSettings,
+  selection?: Readonly<{
+    head: string;
+    prefixMessages: number;
+    tokensBefore: number;
+  }>,
 ): CompactionPreparation | undefined {
   const last = entries.at(-1);
   if (last?.kind === "compaction") return undefined;
@@ -299,13 +304,22 @@ export function prepareCompaction(
   const visible = entries.flatMap((entry, index) =>
     entry.kind === "message" && index >= boundaryStart ? [entry] : [],
   );
-  const tokensBefore = estimateContextTokens(contextMessages(entries)).tokens;
-  const cut = findCutPoint(
-    visible,
-    0,
-    visible.length,
-    settings.keepRecentTokens,
-  );
+  const tokensBefore =
+    selection?.tokensBefore ??
+    estimateContextTokens(contextMessages(entries)).tokens;
+  const pinnedIndex =
+    selection === undefined
+      ? -1
+      : visible.findIndex(({ id }) => id === selection.head);
+  const cut =
+    selection === undefined
+      ? findCutPoint(visible, 0, visible.length, settings.keepRecentTokens)
+      : {
+          firstKeptEntryIndex: pinnedIndex,
+          isSplitTurn: selection.prefixMessages > 0,
+          turnStartIndex: pinnedIndex - selection.prefixMessages,
+        };
+  if (selection !== undefined && cut.turnStartIndex < 0) return undefined;
   const firstKept = visible[cut.firstKeptEntryIndex];
   if (firstKept?.kind !== "message") return undefined;
   const historyEnd = cut.isSplitTurn

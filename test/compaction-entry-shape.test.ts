@@ -273,3 +273,43 @@ it("retains a failed notice's known usage and diagnostic after SQLite reopen", (
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+it("reopens a seeded completed checkpoint written before selection facts existed", () => {
+  const directory = mkdtempSync(join(tmpdir(), "compaction-old-checkpoint-"));
+  const path = join(directory, "store.sqlite");
+  const entry = {
+    kind: "compaction_checkpoint" as const,
+    workId: "work",
+    trigger: "threshold" as const,
+    resumesRun: false,
+    head: "kept",
+    contextRevision: "tail",
+    summary: "retained summary",
+    tokensBefore: 100,
+    usage,
+    details: { readFiles: [], modifiedFiles: [] },
+  };
+  const first = createNativeSqliteOwnerFixture(path);
+  try {
+    Effect.runSync(prepareWoodstockSchema(first.owner));
+    woodstock.appendSessionEntry(first.owner, {
+      sessionId: "seeded-checkpoint",
+      id: "checkpoint",
+      entry: retainedOutput(entry),
+    });
+  } finally {
+    first.close();
+  }
+  const reopened = createNativeSqliteOwnerFixture(path);
+  try {
+    Effect.runSync(prepareWoodstockSchema(reopened.owner));
+    const rows = woodstock.readSelectedPath(reopened.owner, {
+      sessionId: "seeded-checkpoint",
+    });
+    expect(woodstock.unsettledCompactionCheckpoint(rows)).toEqual(entry);
+    expect(woodstock.buildSessionContext(rows)).toEqual([]);
+  } finally {
+    reopened.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
