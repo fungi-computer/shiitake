@@ -43,6 +43,7 @@ import {
 } from "./run-failure-reason.js";
 import {
   isCompactCommand,
+  appendCompactionNotice,
   unsettledCompactionCheckpoint,
   jsonValueCodec,
   openMuleRecorder,
@@ -99,17 +100,43 @@ function acquireRunModel(
   prepared: PreparedSessionRun,
   custody: RunCustody,
 ) {
-  const checkpoint = unsettledCompactionCheckpoint(prepared.path);
-  return acquireOwnedModel(
-    options.model
+  return Effect.gen(function* () {
+    const checkpoint = unsettledCompactionCheckpoint(prepared.path);
+    const sessionId = prepared.command.sessionId;
+    let path = prepared.path;
+    const selected = checkpoint?.kind === "compaction_selection";
+    const acquire = options.model
       .acquire({
-        sessionId: prepared.command.sessionId,
-        preference:
-          checkpoint?.kind === "compaction_selection"
-            ? checkpoint.model
-            : prepared.modelPreference,
+        sessionId,
+        preference: selected ? checkpoint.model : prepared.modelPreference,
       })
       .pipe(
+        Effect.catch((error) => {
+          if (!selected) return Effect.fail(error);
+          return Effect.gen(function* () {
+            const notice = yield* Effect.try({
+              try: () =>
+                appendCompactionNotice(options.store, {
+                  sessionId,
+                  workId: checkpoint.workId,
+                  trigger: checkpoint.trigger,
+                  result: "failed",
+                  diagnostic: `${error.message}; the next compaction will select again`,
+                }),
+              catch: () =>
+                new ShiitakeError(
+                  "store",
+                  "rejected",
+                  "Compaction notice could not be recorded",
+                ),
+            });
+            path = [...path, notice];
+            return yield* options.model.acquire({
+              sessionId,
+              preference: prepared.modelPreference,
+            });
+          });
+        }),
         Effect.map((model) => ({
           ...model,
           release: boundedRunFinalizer(
@@ -119,8 +146,10 @@ function acquireRunModel(
             custody,
           ),
         })),
-      ),
-  );
+      );
+    const acquired = yield* acquireOwnedModel(acquire);
+    return { acquired, path };
+  });
 }
 
 const toolSetupMessages = {
@@ -282,7 +311,11 @@ export function runAcceptedCommand(
       // port that is down fails the run with a typed, persistable reason.
       yield* loadSessionRedaction(options.store);
       // Preparatory ports have returned and instruction release is owned.
-      const acquired = yield* acquireRunModel(options, prepared, custody);
+      const { acquired, path } = yield* acquireRunModel(
+        options,
+        prepared,
+        custody,
+      );
       const tools = yield* acquiredTools(
         options,
         prepared.command.sessionId,
@@ -351,7 +384,7 @@ export function runAcceptedCommand(
         stream: acquired.stream,
         handoff: compactionHandoff,
         settings,
-        path: prepared.path,
+        path,
         messages: prepared.messages,
         resuming: resume !== undefined,
         run: (workingMessages, betweenTurns) => {
@@ -557,7 +590,11 @@ export function runAcceptedCompaction(
   return Effect.scoped(
     Effect.gen(function* () {
       yield* loadSessionRedaction(options.store);
-      const acquired = yield* acquireRunModel(options, prepared, custody);
+      const { acquired, path } = yield* acquireRunModel(
+        options,
+        prepared,
+        custody,
+      );
       const entry = prepared.command.entry;
       return yield* compactSession({
         cleanup: {
@@ -574,7 +611,7 @@ export function runAcceptedCompaction(
         stream: acquired.stream,
         handoff: compactionHandoff,
         settings: openCompactionSettings(options.compaction)(acquired.model),
-        path: prepared.path,
+        path,
         instructions: isCompactCommand(entry) ? entry.instructions : undefined,
       });
     }),

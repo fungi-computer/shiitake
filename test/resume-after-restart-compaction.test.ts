@@ -145,3 +145,88 @@ it(
     }),
   60_000,
 );
+
+it(
+  "settles an unavailable pinned model once and reselects compaction with the current model",
+  () =>
+    withDatabase(async (path) => {
+      await killed(path, "crash-summary", "model-started");
+      expectVerifiedAnswer(await finished(path, "unavailable-summary"));
+      const acquisitions = (await readFile(path + ".acquisitions", "utf8"))
+        .trim()
+        .split("\n");
+      expect(acquisitions).toHaveLength(2);
+      expect(acquisitions[0]).toContain('"modelId":"faux-1"');
+      expect(acquisitions[1]).toBe("null");
+      const fixture = createNativeSqliteOwnerFixture(path);
+      try {
+        const rows = woodstock.readSelectedPath(fixture.owner, {
+          sessionId: "restart",
+        });
+        const notices = rows.filter(
+          ({ entry }) => entry.kind === "compaction_notice",
+        );
+        expect(notices.map(({ entry }) => entry)).toEqual([
+          expect.objectContaining({
+            result: "failed",
+            diagnostic:
+              "Pinned model no longer exists; the next compaction will select again",
+          }),
+        ]);
+        const selections = rows.filter(
+          ({ entry }) => entry.kind === "compaction_selection",
+        );
+        expect(selections.map(({ entry }) => entry)).toMatchObject([
+          { model: { modelId: "faux-1" } },
+          { model: { modelId: "replacement" } },
+        ]);
+        expect(woodstock.unsettledCompactionCheckpoint(rows)).toBeUndefined();
+        expect(rows.some(({ entry }) => entry.kind === "compaction")).toBe(
+          true,
+        );
+      } finally {
+        fixture.close();
+      }
+      await finished(path, "unavailable-summary");
+      expect(
+        (await readFile(path + ".acquisitions", "utf8")).trim().split("\n"),
+      ).toHaveLength(2);
+    }),
+  60_000,
+);
+
+it(
+  "preserves the credential cause when pinned and current model acquisition fail",
+  () =>
+    withDatabase(async (path) => {
+      await killed(path, "crash-summary", "model-started");
+      const snapshot = await finished(path, "credentials-summary");
+      expectOutcome(snapshot, "failed");
+      expect(snapshot.terminals.at(-1)).toMatchObject({
+        diagnostic: "model:rejected: Could not read your saved sign-in",
+      });
+      const fixture = createNativeSqliteOwnerFixture(path);
+      try {
+        const rows = woodstock.readSelectedPath(fixture.owner, {
+          sessionId: "restart",
+        });
+        const notices = rows.filter(
+          ({ entry }) => entry.kind === "compaction_notice",
+        );
+        expect(notices.map(({ entry }) => entry)).toEqual([
+          expect.objectContaining({
+            result: "failed",
+            diagnostic:
+              "Could not read your saved sign-in; the next compaction will select again",
+          }),
+        ]);
+        expect(woodstock.unsettledCompactionCheckpoint(rows)).toBeUndefined();
+      } finally {
+        fixture.close();
+      }
+      expect(
+        (await readFile(path + ".acquisitions", "utf8")).trim().split("\n"),
+      ).toHaveLength(2);
+    }),
+  60_000,
+);

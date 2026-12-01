@@ -1,5 +1,14 @@
 # @fungi.computer/shiitake
 
+## 0.24.9
+
+### Patch Changes
+
+- Changes since 0.24.8:
+
+  - fix(shiitake): preserve the compaction acquisition failure cause
+  - fix(shiitake): settle unavailable compaction model selections
+
 ## 0.24.8
 
 ### Patch Changes

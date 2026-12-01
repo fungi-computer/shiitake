@@ -15,7 +15,7 @@ import {
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 import { requestMessages } from "./model-context.js";
-import { Shiitake } from "../../src/index.js";
+import { Shiitake, ShiitakeError } from "../../src/index.js";
 import { make as makeEffect } from "../../src/effect.js";
 import { openPromiseAgent } from "../../src/internal/promise-facade.js";
 import {
@@ -186,11 +186,18 @@ const faux = fauxModel(
     mode === "crash-summary" ||
     mode === "crash-summary-resume" ||
     mode === "finish-summary" ||
+    mode === "unavailable-summary" ||
     mode === "crash-pinned" ||
     mode === "finish-pinned" ||
     mode === "compact-recovered"
     ? {
-        models: [{ id: "faux-1", contextWindow: 30_000, maxTokens: 100_000 }],
+        models: [
+          {
+            id: mode === "unavailable-summary" ? "replacement" : "faux-1",
+            contextWindow: 30_000,
+            maxTokens: 100_000,
+          },
+        ],
         tokenSize: { min: 100, max: 100 },
       }
     : undefined,
@@ -310,7 +317,7 @@ if (mode === "finish-pinned")
       return fauxAssistantMessage("verified recovered context");
     },
   ]);
-if (mode === "finish-summary")
+if (mode === "finish-summary" || mode === "unavailable-summary")
   faux.setResponses([
     fauxAssistantMessage("restart summary"),
     fauxAssistantMessage("verified recovered context"),
@@ -399,6 +406,24 @@ const agent = await makeAgent({
   },
   model: {
     acquire: async (request) => {
+      if (mode === "unavailable-summary" || mode === "credentials-summary") {
+        appendFileSync(
+          databasePath + ".acquisitions",
+          JSON.stringify(request.preference ?? null) + "\n",
+        );
+        if (mode === "credentials-summary")
+          throw new ShiitakeError(
+            "model",
+            "rejected",
+            "Could not read your saved sign-in",
+          );
+        if (request.preference?.modelId === "faux-1")
+          throw new ShiitakeError(
+            "model",
+            "rejected",
+            "Pinned model no longer exists",
+          );
+      }
       if (
         mode === "finish-summary" &&
         request.preference?.modelId !== faux.model.id
