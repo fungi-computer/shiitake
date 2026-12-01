@@ -1,5 +1,14 @@
 # @fungi.computer/shiitake
 
+## 0.24.10
+
+### Patch Changes
+
+- @fungi.computer/agar@0.31.1
+  - @fungi.computer/mycelium@0.5.12
+  - @fungi.computer/knapsack@0.4.43
+  - @fungi.computer/veil@0.11.24
+
 ## 0.24.9
 
 ### Patch Changes
