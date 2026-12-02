@@ -1,5 +1,12 @@
 # @fungi.computer/shiitake
 
+## 0.24.12
+
+### Patch Changes
+
+- Updated dependencies
+  - @fungi.computer/agar@0.31.3
+
 ## 0.24.11
 
 ### Patch Changes
