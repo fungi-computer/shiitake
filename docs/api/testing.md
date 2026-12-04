@@ -24,10 +24,10 @@ new ScriptedToolCall(path, input): ScriptedToolCall;
 
 ###### Parameters
 
-| Parameter | Type                         | Description                                                             |
-| --------- | ---------------------------- | ----------------------------------------------------------------------- |
-| `path`    | `string`                     | `<alias>.<operation>` as the model would call it, e.g. `bookmarks.add`. |
-| `input`   | [`Json`](extensions.md#json) | -                                                                       |
+| Parameter | Type     | Description                                                             |
+| --------- | -------- | ----------------------------------------------------------------------- |
+| `path`    | `string` | `<alias>.<operation>` as the model would call it, e.g. `bookmarks.add`. |
+| `input`   | `Json`   | -                                                                       |
 
 ###### Returns
 
@@ -134,10 +134,10 @@ Script one model turn that calls an operation with this input.
 
 #### Parameters
 
-| Parameter | Type                         |
-| --------- | ---------------------------- |
-| `path`    | `string`                     |
-| `input`   | [`Json`](extensions.md#json) |
+| Parameter | Type     |
+| --------- | -------- |
+| `path`    | `string` |
+| `input`   | `Json`   |
 
 #### Returns
 
@@ -261,21 +261,20 @@ privileges. No submitted JavaScript is evaluated by this helper.
 `null`; `hasMore`: `boolean`; `oldestCursor?`: `string` \| `null`; `messages`:
 readonly `Readonly`\<\{ `requestId?`: ... \| ...; `meta?`: ... \| ...; `data?`:
 ... \| ...; `origin?`: ... \| ...; `id`: `string`; `sequence`: `number`;
-`commandId`: ... \| ...; `value`: [`ModelMessage`](client.md#modelmessage);
-\}\>[]; `terminals`: readonly `Readonly`\<\{ `commandId`: `string`; `outcome`:
-... \| ... \| ... \| ...; `sequence`: `number`; `diagnostic`: ... \| ...;
-`meta?`: ... \| ...; \}\>[]; `compactions?`: readonly `Readonly`\<\{ `id`: ...;
-`sequence`: ...; `at`: ...; `tokensBefore`: ...; `tokensAfter`: ...; `trigger`:
-...; \}\>[]; `compactionNotices?`: readonly `Readonly`\<\{ `id`: ...;
-`sequence`: ...; `at`: ...; `trigger`: ...; `result`: ...; `diagnostic`: ...;
-\}\>[]; `sandboxFailures?`: readonly `object`[]; `pending`:
-[`SessionPendingPrompts`](client.md#sessionpendingprompts); `activity`:
-[`SessionActivity`](client.md#sessionactivity); `progress`: \| `Readonly`\<\{
-`messageId`: `string`; `revision`: `number`; `text`: `string`; `thinking`:
-`string`; `textOffset`: `number`; `thinkingOffset`: `number`; `textTruncated`:
-`boolean`; `thinkingTruncated`: `boolean`; \}\> \| `null`; `toolOutput`:
-readonly `Readonly`\<\{ `toolCallId`: `string`; `revision`: `number`; `tail`:
-`string`; `droppedBytes`: `number`; `totalBytes`: `number`; \}\>[];
-`extensions`: [`SessionExtensionSlots`](client.md#sessionextensionslots);
-`attention`: readonly `object`[]; `context?`: `Readonly`\<\{ `tokens`: `number`;
-`window`: ... \| ...; \}\>; \}\>\>; `close`: () => `Promise`\<`void`\>; \}\>\>
+`commandId`: ... \| ...; `value`: `ModelMessage`; \}\>[]; `terminals`: readonly
+`Readonly`\<\{ `commandId`: `string`; `outcome`: ... \| ... \| ... \| ...;
+`sequence`: `number`; `diagnostic`: ... \| ...; `meta?`: ... \| ...; \}\>[];
+`compactions?`: readonly `Readonly`\<\{ `id`: ...; `sequence`: ...; `at`: ...;
+`tokensBefore`: ...; `tokensAfter`: ...; `trigger`: ...; \}\>[];
+`compactionNotices?`: readonly `Readonly`\<\{ `id`: ...; `sequence`: ...; `at`:
+...; `trigger`: ...; `result`: ...; `diagnostic`: ...; \}\>[];
+`sandboxFailures?`: readonly `object`[]; `pending`: `SessionPendingPrompts`;
+`activity`: `SessionActivity`; `progress`: \| `Readonly`\<\{ `messageId`:
+`string`; `revision`: `number`; `text`: `string`; `thinking`: `string`;
+`textOffset`: `number`; `thinkingOffset`: `number`; `textTruncated`: `boolean`;
+`thinkingTruncated`: `boolean`; \}\> \| `null`; `toolOutput`: readonly
+`Readonly`\<\{ `toolCallId`: `string`; `revision`: `number`; `tail`: `string`;
+`droppedBytes`: `number`; `totalBytes`: `number`; \}\>[]; `extensions`:
+`SessionExtensionSlots`; `attention`: readonly `object`[]; `context?`:
+`Readonly`\<\{ `tokens`: `number`; `window`: ... \| ...; \}\>; \}\>\>; `close`:
+() => `Promise`\<`void`\>; \}\>\>

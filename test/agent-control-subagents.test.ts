@@ -75,6 +75,15 @@ const hostDirectory: AgentControlDirectory = {
   open: () =>
     Promise.resolve({
       agent: {
+        capabilities: () =>
+          Promise.resolve({
+            deleteSession: true,
+            branch: true,
+            fork: true,
+            title: true,
+            modelPreference: true,
+            extensions: true,
+          }),
         createSession: () => Promise.resolve("session-new"),
         deleteSession: refusing,
         listSessions: refusing,

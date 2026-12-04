@@ -7,8 +7,8 @@ import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { fauxModel } from "@fungi.computer/mule/testing";
 
 import { createAgentControlSource } from "../src/agent-control.js";
-import { createShiitakeClient } from "../src/client.js";
-import { createShiitakeHttpRoutes } from "../src/http-routes.js";
+import { createSessionClient } from "@fungi.computer/session-wire";
+import { createSessionHttpRoutes } from "@fungi.computer/session-wire/http-routes";
 import type { SqliteOwner } from "../src/index.js";
 import { memoryHost } from "../src/testing.js";
 import { createNativeSqliteOwnerFixture } from "./fixtures/native-sqlite-owner.fixture.js";
@@ -85,15 +85,16 @@ it.each([false, true])(
           };
         },
       };
-      const routes = createShiitakeHttpRoutes(
+      const routes = createSessionHttpRoutes(
         observedAgent.session,
         host.agent.listSessions,
         host.agent.createSession,
         host.agent.deleteSession,
         () => host.agent.extensions,
+        () => host.agent.capabilities(),
       );
       const requests: string[] = [];
-      const client = createShiitakeClient({
+      const client = createSessionClient({
         baseUrl: "https://agent.internal",
         fetch: (input, init) => {
           const request = new Request(input, init);
@@ -229,14 +230,15 @@ it.each([
       },
     });
     const requests: string[] = [];
-    const routes = createShiitakeHttpRoutes(
+    const routes = createSessionHttpRoutes(
       host.agent.session,
       host.agent.listSessions,
       host.agent.createSession,
       host.agent.deleteSession,
       () => host.agent.extensions,
+      () => host.agent.capabilities(),
     );
-    const client = createShiitakeClient({
+    const client = createSessionClient({
       baseUrl: "https://agent.internal",
       fetch: (input, init) => {
         const request = new Request(input, init);
@@ -296,14 +298,15 @@ it.each([
 
 it("aborted and closed HTTP settlement reads release registrations without cancelling work", async () => {
   const host = await memoryHost();
-  const routes = createShiitakeHttpRoutes(
+  const routes = createSessionHttpRoutes(
     host.agent.session,
     host.agent.listSessions,
     host.agent.createSession,
     host.agent.deleteSession,
     () => host.agent.extensions,
+    () => host.agent.capabilities(),
   );
-  const client = createShiitakeClient({
+  const client = createSessionClient({
     baseUrl: "https://agent.internal",
     fetch: (input, init) =>
       Promise.resolve(routes.fetch(new Request(input, init))),

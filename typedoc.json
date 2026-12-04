@@ -5,8 +5,6 @@
   "entryPoints": [
     "src/index.ts",
     "src/effect.ts",
-    "src/client.ts",
-    "src/http.ts",
     "src/client-entry.ts",
     "src/agent-control.ts",
     "src/model-preference.ts",
@@ -22,14 +20,6 @@
   ],
   "tsconfig": "tsconfig.json",
   "out": "docs/api",
-  "intentionallyNotExported": [
-    "SessionCommandSchema",
-    "PromptCommandSchema",
-    "AbortCommandSchema",
-    "CancelCommandSchema",
-    "ShiitakeErrorBoundarySchema",
-    "ShiitakeErrorCauseSchema"
-  ],
   "requiredToBeDocumented": [
     "Enum",
     "EnumMember",

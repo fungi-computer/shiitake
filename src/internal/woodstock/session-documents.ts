@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import type { SqliteOwner } from "../contracts.js";
 import type { DocumentForkPolicyV0 } from "../../session-documents.js";
 import type { StoredSessionEntry } from "./session-entry.js";
-import { ShiitakeError } from "../../errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 
 const SpecRow = Schema.Struct({
   extension_id: Schema.String,

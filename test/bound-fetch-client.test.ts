@@ -1,8 +1,8 @@
 import { grantAll, recorderExtension } from "./fixtures/fixture-extensions.js";
 import { expect, it, vi } from "vitest";
-import { createShiitakeClient } from "../src/client.js";
+import { createSessionClient } from "@fungi.computer/session-wire";
 import { Shiitake } from "../src/index.js";
-import { createShiitakeHttpRoutes } from "../src/http-routes.js";
+import { createSessionHttpRoutes } from "@fungi.computer/session-wire/http-routes";
 import {
   compatibilityRunDependencies,
   createCompatibilityRuntimeHost,
@@ -17,19 +17,20 @@ it("uses the host-bound fetch for ordinary Agent and Session HTTP operations", a
     runtime: runtime.runtime,
     ...compatibilityRunDependencies(),
   });
-  const routes = createShiitakeHttpRoutes(
+  const routes = createSessionHttpRoutes(
     owner.session,
     owner.listSessions,
     owner.createSession,
     owner.deleteSession,
     () => owner.extensions,
+    () => owner.capabilities(),
   );
   const globalFetch = vi.fn(() =>
     Promise.reject(new Error("Public network is forbidden")),
   );
   vi.stubGlobal("fetch", globalFetch);
   const requests: string[] = [];
-  const client = createShiitakeClient({
+  const client = createSessionClient({
     baseUrl: "https://agent.internal",
     fetch: (input, init) => {
       const request = new Request(input, init);
@@ -38,6 +39,14 @@ it("uses the host-bound fetch for ordinary Agent and Session HTTP operations", a
     },
   });
   try {
+    expect(await client.capabilities()).toEqual({
+      deleteSession: true,
+      branch: true,
+      fork: true,
+      title: true,
+      modelPreference: true,
+      extensions: true,
+    });
     const sessionId = await client.createSession("bound-fetch-create-session");
     expect((await client.listSessions()).sessions).toEqual([
       expect.objectContaining({ sessionId, title: "", state: "done" }),
@@ -55,6 +64,7 @@ it("uses the host-bound fetch for ordinary Agent and Session HTTP operations", a
     ).rejects.toMatchObject({ boundary: "extensions", cause: "unavailable" });
     expect(globalFetch).not.toHaveBeenCalled();
     expect(requests).toEqual([
+      "/capabilities",
       "/sessions",
       "/sessions",
       `/sessions/${sessionId}`,
@@ -79,14 +89,15 @@ it("calls, lists and resumes rostered extensions through the existing client rou
     runtime: runtime.runtime,
     extensions: grantAll([recorderExtension()]),
   });
-  const routes = createShiitakeHttpRoutes(
+  const routes = createSessionHttpRoutes(
     owner.session,
     owner.listSessions,
     owner.createSession,
     owner.deleteSession,
     () => owner.extensions,
+    () => owner.capabilities(),
   );
-  const client = createShiitakeClient({
+  const client = createSessionClient({
     baseUrl: "https://agent.internal",
     fetch: (input, init) =>
       Promise.resolve(routes.fetch(new Request(input, init))),

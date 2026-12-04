@@ -1,12 +1,12 @@
 import * as Effect from "effect/Effect";
 
-import type { SessionContext } from "../client.js";
+import type { SessionContext } from "@fungi.computer/session-wire";
 import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import type { ShiitakeEffectOptions } from "./effect-contracts.js";
-import { reportCatchFailure } from "./failure.js";
+import { reportCatchFailure } from "@fungi.computer/session-wire/failure";
 import {
   buildSessionContext,
-  readSessionContextPath,
+  openSessionContextPathReader,
   readSessionModelPreference,
 } from "./woodstock/index.js";
 
@@ -21,16 +21,32 @@ const contextByOwner = new WeakMap<
   Map<string, CachedContext>
 >();
 
+const contextPathReaders = new WeakMap<
+  ShiitakeEffectOptions,
+  ReturnType<typeof openSessionContextPathReader>
+>();
+
+/** Release retained context rows when their Agent runtime closes. */
+export function releaseSessionContext(options: ShiitakeEffectOptions): void {
+  contextPathReaders.delete(options);
+  contextByOwner.delete(options);
+}
+
 /**
  * The context size compaction measures against the model's window, for the
  * Session's settled context: the next run starts from it. Null before the
  * Session has any context.
  */
 function settledContextTokens(
-  store: ShiitakeEffectOptions["store"],
+  options: ShiitakeEffectOptions,
   sessionId: string,
 ): number | null {
-  const path = readSessionContextPath(store, { sessionId });
+  let read = contextPathReaders.get(options);
+  if (read === undefined) {
+    read = openSessionContextPathReader(options.store);
+    contextPathReaders.set(options, read);
+  }
+  const path = read(sessionId);
   const messages = buildSessionContext(path);
   return messages.length === 0 ? null : estimateContextTokens(messages).tokens;
 }
@@ -91,14 +107,13 @@ export function prepareSessionContext(
     );
   }
 
-  // At most one cached whole-window read per Session, cursor, and
-  // preference: a late describe may publish only while this cursor still
-  // owns the cache entry. Reads before the tip bypass the cache and each read
-  // the whole window. A cold-cache connection also reads the whole kept
-  // window.
+  // At most one cached token figure per Session, cursor, and preference:
+  // a late describe may publish only while this cursor still owns the entry.
+  // Historical snapshots bypass this figure cache. The row reader can reuse
+  // completed entries; a cold reader decodes the whole kept window.
   let tokens: number | null;
   try {
-    tokens = settledContextTokens(options.store, sessionId);
+    tokens = settledContextTokens(options, sessionId);
   } catch (error) {
     reportCatchFailure("session-context.figure", error);
     return Effect.succeed(undefined);

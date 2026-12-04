@@ -21,11 +21,12 @@ import { requestMessages } from "./fixtures/model-context.js";
 import { make as makeShiitake } from "../src/effect.js";
 import type {
   RuntimeHostEffect,
-  ShiitakeError,
   SqliteCursor,
   SqliteOwner,
   SqliteValue,
 } from "../src/effect.js";
+import { type ShiitakeError } from "@fungi.computer/session-wire/errors";
+
 import { readSelectedPath } from "../src/internal/woodstock/session-store.js";
 import {
   createNativeSqliteOwnerFixture,

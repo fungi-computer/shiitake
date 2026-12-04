@@ -8,8 +8,8 @@ import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { fauxModel } from "@fungi.computer/mule/testing";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { createShiitakeClient } from "../src/client.js";
-import { createShiitakeHttpRoutes } from "../src/http-routes.js";
+import { createSessionClient } from "@fungi.computer/session-wire";
+import { createSessionHttpRoutes } from "@fungi.computer/session-wire/http-routes";
 import type { SessionRedactor } from "../src/index.js";
 import { openNodeShiitake } from "../src/node.js";
 
@@ -124,14 +124,15 @@ describe("secret_in_prompt intake refusal (Node, node:sqlite)", () => {
       load: () => Promise.resolve(vaultPort()),
     });
     const agent = host.agent;
-    const routes = createShiitakeHttpRoutes(
+    const routes = createSessionHttpRoutes(
       (id) => agent.session(id),
       agent.listSessions,
       agent.createSession,
       agent.deleteSession,
       () => agent.extensions,
+      () => agent.capabilities(),
     );
-    const client = createShiitakeClient({
+    const client = createSessionClient({
       baseUrl: "http://shiitake.test",
       fetch: (input, init) =>
         Promise.resolve(routes.request(new Request(input, init))),

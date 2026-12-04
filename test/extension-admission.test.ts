@@ -4,11 +4,14 @@ import { expect, it, vi } from "vitest";
 import {
   defineExtension,
   ExtensionActivationError,
-  ExtensionId,
-  type ExtensionCapabilityV0,
   type ExtensionRosterV0,
   type RosteredExtensionV0,
 } from "../src/extensions.js";
+import {
+  ExtensionId,
+  type ExtensionCapabilityV0,
+} from "@fungi.computer/session-wire/extension-contract";
+
 import { Shiitake } from "../src/index.js";
 import {
   compatibilityRunDependencies,

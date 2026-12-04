@@ -1,5 +1,5 @@
 import { nanoid } from "@fungi.computer/cairn";
-import { parseModelPreference } from "./model-preference.js";
+import { parseModelPreference } from "@fungi.computer/session-wire/model-preference";
 import type { BirdDogMail } from "@fungi.computer/bird-dog";
 import { acceptedNotice } from "@fungi.computer/bird-dog/effect";
 import { FungiMessageMetaSchema } from "@fungi.computer/agar/agents";
@@ -21,23 +21,30 @@ import type {
   ForkedSession,
   PromptCommand,
   SessionCommand,
-} from "../client.js";
-import { ShiitakeError } from "../errors.js";
-import type { ExtensionCommandCallerV0, Json } from "../extensions.js";
-import type { ModelPreference } from "./model-preference.js";
+} from "@fungi.computer/session-wire";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
+import {
+  type ExtensionCommandCallerV0,
+  type Json,
+} from "@fungi.computer/session-wire/extensions";
+
+import type { ModelPreference } from "@fungi.computer/session-wire/model-preference";
 import {
   decodeClientSettlementRequest,
   requireDecoded,
   decodeClientSessionCommand,
   decodeClientSessionId,
-} from "./client-boundary.js";
+} from "@fungi.computer/session-wire/client-boundary";
 import { refuseSecretInPrompt } from "./secret-intake.js";
 import type {
-  ShiitakeEffectAgent,
   ShiitakeEffectOwner,
   ShiitakeEffectOptions,
-  ShiitakeEffectSession,
 } from "./effect-contracts.js";
+import {
+  type SessionAgentEffect,
+  type SessionEffect,
+} from "@fungi.computer/session-wire/effect";
+
 import {
   openObservationKernel,
   publishAgentExecutionChange,
@@ -47,7 +54,7 @@ import { openSessionObservation } from "./session-observation.js";
 import { loadSessionRedaction } from "./redaction.js";
 import type { RuntimeCoordinator } from "./runtime-coordinator.js";
 import type { AdmitRequest } from "./admission-door.js";
-import { checkHostMeta } from "./host-meta.js";
+import { checkHostMeta } from "@fungi.computer/session-wire/host-meta";
 import {
   abortSession,
   cancelSession,
@@ -482,7 +489,7 @@ export function openCoordinator(
   const sessionFor = (
     sessionId: string,
     meta: Json | undefined,
-  ): ShiitakeEffectSession => {
+  ): SessionEffect => {
     function command(
       input: PromptCommand | CompactCommand,
     ): Effect.Effect<Accepted, ShiitakeError>;
@@ -677,7 +684,19 @@ export function openCoordinator(
       watch: (input) => sessionObservation.watch(sessionId, input),
     });
   };
-  const agent: ShiitakeEffectAgent = Object.freeze({
+  const agent: SessionAgentEffect = Object.freeze({
+    capabilities: runtime.assertOpen.pipe(
+      Effect.as(
+        Object.freeze({
+          deleteSession: true,
+          branch: true,
+          fork: true,
+          title: true,
+          modelPreference: true,
+          extensions: true,
+        }),
+      ),
+    ),
     createSession: (requestId) =>
       runtime.assertOpen.pipe(
         Effect.andThen(
@@ -698,8 +717,7 @@ export function openCoordinator(
         Effect.andThen(readSessionInbox(options.store, after)),
       ),
     extensions: agentExtensions(runtime),
-    session: (sessionId): ShiitakeEffectSession =>
-      sessionFor(sessionId, undefined),
+    session: (sessionId): SessionEffect => sessionFor(sessionId, undefined),
     close: runtime.beginClose.pipe(
       Effect.andThen(sessionObservation.close),
       Effect.andThen(observation.close),
@@ -722,7 +740,7 @@ export function openCoordinator(
           readSessionGrants(options.store, decoded),
         ),
     }),
-    withMeta: (meta: Json): ShiitakeEffectAgent =>
+    withMeta: (meta: Json): SessionAgentEffect =>
       Object.freeze({
         ...agent,
         session: (sessionId: string) => sessionFor(sessionId, meta),

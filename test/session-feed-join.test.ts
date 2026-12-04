@@ -5,7 +5,9 @@ import * as Scheduler from "effect/Scheduler";
 import * as Stream from "effect/Stream";
 import { setImmediate } from "node:timers/promises";
 import { expect, it, vi } from "vitest";
-import { make, type SessionFrame } from "../src/effect.js";
+import { make } from "../src/effect.js";
+import { type SessionFrame } from "@fungi.computer/session-wire";
+
 import {
   appendCompactionNotice,
   appendCompactionTransition,

@@ -7,9 +7,9 @@ import { z } from "zod";
 import {
   defineCollection,
   defineExtension,
-  type CommandsV0,
   type CommandHandlersV0,
 } from "../src/extensions.js";
+import { type CommandsV0 } from "@fungi.computer/session-wire/extension-contract";
 import { callTool, echoSystemPrompt, memoryHost } from "../src/testing.js";
 
 const assistantText = z.object({

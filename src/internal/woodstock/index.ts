@@ -1,5 +1,5 @@
 import type { SandboxFailureEvent } from "@fungi.computer/mycelium";
-import type { Json } from "../../extensions.js";
+import { type Json } from "@fungi.computer/session-wire/extensions";
 import type {
   AssistantMessage,
   MuleError,
@@ -18,15 +18,16 @@ import type {
   ReadOptions,
   SessionExtensionSlots,
   SessionSnapshot,
-} from "../../client.js";
+} from "@fungi.computer/session-wire";
 import { assistantTextBlocks } from "@fungi.computer/mule/assistant-text";
-import { ShiitakeError } from "../../errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import {
   decodeClientReadOptions,
   decodeClientSessionCreationRequestId,
   decodeClientSessionId,
-} from "../client-boundary.js";
-import type { CommandSettlement, SqliteOwner } from "../contracts.js";
+} from "@fungi.computer/session-wire/client-boundary";
+import type { SqliteOwner } from "../contracts.js";
+import { type CommandSettlement } from "@fungi.computer/session-wire";
 import { unavailableRunReason } from "../run-failure-reason.js";
 import { publishOwnerObservation } from "../observation-kernel.js";
 import { readColdSessionPageOwned } from "./cold-sessions.js";
@@ -621,7 +622,10 @@ export function readColdSessionPage(
 export function readSessionInbox(
   owner: SqliteOwner,
   after: string | undefined,
-): Effect.Effect<import("../../client.js").SessionSummaryPage, ShiitakeError> {
+): Effect.Effect<
+  import("@fungi.computer/session-wire").SessionSummaryPage,
+  ShiitakeError
+> {
   return storeEffect(() => readSessionInboxPage(owner, after));
 }
 
@@ -630,7 +634,7 @@ export function readStoredSessionAttention(
   owner: SqliteOwner,
   sessionId: string,
 ): Effect.Effect<
-  readonly import("../../client.js").SessionAttention[],
+  readonly import("@fungi.computer/session-wire").SessionAttention[],
   ShiitakeError
 > {
   return storeEffect(() => readSessionAttention(owner, sessionId));

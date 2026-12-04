@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
 import * as Schema from "effect/Schema";
-import { SessionSnapshotSchema } from "../src/client-wire.js";
+import { SessionSnapshotSchema } from "@fungi.computer/session-wire/client-wire";
 import {
   killed,
   finishedValue,

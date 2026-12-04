@@ -122,10 +122,9 @@ Bounded strict-after read of this Agent's changed inbox rows.
 
 ###### Returns
 
-`Promise`\<`Readonly`\<\{ `rows`: readonly ( \|
-[`SessionSummaryRow`](client.md#sessionsummaryrow) \| `Readonly`\<\{
-`sessionId`: `string`; `deleted`: `true`; \}\>)[]; `through`: `number`;
-`latest`: `number`; \}\>\>
+`Promise`\<`Readonly`\<\{ `rows`: readonly ( \| `SessionSummaryRow` \|
+`Readonly`\<\{ `sessionId`: `string`; `deleted`: `true`; \}\>)[]; `through`:
+`number`; `latest`: `number`; \}\>\>
 
 ##### readColdSessions()
 

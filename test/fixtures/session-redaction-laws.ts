@@ -12,7 +12,7 @@ import type {
   SessionSnapshot,
   SessionWatch,
   SubscribeOptions,
-} from "@fungi.computer/shiitake/client";
+} from "@fungi.computer/session-wire";
 
 /**
  * One unique, provider-shaped fake value. Each host's real Vault owner stores

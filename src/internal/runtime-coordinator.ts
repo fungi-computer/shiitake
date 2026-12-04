@@ -14,12 +14,12 @@ import * as Exit from "effect/Exit";
 import * as Cause from "effect/Cause";
 import { runFinalizerGraceMs, type RunCustody } from "./run-scope.js";
 
-import type { AgentRunningWork } from "../client.js";
+import type { AgentRunningWork } from "@fungi.computer/session-wire";
 import { readSessionPhase } from "./session-status.js";
 import { readOutstandingDelegationSync } from "../fleet.js";
 import type { GrantsDelivery } from "./contracts.js";
 import { publishAgentExecutionChange } from "./observation-kernel.js";
-import { ShiitakeError } from "../errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import {
   agentTurnRecovery,
   executeAcceptedRun,

@@ -15,16 +15,16 @@ import type {
   SessionCommand,
   SessionFrame,
   SessionSnapshot,
-  ShiitakeSession,
+  Session,
   SessionExtensionSlots,
-} from "../src/client.js";
-import { parseShiitakeError } from "../src/client.js";
-import type { Json } from "../src/extensions.js";
-import { ShiitakeError } from "../src/errors.js";
+} from "@fungi.computer/session-wire";
+import { parseShiitakeError } from "@fungi.computer/session-wire";
+import { type Json } from "@fungi.computer/session-wire/extensions";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import {
-  createShiitakeHttpRoutes,
-  type ShiitakeSessionResolver,
-} from "../src/http-routes.js";
+  createSessionHttpRoutes,
+  type SessionResolver,
+} from "@fungi.computer/session-wire/http-routes";
 import { idleActivity, sessionSnapshot } from "./fixtures/client.fixture.js";
 
 const accepted: Accepted = {
@@ -96,9 +96,7 @@ async function* framesAfter(
   yield* frames([]);
 }
 
-function makeSession(
-  overrides: Partial<ShiitakeSession> = {},
-): ShiitakeSession {
+function makeSession(overrides: Partial<Session> = {}): Session {
   return {
     address: "test://shiitake/sessions/demo-session",
     command: overrides.command ?? commandResult,
@@ -197,7 +195,7 @@ it("Hono routes generic extension commands, lists and resumes without naming a f
       return Promise.resolve({ ok: true });
     },
   };
-  const routes = createShiitakeHttpRoutes(
+  const routes = createSessionHttpRoutes(
     () =>
       makeSession({
         extension: (id) => ({
@@ -211,6 +209,15 @@ it("Hono routes generic extension commands, lists and resumes without naming a f
     () => Promise.resolve("fresh-session"),
     () => Promise.resolve(false),
     () => extensions,
+    () =>
+      Promise.resolve({
+        deleteSession: true,
+        branch: true,
+        fork: true,
+        title: true,
+        modelPreference: true,
+        extensions: true,
+      }),
   );
   const post = (path: string, body: string) =>
     routes.request(`http://shiitake.test${path}`, {
@@ -560,19 +567,28 @@ function fixtureSlot(value: Json): SessionExtensionSlots {
   };
 }
 
-function fixtureRoutes(resolveSession: ShiitakeSessionResolver) {
-  return createShiitakeHttpRoutes(
+function fixtureRoutes(resolveSession: SessionResolver) {
+  return createSessionHttpRoutes(
     resolveSession,
     () => Promise.resolve({ sessions: [], next: undefined }),
     () => Promise.resolve("fresh-session"),
     () => Promise.resolve(false),
     () => unusedExtensions,
+    () =>
+      Promise.resolve({
+        deleteSession: true,
+        branch: true,
+        fork: true,
+        title: true,
+        modelPreference: true,
+        extensions: true,
+      }),
   );
 }
 
 it("requires and forwards the Session creation request ID", async () => {
   const received: string[] = [];
-  const routes = createShiitakeHttpRoutes(
+  const routes = createSessionHttpRoutes(
     () => makeSession(),
     () => Promise.resolve({ sessions: [], next: undefined }),
     (requestId) => {
@@ -581,6 +597,15 @@ it("requires and forwards the Session creation request ID", async () => {
     },
     () => Promise.resolve(false),
     () => unusedExtensions,
+    () =>
+      Promise.resolve({
+        deleteSession: true,
+        branch: true,
+        fork: true,
+        title: true,
+        modelPreference: true,
+        extensions: true,
+      }),
   );
   const create = (body: string) =>
     routes.request("http://shiitake.test/sessions", {
@@ -606,7 +631,7 @@ it("requires and forwards the Session creation request ID", async () => {
 
 it("lists saved Sessions without resolving or creating a Session", async () => {
   const observed: (string | undefined)[] = [];
-  const routes = createShiitakeHttpRoutes(
+  const routes = createSessionHttpRoutes(
     () => {
       throw new Error("Discovery must not address a Session");
     },
@@ -628,6 +653,15 @@ it("lists saved Sessions without resolving or creating a Session", async () => {
     () => Promise.resolve("fresh-session"),
     () => Promise.resolve(false),
     () => unusedExtensions,
+    () =>
+      Promise.resolve({
+        deleteSession: true,
+        branch: true,
+        fork: true,
+        title: true,
+        modelPreference: true,
+        extensions: true,
+      }),
   );
   const response = await routes.request(
     "http://shiitake.test/sessions?after=earlier",
@@ -649,7 +683,7 @@ it("lists saved Sessions without resolving or creating a Session", async () => {
 
 it("rejects an invalid discovery cursor before reading the owner", async () => {
   let reads = 0;
-  const routes = createShiitakeHttpRoutes(
+  const routes = createSessionHttpRoutes(
     () => makeSession(),
     () => {
       reads += 1;
@@ -658,6 +692,15 @@ it("rejects an invalid discovery cursor before reading the owner", async () => {
     () => Promise.resolve("fresh-session"),
     () => Promise.resolve(false),
     () => unusedExtensions,
+    () =>
+      Promise.resolve({
+        deleteSession: true,
+        branch: true,
+        fork: true,
+        title: true,
+        modelPreference: true,
+        extensions: true,
+      }),
   );
   const response = await routes.request("http://shiitake.test/sessions?after=");
   expect(response.status).toBe(400);

@@ -8,117 +8,6 @@
 
 # index
 
-## Classes
-
-### ShiitakeError
-
-Sanitized failure from a parsed Shiitake boundary.
-
-#### Extends
-
-- `Error`
-
-#### Constructors
-
-##### Constructor
-
-```ts
-new ShiitakeError(
-   boundary,
-   category,
-   message,
-   requestId?,
-   cause?
-): ShiitakeError;
-```
-
-Construct a sanitized boundary failure.
-
-###### Parameters
-
-| Parameter    | Type                                                                                                                                                                                            | Description                                                                                                                        |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `boundary`   | \| `"contract"` \| `"extensions"` \| `"instructions"` \| `"model"` \| `"runtime"` \| `"store"` \| `"tools"`                                                                                     | Boundary that rejected the operation.                                                                                              |
-| `category`   | \| `"archived"` \| `"closed"` \| `"conflict"` \| `"incompatible"` \| `"invalid"` \| `"rejected"` \| `"unavailable"` \| `"state_reset_required"` \| `"storage_pressure"` \| `"secret_in_prompt"` | Safe category describing why it was rejected.                                                                                      |
-| `message`    | `string`                                                                                                                                                                                        | Human-readable message safe for callers to display.                                                                                |
-| `requestId?` | `string`                                                                                                                                                                                        | Request identity recoverable when a send may have reached the owner.                                                               |
-| `cause?`     | `unknown`                                                                                                                                                                                       | The original thrown value, kept for server-side diagnosis only. It is never serialized: the wire encoder copies named fields only. |
-
-###### Returns
-
-[`ShiitakeError`](#shiitakeerror)
-
-###### Overrides
-
-```ts
-Error.constructor;
-```
-
-#### Properties
-
-##### \_tag
-
-```ts
-readonly _tag: "ShiitakeError";
-```
-
-Stable runtime tag for typed Shiitake failures.
-
-##### cause
-
-```ts
-readonly cause:
-  | "archived"
-  | "closed"
-  | "conflict"
-  | "incompatible"
-  | "invalid"
-  | "rejected"
-  | "unavailable"
-  | "state_reset_required"
-  | "storage_pressure"
-  | "secret_in_prompt";
-```
-
-Safe category describing why it was rejected.
-
-###### Overrides
-
-```ts
-Error.cause;
-```
-
-##### underlying?
-
-```ts
-readonly optional underlying?: unknown;
-```
-
-Original cause retained only for server-side diagnosis.
-
-##### boundary
-
-```ts
-readonly boundary:
-  | "contract"
-  | "extensions"
-  | "instructions"
-  | "model"
-  | "runtime"
-  | "store"
-  | "tools";
-```
-
-Boundary that rejected the operation.
-
-##### requestId?
-
-```ts
-readonly optional requestId?: string;
-```
-
-Request identity recoverable when a send may have reached the owner.
-
 ## Type Aliases
 
 ### ColdSessionRow
@@ -162,49 +51,6 @@ A page request: `limit` is a whole number from 1 to 200 (default 50).
 
 ---
 
-### ShiitakeErrorBoundary
-
-```ts
-type ShiitakeErrorBoundary = Schema.Schema.Type<
-  typeof ShiitakeErrorBoundarySchema
->;
-```
-
-Stable boundary that rejected a Shiitake operation.
-
----
-
-### ShiitakeErrorCause
-
-```ts
-type ShiitakeErrorCause = Schema.Schema.Type<typeof ShiitakeErrorCauseSchema>;
-```
-
-Safe failure category exposed by both Shiitake facades.
-
----
-
-### ExtensionCapabilityV0
-
-```ts
-type ExtensionCapabilityV0 =
-  | "state"
-  | "attention"
-  | "settled"
-  | "send"
-  | "timers"
-  | "commands"
-  | "projection"
-  | "run_tools"
-  | "files"
-  | "prompt"
-  | "compaction_handoff";
-```
-
-Closed, versioned, feature-free capability vocabulary.
-
----
-
 ### ShiitakeApi
 
 ```ts
@@ -231,131 +77,6 @@ type ShiitakeHost = Readonly<{
 ```
 
 Promise-facing host composition with addressed mail kept off Session.
-
----
-
-### PromptDelivery
-
-```ts
-type PromptDelivery = "steer" | "followUp";
-```
-
-Delivery policy for input accepted while a Session run is active.
-
----
-
-### SessionCommand
-
-```ts
-type SessionCommand = Schema.Schema.Type<typeof SessionCommandSchema>;
-```
-
-Public Session command inferred from its one runtime parser.
-
----
-
-### PromptCommand
-
-```ts
-type PromptCommand = Schema.Schema.Type<typeof PromptCommandSchema>;
-```
-
-Public prompt command accepted as durable Session work.
-
----
-
-### AbortCommand
-
-```ts
-type AbortCommand = Schema.Schema.Type<typeof AbortCommandSchema>;
-```
-
-Cancel the running turn and all queued prompts, retaining their text.
-
----
-
-### CancelCommand
-
-```ts
-type CancelCommand = Schema.Schema.Type<typeof CancelCommandSchema>;
-```
-
-Public command that cancels exactly one accepted request.
-
----
-
-### BranchCommand
-
-```ts
-type BranchCommand = Extract<
-  SessionCommand,
-  Readonly<{
-    type: "branch";
-  }>
->;
-```
-
-Public command that selects one complete entry as the active lineage leaf.
-
----
-
-### OperatorCommand
-
-```ts
-type OperatorCommand = Extract<
-  SessionCommand,
-  Readonly<{
-    type: "operator";
-  }>
->;
-```
-
-Public command that records one operator or party line without a run.
-
----
-
-### CompactCommand
-
-```ts
-type CompactCommand = Extract<
-  SessionCommand,
-  Readonly<{
-    type: "compact";
-  }>
->;
-```
-
-Public command that compacts the Session's context as queued work.
-
----
-
-### TitleCommand
-
-```ts
-type TitleCommand = Extract<
-  SessionCommand,
-  Readonly<{
-    type: "title";
-  }>
->;
-```
-
-Public command that sets or clears the user's Session title.
-
----
-
-### ForkCommand
-
-```ts
-type ForkCommand = Extract<
-  SessionCommand,
-  Readonly<{
-    type: "fork";
-  }>
->;
-```
-
-Public command that creates a new Session from one complete entry lineage.
 
 ---
 
@@ -668,7 +389,7 @@ full access unless the host explicitly chooses a different default.
 ### ShiitakeOwnerAgent
 
 ```ts
-type ShiitakeOwnerAgent = ShiitakeAgent &
+type ShiitakeOwnerAgent = SessionAgent &
   Readonly<{
     prepareConfiguration: (configuration) => Promise<
       Readonly<{
@@ -680,35 +401,13 @@ type ShiitakeOwnerAgent = ShiitakeAgent &
       deliver: (sessionId, delivery) => GrantsDeliveryResult;
       read: (sessionId) => GrantsDelivery | null;
     }>;
-    withMeta: (meta) => ShiitakeAgent;
+    withMeta: (meta) => SessionAgent;
   }>;
 ```
 
 The in-process owner of a durable harness. Only the host holds it, so only the
 host can write a Session's grants or attach metadata; no HTTP or remote client
 can.
-
----
-
-### CommandSettlement
-
-```ts
-type CommandSettlement = Readonly<{
-  acceptedSender: string | null;
-  delegator: string | null;
-  terminal: SessionTerminal;
-  content: string;
-  usage: readonly Pick<AssistantMessage, "provider" | "model" | "usage">[];
-  toolCalls: number;
-  waitingOnYou: readonly Readonly<{
-    itemId: string;
-    kind: string;
-    summary: string;
-  }>[];
-}>;
-```
-
-Exact accepted-work facts, independent of the current Session branch or page.
 
 ---
 
@@ -721,67 +420,6 @@ type InterruptedToolCall = Parameters<
 ```
 
 The tool call a restart interrupted, as Mule names it.
-
----
-
-### StandardHostMetaSchema
-
-```ts
-type StandardHostMetaSchema = Readonly<{
-  ~standard: Readonly<{
-     validate: (value) =>
-        | StandardHostMetaResult
-       | PromiseLike<StandardHostMetaResult>;
-  }>;
-}>;
-```
-
-Any Standard Schema, such as a Zod 4 schema, whose `validate` settles
-synchronously. Shiitake only asks whether a value is accepted.
-
----
-
-### StandardHostMetaResult
-
-```ts
-type StandardHostMetaResult =
-  | Readonly<{
-      issues?: undefined;
-    }>
-  | Readonly<{
-      issues: readonly Readonly<{
-        message: string;
-      }>[];
-    }>;
-```
-
-One Standard Schema validation outcome; only acceptance matters here.
-
----
-
-### HostMetaOptions
-
-```ts
-type HostMetaOptions = Readonly<{
-  schema: Schema.Codec<unknown, Json> | StandardHostMetaSchema;
-  identityPath?: string;
-}>;
-```
-
-The one schema a host supplies at Agent creation for the metadata it attaches to
-prompts and operator lines: an Effect schema whose encoded side is JSON, or a
-synchronous Standard Schema. Shiitake checks each value against it before
-writing; it never reads the decoded form.
-
----
-
-### ModelPreference
-
-```ts
-type ModelPreference = Schema.Schema.Type<typeof ModelPreferenceSchema>;
-```
-
-Null at the Session boundary means inherit the Agent default.
 
 ---
 
@@ -937,66 +575,6 @@ A native row is a scalar record; each query owner decodes its own projection.
 
 ## Functions
 
-### parseForkedSession()
-
-```ts
-function parseForkedSession(value): ForkedSession;
-```
-
-Parse one serialized fork result using Shiitake's public client grammar.
-
-#### Parameters
-
-| Parameter | Type     |
-| --------- | -------- |
-| `value`   | `string` |
-
-#### Returns
-
-[`ForkedSession`](client.md#forkedsession)
-
----
-
-### parseSessionSnapshot()
-
-```ts
-function parseSessionSnapshot(value): SessionSnapshot;
-```
-
-Parse one serialized snapshot using Shiitake's public client grammar.
-
-#### Parameters
-
-| Parameter | Type     |
-| --------- | -------- |
-| `value`   | `string` |
-
-#### Returns
-
-[`SessionSnapshot`](client.md#sessionsnapshot)
-
----
-
-### parseSessionFrame()
-
-```ts
-function parseSessionFrame(value): SessionFrame;
-```
-
-Parse one serialized frame using Shiitake's public client grammar.
-
-#### Parameters
-
-| Parameter | Type     |
-| --------- | -------- |
-| `value`   | `string` |
-
-#### Returns
-
-[`SessionFrame`](client.md#sessionframe)
-
----
-
 ### makeHost()
 
 ```ts
@@ -1038,233 +616,15 @@ Construct the host-only Promise facade over the canonical Effect program.
 
 `Promise`\<`Readonly`\<\{ `readSettlement`: (`sessionId`, `commandId`) =>
 `Promise`\< \| `Readonly`\<\{ `acceptedSender`: `string` \| `null`; `delegator`:
-`string` \| `null`; `terminal`: [`SessionTerminal`](client.md#sessionterminal);
-`content`: `string`; `usage`: readonly `Pick`\<`AssistantMessage`, ... \| ... \|
-...\>[]; `toolCalls`: `number`; `waitingOnYou`: readonly `Readonly`\<\{
-`itemId`: ...; `kind`: ...; `summary`: ...; \}\>[]; \}\> \| `undefined`\>;
-`agent`: [`ShiitakeOwnerAgent`](#shiitakeowneragent); `acceptMail`: (`mail`,
-`meta?`, `reply?`, `stageAcceptedNotice?`) => `Promise`\<`Readonly`\<\{
-`status`: `"accepted"`; `commandId`: `string`; `sessionId?`: `string`; \}\>\>;
-\}\>\>
+`string` \| `null`; `terminal`: `SessionTerminal`; `content`: `string`; `usage`:
+readonly `Pick`\<`AssistantMessage`, ... \| ... \| ...\>[]; `toolCalls`:
+`number`; `waitingOnYou`: readonly `Readonly`\<\{ `itemId`: ...; `kind`: ...;
+`summary`: ...; \}\>[]; \}\> \| `undefined`\>; `agent`:
+[`ShiitakeOwnerAgent`](#shiitakeowneragent); `acceptMail`: (`mail`, `meta?`,
+`reply?`, `stageAcceptedNotice?`) => `Promise`\<`Readonly`\<\{ `status`:
+`"accepted"`; `commandId`: `string`; `sessionId?`: `string`; \}\>\>; \}\>\>
 
 ## References
-
-### AgentExtensionControls
-
-Re-exports [AgentExtensionControls](client.md#agentextensioncontrols)
-
----
-
-### CancelResult
-
-Re-exports [CancelResult](client.md#cancelresult)
-
----
-
-### Accepted
-
-Re-exports [Accepted](client.md#accepted)
-
----
-
-### DelegationReceipt
-
-Re-exports [DelegationReceipt](client.md#delegationreceipt)
-
----
-
-### Held
-
-Re-exports [Held](client.md#held)
-
----
-
-### ForkedSession
-
-Re-exports [ForkedSession](client.md#forkedsession)
-
----
-
-### SendOptions
-
-Re-exports [SendOptions](client.md#sendoptions)
-
----
-
-### ReadOptions
-
-Re-exports [ReadOptions](client.md#readoptions)
-
----
-
-### SessionCommandHandler
-
-Re-exports [SessionCommandHandler](client.md#sessioncommandhandler)
-
----
-
-### SessionExtensionControls
-
-Re-exports [SessionExtensionControls](client.md#sessionextensioncontrols)
-
----
-
-### SessionExtensionSlots
-
-Re-exports [SessionExtensionSlots](client.md#sessionextensionslots)
-
----
-
-### SessionFrame
-
-Re-exports [SessionFrame](client.md#sessionframe)
-
----
-
-### SessionMessage
-
-Re-exports [SessionMessage](client.md#sessionmessage)
-
----
-
-### SessionProgress
-
-Re-exports [SessionProgress](client.md#sessionprogress)
-
----
-
-### SessionProgressDelta
-
-Re-exports [SessionProgressDelta](client.md#sessionprogressdelta)
-
----
-
-### SessionToolOutput
-
-Re-exports [SessionToolOutput](client.md#sessiontooloutput)
-
----
-
-### SessionContext
-
-Re-exports [SessionContext](client.md#sessioncontext)
-
----
-
-### SessionSnapshot
-
-Re-exports [SessionSnapshot](client.md#sessionsnapshot)
-
----
-
-### SessionInboxState
-
-Re-exports [SessionInboxState](client.md#sessioninboxstate)
-
----
-
-### SessionSummary
-
-Re-exports [SessionSummary](client.md#sessionsummary)
-
----
-
-### SessionSummaryPage
-
-Re-exports [SessionSummaryPage](client.md#sessionsummarypage)
-
----
-
-### SessionSummaryRow
-
-Re-exports [SessionSummaryRow](client.md#sessionsummaryrow)
-
----
-
-### SessionActivity
-
-Re-exports [SessionActivity](client.md#sessionactivity)
-
----
-
-### AgentRunningWork
-
-Re-exports [AgentRunningWork](client.md#agentrunningwork)
-
----
-
-### SessionTerminal
-
-Re-exports [SessionTerminal](client.md#sessionterminal)
-
----
-
-### SessionCompactionMarker
-
-Re-exports [SessionCompactionMarker](client.md#sessioncompactionmarker)
-
----
-
-### SessionCompactionNotice
-
-Re-exports [SessionCompactionNotice](client.md#sessioncompactionnotice)
-
----
-
-### SessionCompactionTrigger
-
-Re-exports [SessionCompactionTrigger](client.md#sessioncompactiontrigger)
-
----
-
-### ShiitakeEventSourceConstructor
-
-Re-exports
-[ShiitakeEventSourceConstructor](client.md#shiitakeeventsourceconstructor)
-
----
-
-### SessionWatch
-
-Re-exports [SessionWatch](client.md#sessionwatch)
-
----
-
-### ShiitakeAgent
-
-Re-exports [ShiitakeAgent](client.md#shiitakeagent)
-
----
-
-### ShiitakeSession
-
-Re-exports [ShiitakeSession](client.md#shiitakesession)
-
----
-
-### SubscribeOptions
-
-Re-exports [SubscribeOptions](client.md#subscribeoptions)
-
----
-
-### TooLate
-
-Re-exports [TooLate](client.md#toolate)
-
----
-
-### UnknownRequest
-
-Re-exports [UnknownRequest](client.md#unknownrequest)
-
----
-
-### WatchOptions
-
-Re-exports [WatchOptions](client.md#watchoptions)
-
----
 
 ### BorrowedCompactionViewV0
 
@@ -1299,18 +659,6 @@ Re-exports [ExtensionGrantV0](extensions.md#extensiongrantv0)
 ### ExtensionRosterV0
 
 Re-exports [ExtensionRosterV0](extensions.md#extensionrosterv0)
-
----
-
-### ExtensionSlotV0
-
-Re-exports [ExtensionSlotV0](extensions.md#extensionslotv0)
-
----
-
-### ExtensionStatusV0
-
-Re-exports [ExtensionStatusV0](extensions.md#extensionstatusv0)
 
 ---
 

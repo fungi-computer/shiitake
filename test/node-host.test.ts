@@ -19,8 +19,8 @@ import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { Hono } from "hono";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { createShiitakeClient } from "../src/client.js";
-import type { ShiitakeHttpEnv } from "../src/http-routes.js";
+import { createSessionClient } from "@fungi.computer/session-wire";
+import type { SessionHttpEnv } from "@fungi.computer/session-wire/http-routes";
 import {
   nodeRuntimeHost,
   openNodeShiitake,
@@ -146,14 +146,14 @@ it("resumes accepted work after the owner reopens the file", async () => {
 it("serves its Session routes behind host middleware that sets metadata", async () => {
   const path = storePath();
   const host = await openNodeShiitake(options(path, "over http"));
-  const app = new Hono<ShiitakeHttpEnv>()
+  const app = new Hono<SessionHttpEnv>()
     .use(async (context, next) => {
       context.set("shiitakeMeta", { author: { id: "ada", name: "Ada" } });
       await next();
       return undefined;
     })
     .route("/", host.routes);
-  const client = createShiitakeClient({
+  const client = createSessionClient({
     baseUrl: "http://node.test",
     fetch: (input, init) =>
       Promise.resolve(app.request(new Request(input, init))),

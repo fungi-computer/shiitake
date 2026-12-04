@@ -4,12 +4,10 @@ import * as Schema from "effect/Schema";
 import { expect, it } from "vitest";
 import { z } from "zod";
 
-import {
-  defineCollection,
-  defineExtension,
-  ExtensionId,
-  type Json,
-} from "../src/extensions.js";
+import { defineCollection, defineExtension } from "../src/extensions.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
+import { type Json } from "@fungi.computer/session-wire/extensions";
+
 import {
   hostAgentExtension,
   hostedCallInputSchema,

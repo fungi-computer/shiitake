@@ -2,7 +2,9 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { expect, expectTypeOf, it, vi } from "vitest";
-import { ExtensionId, ExtensionRead, ExtensionTx } from "../src/extensions.js";
+import { ExtensionRead, ExtensionTx } from "../src/extensions.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
+
 import { registerExtensionCommands } from "../src/internal/extension-command-registry.js";
 
 it("captures each command's decoder, typed handler and encoder before dispatch", () => {

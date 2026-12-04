@@ -8,8 +8,8 @@ import type {
   SessionProgress,
   SessionProgressDelta,
   SessionToolOutput,
-} from "../../client.js";
-import { ShiitakeError } from "../../errors.js";
+} from "@fungi.computer/session-wire";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import type { SqliteOwner } from "../contracts.js";
 import { publishOwnerObservation } from "../observation-kernel.js";
 import {

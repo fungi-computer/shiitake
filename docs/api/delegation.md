@@ -24,9 +24,9 @@ new AgentDelegation(deps): AgentDelegation;
 
 ###### Parameters
 
-| Parameter | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `deps`    | `Readonly`\<\{ `storage`: `WatchdogSqliteOwner`; `expiresAt`: () => `number`; `identity`: () => \| [`DelegationIdentity`](#delegationidentity) \| `null` \| `Promise`\<[`DelegationIdentity`](#delegationidentity) \| `null`\>; `directory`: () => [`AgentControlDirectory`](agent-control.md#agentcontroldirectory); `deliver`: (`mail`) => `Promise`\<[`DelegationReceipt`](client.md#delegationreceipt)\>; `prepare`: (`mail`) => `Promise`\<`void`\>; `stageAcceptedNotice`: (`mail`, `scopeId`) => `void`; `accept`: (`mail`, `reply`, `stageAcceptedNotice`) => `Promise`\<[`Accepted`](client.md#accepted)\>; \}\> |
+| Parameter | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deps`    | `Readonly`\<\{ `storage`: `WatchdogSqliteOwner`; `expiresAt`: () => `number`; `identity`: () => \| [`DelegationIdentity`](#delegationidentity) \| `null` \| `Promise`\<[`DelegationIdentity`](#delegationidentity) \| `null`\>; `directory`: () => [`AgentControlDirectory`](agent-control.md#agentcontroldirectory); `deliver`: (`mail`) => `Promise`\<`DelegationReceipt`\>; `prepare`: (`mail`) => `Promise`\<`void`\>; `stageAcceptedNotice`: (`mail`, `scopeId`) => `void`; `accept`: (`mail`, `reply`, `stageAcceptedNotice`) => `Promise`\<`Accepted`\>; \}\> |
 
 ###### Returns
 
@@ -46,9 +46,9 @@ accepted receipt outstanding for busySync to refuse.
 
 ###### Parameters
 
-| Parameter        | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `readSettlement` | (`agentId`, `sessionId`, `commandId`) => `Promise`\< \| `Readonly`\<\{ `acceptedSender`: `string` \| `null`; `delegator`: `string` \| `null`; `terminal`: [`SessionTerminal`](client.md#sessionterminal); `content`: `string`; `usage`: readonly `Pick`\<`AssistantMessage`, `"model"` \| `"provider"` \| `"usage"`\>[]; `toolCalls`: `number`; `waitingOnYou`: readonly `Readonly`\<\{ `itemId`: `string`; `kind`: `string`; `summary`: `string`; \}\>[]; \}\> \| `undefined`\> |
+| Parameter        | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `readSettlement` | (`agentId`, `sessionId`, `commandId`) => `Promise`\< \| `Readonly`\<\{ `acceptedSender`: `string` \| `null`; `delegator`: `string` \| `null`; `terminal`: `SessionTerminal`; `content`: `string`; `usage`: readonly `Pick`\<`AssistantMessage`, `"model"` \| `"provider"` \| `"usage"`\>[]; `toolCalls`: `number`; `waitingOnYou`: readonly `Readonly`\<\{ `itemId`: `string`; `kind`: `string`; `summary`: `string`; \}\>[]; \}\> \| `undefined`\> |
 
 ###### Returns
 
@@ -93,11 +93,10 @@ Recipient-local disclosure through the public host, never another Agent's RPC.
 ###### Returns
 
 `Promise`\< \| `Readonly`\<\{ `acceptedSender`: `string` \| `null`; `delegator`:
-`string` \| `null`; `terminal`: [`SessionTerminal`](client.md#sessionterminal);
-`content`: `string`; `usage`: readonly `Pick`\<`AssistantMessage`, `"model"` \|
-`"provider"` \| `"usage"`\>[]; `toolCalls`: `number`; `waitingOnYou`: readonly
-`Readonly`\<\{ `itemId`: `string`; `kind`: `string`; `summary`: `string`;
-\}\>[]; \}\> \| `undefined`\>
+`string` \| `null`; `terminal`: `SessionTerminal`; `content`: `string`; `usage`:
+readonly `Pick`\<`AssistantMessage`, `"model"` \| `"provider"` \| `"usage"`\>[];
+`toolCalls`: `number`; `waitingOnYou`: readonly `Readonly`\<\{ `itemId`:
+`string`; `kind`: `string`; `summary`: `string`; \}\>[]; \}\> \| `undefined`\>
 
 ##### send()
 
@@ -124,7 +123,7 @@ the mail.
 
 ###### Returns
 
-`Promise`\<[`DelegationReceipt`](client.md#delegationreceipt)\>
+`Promise`\<`DelegationReceipt`\>
 
 ##### recall()
 
@@ -148,7 +147,7 @@ Resolve this sender's exact request, then let the recipient guard pending work.
 
 ###### Returns
 
-`Promise`\<[`CancelResult`](client.md#cancelresult)\>
+`Promise`\<`CancelResult`\>
 
 ##### receive()
 
@@ -261,7 +260,7 @@ Submit one mail and return recipient acceptance or relay-held custody.
 
 ###### Returns
 
-`Promise`\<[`DelegationReceipt`](client.md#delegationreceipt)\>
+`Promise`\<`DelegationReceipt`\>
 
 ##### stageUndeliverableReplies()
 
@@ -340,7 +339,7 @@ fail.
 
 #### Returns
 
-`Promise`\<[`CommandSettlement`](index.md#commandsettlement) \| `undefined`\>
+`Promise`\<`CommandSettlement` \| `undefined`\>
 
 ---
 
@@ -373,7 +372,7 @@ link routes Agent work without owning Shiitake's grammar.
 | Name                | Type                                                                | Description                                                                |
 | ------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `sessionCreation()` | (`body`) => \| `Readonly`\<\{ `requestId`: `string`; \}\> \| `null` | The Session-creation intent, or null when the body is not one.             |
-| `settlement()`      | (`encoded`) => [`CommandSettlement`](index.md#commandsettlement)    | One serialized settlement from a hosted or machine-homed Agent.            |
+| `settlement()`      | (`encoded`) => `CommandSettlement`                                  | One serialized settlement from a hosted or machine-homed Agent.            |
 | `accepted()`        | (`receipt`) => `void`                                               | Throws unless an acknowledgment carries a valid acceptance or Held result. |
 
 ## Functions

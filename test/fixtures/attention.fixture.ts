@@ -1,12 +1,12 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
-  AttentionItemSchema,
   defineExtension,
   ExtensionCommandError,
-  ExtensionId,
   type RosteredExtensionV0,
 } from "../../src/extensions.js";
+import { AttentionItemSchema } from "@fungi.computer/session-wire/session-attention";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
 
 /** Generic attention-only extension shared by owner and immediate-consumer proofs. */
 export function attentionExtension(

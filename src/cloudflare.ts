@@ -1,19 +1,20 @@
+import { runSessionPromise } from "@fungi.computer/session-wire/effect-client";
 import { liftHostJobs } from "./internal/promise-facade.js";
 import { liftRecovery } from "./internal/effect-client.js";
 import type {
   ShiitakeHostJobs,
   ShiitakeOptions,
 } from "./internal/contracts.js";
-import type { CommandSettlement } from "./internal/contracts.js";
+import { type CommandSettlement } from "@fungi.computer/session-wire";
 import type { BirdDogMail } from "@fungi.computer/bird-dog";
 import type { VerifiedAgentReply } from "./internal/woodstock/index.js";
 import type { BirdDogEffect } from "@fungi.computer/bird-dog/effect";
-import type { Accepted } from "./client.js";
+import type { Accepted } from "@fungi.computer/session-wire";
 import type {
   ColdSessionPage,
   ColdSessionPageRequest,
 } from "./cold-sessions.js";
-import type { HostMetaOptions } from "./internal/host-meta.js";
+import type { HostMetaOptions } from "@fungi.computer/session-wire/host-meta";
 import { DurableObject } from "cloudflare:workers";
 import type {
   CapabilitySource,
@@ -26,12 +27,13 @@ import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Redacted from "effect/Redacted";
 
-import type { ExtensionRosterV0, Json } from "./extensions.js";
-import { ShiitakeError } from "./errors.js";
+import type { ExtensionRosterV0 } from "./extensions.js";
+import { type Json } from "@fungi.computer/session-wire/extensions";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import {
-  createShiitakeHttpRoutes,
-  type ShiitakeHttpEnv,
-} from "./http-routes.js";
+  createSessionHttpRoutes,
+  type SessionHttpEnv,
+} from "@fungi.computer/session-wire/http-routes";
 import { Hono } from "hono";
 import type {
   InstructionSource,
@@ -45,10 +47,7 @@ import type {
   ToolAccess,
   ToolSource,
 } from "./internal/contracts.js";
-import {
-  runShiitakePromise,
-  toPromiseOwner,
-} from "./internal/effect-client.js";
+import { toPromiseOwner } from "./internal/effect-client.js";
 import type {
   RuntimeHostEffect,
   ShiitakeEffectOptions,
@@ -57,7 +56,7 @@ import type {
 import { acquireInstructionPromise } from "./internal/instruction-acquisition.js";
 import { adaptModelSource } from "./internal/model-acquisition.js";
 import { liftRedaction } from "./internal/redaction.js";
-import { decodeClientSessionId } from "./internal/client-boundary.js";
+import { decodeClientSessionId } from "@fungi.computer/session-wire/client-boundary";
 import {
   deliverSessionGrants,
   prepareSessionGrants,
@@ -271,7 +270,7 @@ function runtimeHost(
             try {
               await work.run();
             } catch (error) {
-              await runShiitakePromise(
+              await runSessionPromise(
                 Effect.logError(
                   "shiitake_reconciliation_failed",
                   Redacted.make(error),
@@ -319,14 +318,14 @@ function runtimeHost(
               const reconciledVersion = mutationVersion;
               try {
                 // Recover only after owner startup commands have committed.
-                if (!(await runShiitakePromise(startup)) || isClosed()) return;
+                if (!(await runSessionPromise(startup)) || isClosed()) return;
                 await run();
                 if (closed) return;
                 retry = false;
                 // Native transactions serialize this read/disarm with acceptance.
                 await state.storage.transaction(async () => {
                   if (closed) return;
-                  const owned = await runShiitakePromise(pendingWork);
+                  const owned = await runSessionPromise(pendingWork);
                   const host = hostWork.reduce<
                     ReturnType<CloudflareHostWork["pending"]>
                   >(
@@ -365,11 +364,11 @@ function runtimeHost(
               } catch (error) {
                 retry = true;
                 // Not an Effect here: this is a plain async callback driven by
-                // waitUntil. runShiitakePromise is the same bridge the rest of
+                // waitUntil. runSessionPromise is the same bridge the rest of
                 // this file uses to reach the host's configured Logger.
                 // Retain the original failure without printing provider or Session
                 // data: Effect's default Logger does not redact raw Error objects.
-                await runShiitakePromise(
+                await runSessionPromise(
                   Effect.logError(
                     "shiitake_reconciliation_failed",
                     Redacted.make(error),
@@ -398,10 +397,10 @@ function runtimeHost(
           return slot;
         }
         const passes = [
-          pass(() => runShiitakePromise(reconcile)),
+          pass(() => runSessionPromise(reconcile)),
           pass(async () => {
             if (reconcileHost !== undefined)
-              await runShiitakePromise(reconcileHost);
+              await runSessionPromise(reconcileHost);
             await hostPass();
           }),
         ];
@@ -416,13 +415,13 @@ function runtimeHost(
               )
             : persistWake.pipe(Effect.tap(() => Effect.sync(schedule))),
         );
-        alarm = () => runShiitakePromise(requestWake);
+        alarm = () => runSessionPromise(requestWake);
         return Object.freeze({
           commit: <A>(mutation: Effect.Effect<A, ShiitakeError>) =>
             Effect.tryPromise({
               try: () =>
                 state.storage.transaction(async () => {
-                  const result = await runShiitakePromise(mutation);
+                  const result = await runSessionPromise(mutation);
                   // Invalidate before the transaction returns, including a lost
                   // commit acknowledgement. Rollback may cause one extra wake.
                   mutationVersion = Symbol();
@@ -612,7 +611,7 @@ export function makeCloudflareShiitake(
   const coreOptions = effectOptions(state, options, host.runtime);
   return import("./internal/runtime-core.js")
     .then(({ openRuntimeCore }) =>
-      runShiitakePromise(openRuntimeCore(coreOptions, options.mailRoom)),
+      runSessionPromise(openRuntimeCore(coreOptions, options.mailRoom)),
     )
     .then(
       async ({
@@ -626,15 +625,15 @@ export function makeCloudflareShiitake(
         try {
           await options.initialize?.(handle);
         } catch (cause) {
-          await runShiitakePromise(Deferred.succeed(startup, false));
-          await runShiitakePromise(agent.close);
+          await runSessionPromise(Deferred.succeed(startup, false));
+          await runSessionPromise(agent.close);
           throw cause;
         }
-        await runShiitakePromise(Deferred.succeed(startup, true));
+        await runSessionPromise(Deferred.succeed(startup, true));
         return Object.freeze({
           ...handle,
           readSettlement: (sessionId: string, commandId: string) =>
-            runShiitakePromise(readSettlement(sessionId, commandId)),
+            runSessionPromise(readSettlement(sessionId, commandId)),
           acceptMail: (
             mail: BirdDogMail,
             meta?: Json,
@@ -646,7 +645,7 @@ export function makeCloudflareShiitake(
               return Promise.reject(
                 runtimeFailure("unavailable", "Addressed mail is unavailable"),
               );
-            return runShiitakePromise(
+            return runSessionPromise(
               acceptMail(
                 mail,
                 meta,
@@ -657,16 +656,16 @@ export function makeCloudflareShiitake(
             );
           },
           alarm: host.alarm,
-          activeSessions: () => runShiitakePromise(activeSessions),
+          activeSessions: () => runSessionPromise(activeSessions),
           busySync,
           abortActive: async () => {
-            for (const sessionId of await runShiitakePromise(activeSessions))
-              await runShiitakePromise(agent.session(sessionId).abort);
+            for (const sessionId of await runSessionPromise(activeSessions))
+              await runSessionPromise(agent.session(sessionId).abort);
           },
         });
       },
       async (cause: unknown) => {
-        await runShiitakePromise(Deferred.succeed(startup, false));
+        await runSessionPromise(Deferred.succeed(startup, false));
         throw cause;
       },
     );
@@ -691,7 +690,7 @@ export abstract class ShiitakeOwner<
   private acpServer: Promise<CloudflareShiitakeAcpServer> | undefined;
   /** Consecutive native alarm failures; reset on the next successful alarm. */
   private alarmFailures = 0;
-  private readonly routes = createShiitakeHttpRoutes(
+  private readonly routes = createSessionHttpRoutes(
     async (sessionId, meta) => {
       const agent = await this.shiitake();
       return (meta === undefined ? agent : agent.withMeta(meta)).session(
@@ -702,6 +701,7 @@ export abstract class ShiitakeOwner<
     async (requestId) => (await this.shiitake()).createSession(requestId),
     async (sessionId) => (await this.shiitake()).deleteSession(sessionId),
     async () => (await this.shiitake()).extensions,
+    async () => (await this.shiitake()).capabilities(),
   );
 
   /** Supply this agent's model, instructions, and optional capabilities. */
@@ -741,7 +741,7 @@ export abstract class ShiitakeOwner<
     const inbox = readSessionInboxSummary(this.named.storage, sessionId);
     if (inbox === undefined || inbox.state === "unavailable") return false;
     return (
-      (await runShiitakePromise(
+      (await runSessionPromise(
         readSessionSummary(this.named.storage, sessionId),
       )) !== undefined
     );
@@ -765,7 +765,7 @@ export abstract class ShiitakeOwner<
     request: ColdSessionPageRequest,
   ): Promise<ColdSessionPage> {
     await this.shiitake();
-    return await runShiitakePromise(
+    return await runSessionPromise(
       readColdSessionPage(this.named.storage, request),
     );
   }
@@ -809,7 +809,7 @@ export abstract class ShiitakeOwner<
       this.alarmFailures += 1;
       const attempt = this.alarmFailures;
       const retryInMs = alarmRetryDelayMs(attempt);
-      await runShiitakePromise(
+      await runSessionPromise(
         Effect.logError("shiitake_alarm_failed").pipe(
           Effect.annotateLogs({
             cause: error instanceof Error ? error.message : String(error),
@@ -823,7 +823,7 @@ export abstract class ShiitakeOwner<
       } catch (rearmError) {
         // The platform's own alarm retry is the last resort if even this
         // explicit re-arm fails; surface it rather than fail silently.
-        await runShiitakePromise(
+        await runSessionPromise(
           Effect.logError("shiitake_alarm_rearm_failed").pipe(
             Effect.annotateLogs({
               cause:
@@ -840,15 +840,15 @@ export abstract class ShiitakeOwner<
   }
 
   /** Serve Shiitake's complete transport without subclass routing. */
-  private app: Hono<ShiitakeHttpEnv> | undefined;
+  private app: Hono<SessionHttpEnv> | undefined;
 
   /**
    * Shiitake's whole HTTP surface (Session routes and ACP) as one
    * Hono app. A host mounts it behind its own middleware, which alone may
    * set the `shiitakeMeta` variable.
    */
-  protected shiitakeApp(): Hono<ShiitakeHttpEnv> {
-    return (this.app ??= new Hono<ShiitakeHttpEnv>()
+  protected shiitakeApp(): Hono<SessionHttpEnv> {
+    return (this.app ??= new Hono<SessionHttpEnv>()
       .all("/acp", async (context) => {
         const agent = await this.shiitake();
         if (this.openAcp === undefined)

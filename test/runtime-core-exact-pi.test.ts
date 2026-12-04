@@ -18,14 +18,17 @@ import { z } from "zod";
 
 import {
   Shiitake,
-  ShiitakeError,
-  type SessionTerminal,
-  type ShiitakeAgent,
   type ShiitakeOptions,
   type SqliteCursor,
   type SqliteOwner,
   type SqliteValue,
 } from "../src/index.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
+import {
+  type SessionTerminal,
+  type SessionAgent,
+} from "@fungi.computer/session-wire";
+
 import {
   createCompatibilityRuntimeHost,
   compatibilityRunDependencies,
@@ -280,7 +283,7 @@ it("projects failed capability acquisition through public watch and cold reopen"
   );
   const databasePath = join(directory, "agent.sqlite");
   let fixture = createNativeSqliteOwnerFixture(databasePath);
-  let agent: ShiitakeAgent | undefined;
+  let agent: SessionAgent | undefined;
   let acquisitions = 0;
   let modelCalls = 0;
   const options = (
@@ -470,8 +473,8 @@ it("reconstructs the exact selected Pi lineage after a cold reopen", async () =>
     },
   });
 
-  let firstAgent: ShiitakeAgent | undefined;
-  let secondAgent: ShiitakeAgent | undefined;
+  let firstAgent: SessionAgent | undefined;
+  let secondAgent: SessionAgent | undefined;
   try {
     const firstRuntime = createCompatibilityRuntimeHost();
     firstAgent = await Shiitake.make(options(firstRuntime));
@@ -680,8 +683,8 @@ it("rehydrates an ordinary Mycelium ui.* result without BirdDog", async () => {
     tools,
   });
 
-  let firstAgent: ShiitakeAgent | undefined;
-  let secondAgent: ShiitakeAgent | undefined;
+  let firstAgent: SessionAgent | undefined;
+  let secondAgent: SessionAgent | undefined;
   try {
     const firstRuntime = createCompatibilityRuntimeHost();
     firstAgent = await Shiitake.make(options(firstRuntime));
@@ -782,7 +785,7 @@ it("delivers one active steer from a second client at the Mule safe point and re
     },
   });
   const runtime = createCompatibilityRuntimeHost();
-  let agent: ShiitakeAgent | undefined;
+  let agent: SessionAgent | undefined;
   try {
     agent = await Shiitake.make(options(runtime));
     const firstClient = agent.session("two-client-steer");
@@ -1369,7 +1372,7 @@ it("reopens branched and forked histories from a native SQLite file", async () =
           }),
       },
     });
-  let agent: ShiitakeAgent | undefined;
+  let agent: SessionAgent | undefined;
   let fixtureClosed = false;
   try {
     faux.setResponses([
@@ -1603,11 +1606,18 @@ it("settles a pre-Mule acquisition failure and publishes idle status", async () 
     const activeFrame = changes.next();
     running = runtime.runNext();
     await acquiring;
-    // The claim observation precedes loading the command into the lineage.
+    // The shared producer coalesces the claim and prepared command. The
+    // running update must deliver the user row before acquisition settles.
     await expect(activeFrame).resolves.toMatchObject({
       done: false,
       value: {
-        kind: "activity",
+        kind: "update",
+        messages: [
+          {
+            commandId: accepted.commandId,
+            value: { role: "user", content: "Fail before Mule starts." },
+          },
+        ],
         activity: { queue: { state: "running" } },
       },
     });
@@ -1622,19 +1632,11 @@ it("settles a pre-Mule acquisition failure and publishes idle status", async () 
       activity: { queue: { state: "running" } },
     });
 
-    await expect(changes.next()).resolves.toMatchObject({
-      done: false,
-      value: {
-        kind: "update",
-        // The user row is already in the baseline; the push tail must not
-        // replay it just to refresh the running status.
-        messages: [],
-        activity: { queue: { state: "running" } },
-      },
-    });
     const idleFrame = (async () => {
       for (;;) {
         const frame = await changes.next();
+        if (!frame.done && frame.value.kind === "update")
+          expect(frame.value.messages).toEqual([]);
         if (
           frame.done ||
           (frame.value.kind !== "reset" &&
@@ -1731,7 +1733,7 @@ it("preserves queued prompt lineage and correlation through the public Session",
     },
   });
   let runtime = createCompatibilityRuntimeHost();
-  let agent: ShiitakeAgent | undefined = await Shiitake.make(options(runtime));
+  let agent: SessionAgent | undefined = await Shiitake.make(options(runtime));
   try {
     const session = agent.session("overlap-public");
     const a = await session.command({

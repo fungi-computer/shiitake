@@ -1,7 +1,7 @@
 import { loadPatternRedactor } from "@fungi.computer/veil/redaction";
 import * as Effect from "effect/Effect";
 
-import { ShiitakeError } from "../errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import type { SessionRedactor } from "./contracts.js";
 
 /**

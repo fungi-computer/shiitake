@@ -7,21 +7,18 @@ import {
   type ClientActivityV0,
   type CommandsV0,
   type ExtensionContractV0,
-} from "./extension-contract.js";
-import { viewExtension, type ExtensionViewV0 } from "./extension-client.js";
-import type { ExtensionSlotV0 } from "./extensions.js";
+} from "@fungi.computer/session-wire/extension-contract";
+import {
+  viewExtension,
+  type ExtensionViewV0,
+} from "@fungi.computer/session-wire/extension-client";
+import { type ExtensionSlotV0 } from "@fungi.computer/session-wire/extensions";
 import { invokeExtensionHook } from "./internal/extension-hook.js";
 import {
   rowIdentitySchemaV1,
   rowLabelSchemaV1,
   rowSchemaV1,
 } from "@fungi.computer/gills";
-
-export type {
-  ClientActivityStateV0,
-  ClientActivityV0,
-} from "./extension-contract.js";
-export { viewExtension } from "./extension-client.js";
 
 const unsigned = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const sequence = Schema.Int.check(Schema.isGreaterThan(0));

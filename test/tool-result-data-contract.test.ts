@@ -5,8 +5,11 @@ import {
   decodeStoredSessionEntry,
   encodeStoredSessionEntry,
 } from "../src/internal/woodstock/session-entry.js";
-import { parseSessionFrame, parseSessionSnapshot } from "../src/client-wire.js";
-import { checkHostMeta } from "../src/internal/host-meta.js";
+import {
+  parseSessionFrame,
+  parseSessionSnapshot,
+} from "@fungi.computer/session-wire/client-wire";
+import { checkHostMeta } from "@fungi.computer/session-wire/host-meta";
 import { sessionSnapshot } from "./fixtures/client.fixture.js";
 import * as Schema from "effect/Schema";
 import { retainedOutput } from "../src/internal/redaction.js";

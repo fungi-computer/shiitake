@@ -5,7 +5,7 @@ import type {
   ColdSessionPageRequest,
   ColdSessionRow,
 } from "../../cold-sessions.js";
-import { ShiitakeError } from "../../errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import type { SqliteOwner } from "../contracts.js";
 
 /**

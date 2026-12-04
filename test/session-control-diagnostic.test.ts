@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 
-import { Shiitake, type SessionWatch } from "../src/index.js";
+import { Shiitake } from "../src/index.js";
+import { type SessionWatch } from "@fungi.computer/session-wire";
+
 import {
   compatibilityRunDependencies,
   createCompatibilityRuntimeHost,

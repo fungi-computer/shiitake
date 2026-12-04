@@ -3,20 +3,23 @@ import type { BirdDogMail } from "@fungi.computer/bird-dog";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import type { AcceptedWork } from "./client-boundary.js";
-import type { WithdrawResult } from "../client.js";
-import type { Json } from "../extensions.js";
-import { checkHostMeta, type HostMetaOptions } from "./host-meta.js";
-import { ShiitakeError } from "../errors.js";
+import type { AcceptedWork } from "@fungi.computer/session-wire/client-boundary";
+import type { WithdrawResult } from "@fungi.computer/session-wire";
+import { type Json } from "@fungi.computer/session-wire/extensions";
+import {
+  checkHostMeta,
+  type HostMetaOptions,
+} from "@fungi.computer/session-wire/host-meta";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import {
   decodeClientAcceptedCommand,
   decodeClientSessionId,
   decodeClientSessionCreationRequestId,
   requireDecoded,
-} from "./client-boundary.js";
+} from "@fungi.computer/session-wire/client-boundary";
 import type { SqliteOwner } from "./contracts.js";
 import { publishOwnerObservation } from "./observation-kernel.js";
-import type { AttentionRecipient } from "../session-attention.js";
+import type { AttentionRecipient } from "@fungi.computer/session-wire/session-attention";
 import {
   AdmissionOriginSchema,
   acceptSessionCommandOwned,

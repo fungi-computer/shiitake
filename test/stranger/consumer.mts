@@ -5,23 +5,20 @@ import {
 } from "@fungi.computer/shiitake/testing";
 import { Shiitake } from "@fungi.computer/shiitake";
 import { make as makeEffect } from "@fungi.computer/shiitake/effect";
-import type {
-  RuntimeHost,
-  ShiitakeAgent,
-  ShiitakeOptions,
-} from "@fungi.computer/shiitake";
+import type { RuntimeHost, ShiitakeOptions } from "@fungi.computer/shiitake";
+import type { SessionAgent } from "@fungi.computer/session-wire";
 import type {
   RuntimeHostEffect,
-  ShiitakeEffectAgent,
   ShiitakeEffectOptions,
 } from "@fungi.computer/shiitake/effect";
+import type { SessionAgentEffect } from "@fungi.computer/session-wire/effect";
 import type {
   SessionCommand,
   SessionSnapshot,
-} from "@fungi.computer/shiitake/client";
+} from "@fungi.computer/session-wire";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { ExtensionId } from "@fungi.computer/shiitake/extensions";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
 import { defineClientEntry } from "@fungi.computer/shiitake/client-entry";
 import { rowSchemaV1, type RowV1 } from "@fungi.computer/gills";
 
@@ -53,8 +50,8 @@ void clientEntry;
 
 declare const options: Omit<ShiitakeOptions, "runtime">;
 declare const effectOptions: Omit<ShiitakeEffectOptions, "runtime">;
-declare const agent: ShiitakeAgent;
-declare const effectAgent: ShiitakeEffectAgent;
+declare const agent: SessionAgent;
+declare const effectAgent: SessionAgentEffect;
 declare const command: SessionCommand;
 declare const snapshot: SessionSnapshot;
 
@@ -108,7 +105,7 @@ async function fleetConsumer(
     text: "Work",
   });
   if (outcome.kind === "settled") {
-    const terminal: import("@fungi.computer/shiitake/client").SessionTerminal =
+    const terminal: import("@fungi.computer/session-wire").SessionTerminal =
       outcome.terminal;
     void terminal;
     void outcome.usage;

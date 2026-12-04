@@ -1,10 +1,10 @@
 import { assistantTextBlocks } from "@fungi.computer/mule/assistant-text";
-import type { Json } from "../../extensions.js";
+import { type Json } from "@fungi.computer/session-wire/extensions";
 import { messageAuthor } from "@fungi.computer/agar/agents";
 import { readSessionAttention } from "./session-attention.js";
 import { readSessionParent, readWaitingOnSender } from "./work-senders.js";
 import { readSessionDelegator } from "./session-delegator.js";
-import type { SessionAttention } from "../../session-attention.js";
+import type { SessionAttention } from "@fungi.computer/session-wire/session-attention";
 import type { UserMessage } from "@fungi.computer/mule/effect";
 import type { SandboxFailureEvent } from "@fungi.computer/mycelium";
 import type {
@@ -16,10 +16,11 @@ import type {
   SessionPendingPrompts,
   SessionSnapshot,
   SessionTerminal,
-} from "../../client.js";
-import { ShiitakeError } from "../../errors.js";
-import type { ClientReadOptions } from "../client-boundary.js";
-import type { CommandSettlement, SqliteOwner } from "../contracts.js";
+} from "@fungi.computer/session-wire";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
+import type { ClientReadOptions } from "@fungi.computer/session-wire/client-boundary";
+import type { SqliteOwner } from "../contracts.js";
+import { type CommandSettlement } from "@fungi.computer/session-wire";
 import type { ObservedActivity } from "../session-status.js";
 import { decodeWoodstockCursor, encodeWoodstockCursor } from "./cursor.js";
 import { operatorClientMessage, promptCommand } from "./session-entry.js";

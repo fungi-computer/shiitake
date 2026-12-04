@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { ShiitakeError } from "../../errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import {
   AttentionItemSchema,
   maximumSessionAttention,
@@ -7,7 +7,7 @@ import {
   SessionAttentionSchema,
   type AttentionItem,
   type SessionAttention,
-} from "../../session-attention.js";
+} from "@fungi.computer/session-wire/session-attention";
 import type { SqliteOwner } from "../contracts.js";
 
 const decodeRow = Schema.decodeUnknownSync(

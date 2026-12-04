@@ -7,10 +7,11 @@ import {
 import { GuestThrew } from "@fungi.computer/mycelium";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { Shiitake, type ShiitakeAgent } from "../src/index.js";
+import { Shiitake } from "../src/index.js";
+import { type SessionAgent } from "@fungi.computer/session-wire";
 import { makeCloudflareShiitake } from "../src/cloudflare.js";
-import { createShiitakeHttpRoutes } from "../src/http-routes.js";
-import { createShiitakeClient } from "../src/remote-client.js";
+import { createSessionHttpRoutes } from "@fungi.computer/session-wire/http-routes";
+import { createSessionClient } from "@fungi.computer/session-wire/remote-client";
 import {
   createCompatibilityRuntimeHost,
   createNativeSqliteOwnerFixture,
@@ -73,7 +74,7 @@ for (const transport of ["promise", "cloudflare"] as const) {
         stream: faux.stream,
         release: () => Promise.resolve(),
       };
-      let agent: ShiitakeAgent | undefined;
+      let agent: SessionAgent | undefined;
       try {
         agent =
           transport === "promise"
@@ -142,14 +143,15 @@ for (const transport of ["promise", "cloudflare"] as const) {
           tag: test.failure instanceof GuestThrew ? "GuestThrew" : "Unknown",
         });
         const selectedAgent = agent;
-        const routes = createShiitakeHttpRoutes(
+        const routes = createSessionHttpRoutes(
           (sessionId) => selectedAgent.session(sessionId),
           agent.listSessions,
           agent.createSession,
           agent.deleteSession,
           () => selectedAgent.extensions,
+          () => selectedAgent.capabilities(),
         );
-        const remote = createShiitakeClient({
+        const remote = createSessionClient({
           baseUrl: "http://shiitake.test",
           fetch: async (input, init) =>
             await routes.fetch(new Request(input, init)),

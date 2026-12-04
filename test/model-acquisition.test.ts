@@ -7,12 +7,12 @@ import { expect, it, vi } from "vitest";
 import { fauxModel } from "@fungi.computer/mule/testing";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import type { ModelAcquisition } from "../src/internal/contracts.js";
-import { ShiitakeError } from "../src/errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import {
   acquireModelPromise,
   acquireOwnedModel,
 } from "../src/internal/model-acquisition.js";
-import * as failure from "../src/internal/failure.js";
+import * as failure from "@fungi.computer/session-wire/failure";
 
 it.each(["sync", "async"] as const)(
   "logs one safe event for an unexpected %s acquisition error",

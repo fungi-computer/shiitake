@@ -2,11 +2,8 @@ import { DatabaseSync } from "node:sqlite";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { fauxModel, type FauxResponseStep } from "@fungi.computer/mule/testing";
 import { rejectingSandbox } from "@fungi.computer/mycelium/testing";
-import type {
-  ExtensionRosterV0,
-  Json,
-  RosteredExtensionV0,
-} from "./extensions.js";
+import type { ExtensionRosterV0, RosteredExtensionV0 } from "./extensions.js";
+import { type Json } from "@fungi.computer/session-wire/extensions";
 import * as Schema from "effect/Schema";
 import * as z from "zod";
 import {
@@ -18,11 +15,11 @@ import {
   Shiitake,
   type ModelSource,
   type RuntimeHost,
-  type SessionSnapshot,
   type ShiitakeOwnerAgent,
   type ShiitakeOptions,
   type SqliteOwner,
 } from "./index.js";
+import { type SessionSnapshot } from "@fungi.computer/session-wire";
 
 /** Product finalizer grace, exposed for tests that wait for durable queue settlement. */
 export { runFinalizerGraceMs } from "./internal/run-scope.js";

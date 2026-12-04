@@ -5,24 +5,26 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SchemaRepresentation from "effect/SchemaRepresentation";
 
-import { ShiitakeError } from "../errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import type {
   AnyExtensionDefinitionV0,
-  ExtensionCapabilityV0,
   ExtensionFingerprint,
-  ExtensionId,
-  ExtensionManifestV0,
   ExtensionRosterV0,
   ExtensionRevision,
-  Json,
 } from "../extensions.js";
+import {
+  type ExtensionCapabilityV0,
+  type ExtensionId,
+  type ExtensionManifestV0,
+} from "@fungi.computer/session-wire/extension-contract";
+import { type Json } from "@fungi.computer/session-wire/extensions";
 import { readDefinition } from "./extension-definitions.js";
 import {
   extensionFingerprintSchema,
   extensionIdentifier,
   extensionRevisionSchema,
   extensionVersion,
-} from "../extension-contract.js";
+} from "@fungi.computer/session-wire/extension-contract";
 
 /** One validated roster member with its core-derived identity. */
 export type AdmittedExtensionV0 = Readonly<{

@@ -23,19 +23,29 @@ import type {
   SessionSnapshot,
   SessionTerminal,
   SendOptions,
-  ShiitakeAgent,
-  ShiitakeSession,
-} from "../src/client.js";
+  SessionAgent,
+  Session,
+} from "@fungi.computer/session-wire";
 import {
   createAgentControlSource,
   waitForAgentSettlement,
 } from "../src/agent-control.js";
-import { ShiitakeError } from "../src/errors.js";
-import { decodeClientReadOptions } from "../src/internal/client-boundary.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
+import { decodeClientReadOptions } from "@fungi.computer/session-wire/client-boundary";
 import { readClientSnapshot } from "../src/internal/woodstock/client-projection.js";
 import { prepareWoodstockSchema } from "../src/internal/woodstock/index.js";
 import { writeLargeSession } from "./fixtures/large-session.fixture.js";
 import { createNativeSqliteOwnerFixture } from "./fixtures/native-sqlite-owner.fixture.js";
+
+const allSessionCapabilities: SessionAgent["capabilities"] = () =>
+  Promise.resolve({
+    deleteSession: true,
+    branch: true,
+    fork: true,
+    title: true,
+    modelPreference: true,
+    extensions: true,
+  });
 
 const baseline: SessionSnapshot = {
   sessionId: "session-a",
@@ -53,8 +63,8 @@ const baseline: SessionSnapshot = {
 
 function testSession(
   onSend?: (text: string, options: SendOptions | undefined) => void,
-  settlementOverride?: ShiitakeSession["readSettlement"],
-): ShiitakeSession {
+  settlementOverride?: Session["readSettlement"],
+): Session {
   async function command(
     input: PromptCommand | CompactCommand | CancelCommand,
   ): Promise<Accepted>;
@@ -79,7 +89,7 @@ function testSession(
       });
     return Promise.resolve(undefined);
   }
-  const session: ShiitakeSession = {
+  const session: Session = {
     address: "session-a",
     command,
     withdraw: () => Promise.resolve({ status: "unknown" }),
@@ -141,7 +151,8 @@ it("executes Agent list, read, wait and send through the public Mycelium door", 
   const session = testSession((text, options) => {
     sends.push({ text, options });
   });
-  const agent: ShiitakeAgent = {
+  const agent: SessionAgent = {
+    capabilities: allSessionCapabilities,
     createSession: (requestId) => {
       createdSessions.push(requestId);
       return Promise.resolve("session-new");
@@ -615,6 +626,7 @@ it("refuses a send before acceptance and carries a model diagnostic through wait
         open: () =>
           Promise.resolve({
             agent: {
+              capabilities: allSessionCapabilities,
               session: () => session,
               createSession: () =>
                 Promise.reject(new Error("Unexpected creation")),
@@ -953,6 +965,7 @@ it("returns the items a waited-on Agent left waiting on the caller", async () =>
       open: () =>
         Promise.resolve({
           agent: {
+            capabilities: allSessionCapabilities,
             session: () => session,
             createSession: () => Promise.reject(new Error("unused")),
             deleteSession: () => Promise.reject(new Error("unused")),
@@ -1199,7 +1212,8 @@ it("create returns a usable sessionId", async () => {
   const sends: string[] = [];
   let released = 0;
   const session = testSession((text) => sends.push(text));
-  const agent: ShiitakeAgent = {
+  const agent: SessionAgent = {
+    capabilities: allSessionCapabilities,
     createSession: (requestId) => {
       creationRequests.push(requestId);
       sessions.add("session-first");
@@ -1374,7 +1388,7 @@ async function waitWithHistory(
     messages,
     terminals: [terminal],
   };
-  const session: ShiitakeSession = {
+  const session: Session = {
     ...testSession(undefined, () =>
       Promise.resolve({
         acceptedSender: null,
@@ -1400,7 +1414,8 @@ async function waitWithHistory(
     ),
     read: () => Promise.resolve(snapshot),
   };
-  const agent: ShiitakeAgent = {
+  const agent: SessionAgent = {
+    capabilities: allSessionCapabilities,
     createSession: () => Promise.reject(new Error("unused")),
     deleteSession: () => Promise.resolve(false),
     listSessions: () => Promise.resolve({ sessions: [], next: undefined }),
@@ -1439,7 +1454,7 @@ async function waitWithHistory(
 
 it("the terminal-only wait helper admits an expired budget as a typed capability failure", async () => {
   const signal = new AbortController().signal;
-  const readSettlement = vi.fn<ShiitakeSession["readSettlement"]>(() =>
+  const readSettlement = vi.fn<Session["readSettlement"]>(() =>
     Promise.resolve(undefined),
   );
   await expect(
@@ -1524,7 +1539,7 @@ it("read pages back with before through a full Woodstock history", async () => {
       keepTurns: 5,
     });
     const reads: unknown[] = [];
-    const session: ShiitakeSession = {
+    const session: Session = {
       ...testSession(),
       read: (options) => {
         reads.push(options);
@@ -1538,7 +1553,8 @@ it("read pages back with before through a full Woodstock history", async () => {
         );
       },
     };
-    const agent: ShiitakeAgent = {
+    const agent: SessionAgent = {
+      capabilities: allSessionCapabilities,
       createSession: () => Promise.reject(new Error("unused")),
       deleteSession: () => Promise.resolve(false),
       listSessions: () => Promise.resolve({ sessions: [], next: undefined }),
@@ -1597,11 +1613,12 @@ it("read pages back with before through a full Woodstock history", async () => {
 });
 
 it("preserves the typed unknown cancellation result through the public Mycelium door", async () => {
-  const session: ShiitakeSession = {
+  const session: Session = {
     ...testSession(),
     cancel: () => Promise.resolve({ status: "unknown" }),
   };
-  const agent: ShiitakeAgent = {
+  const agent: SessionAgent = {
+    capabilities: allSessionCapabilities,
     createSession: () => Promise.reject(new Error("unused")),
     deleteSession: () => Promise.resolve(false),
     listSessions: () => Promise.resolve({ sessions: [], next: undefined }),
@@ -1806,7 +1823,8 @@ it("agents.status shows an Agent that ended its turn with work still assigned, a
     done: "done",
     stranger: "done",
   } as const;
-  const agent: ShiitakeAgent = {
+  const agent: SessionAgent = {
+    capabilities: allSessionCapabilities,
     createSession: () => Promise.reject(new Error("unused")),
     deleteSession: () => Promise.reject(new Error("unused")),
     listSessions: () =>
@@ -1894,7 +1912,8 @@ it("agents.status shows an Agent that ended its turn with work still assigned, a
 
 it("agents.status lists every Session of an Agent the caller's Agent created, mail-delegated ones from any of its Sessions, and no one else's", async () => {
   const delegated = new Set(["delegated"]);
-  const agent: ShiitakeAgent = {
+  const agent: SessionAgent = {
+    capabilities: allSessionCapabilities,
     createSession: () => Promise.reject(new Error("unused")),
     deleteSession: () => Promise.reject(new Error("unused")),
     listSessions: () =>

@@ -1,7 +1,8 @@
-import { createShiitakeClient } from "../src/client.js";
-import { createShiitakeHttpRoutes } from "../src/http-routes.js";
+import { createSessionClient } from "@fungi.computer/session-wire";
+import { createSessionHttpRoutes } from "@fungi.computer/session-wire/http-routes";
 import { expect, it, vi } from "vitest";
-import { Shiitake, type ModelPreference } from "../src/index.js";
+import { Shiitake } from "../src/index.js";
+import { type ModelPreference } from "@fungi.computer/session-wire/model-preference";
 import {
   createCompatibilityRuntimeHost,
   compatibilityRunDependencies,
@@ -108,17 +109,18 @@ it("shares preference set, read and clear over HTTP without replacing the owner"
     store: fixture.owner,
     runtime: runtime.runtime,
   });
-  const app = createShiitakeHttpRoutes(
+  const app = createSessionHttpRoutes(
     (id) => agent.session(id),
     agent.listSessions,
     agent.createSession,
     agent.deleteSession,
     () => agent.extensions,
+    () => agent.capabilities(),
   );
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
     app.fetch(new Request(input, init)),
   );
-  const remote = createShiitakeClient({ baseUrl: "http://shiitake.test" });
+  const remote = createSessionClient({ baseUrl: "http://shiitake.test" });
   try {
     const session = remote.session("preferences-http");
     expect(await session.modelPreference.read()).toBeNull();

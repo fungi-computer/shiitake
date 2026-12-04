@@ -10,7 +10,7 @@ import {
   type AgentDelegationTask,
   type AgentGrant,
 } from "../src/fleet.js";
-import type { DelegationReceipt } from "../src/client.js";
+import type { DelegationReceipt } from "@fungi.computer/session-wire";
 import { createFleetDelegationStore } from "../src/internal/woodstock/fleet-store.js";
 import { createNativeSqliteOwnerFixture } from "./fixtures/native-sqlite-owner.fixture.js";
 

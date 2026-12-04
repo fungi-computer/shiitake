@@ -8,7 +8,8 @@ import {
   type CloudflareShiitakeOptions,
   type CloudflareShiitakeState,
 } from "../src/cloudflare.js";
-import { defineExtension, ExtensionId } from "../src/extensions.js";
+import { defineExtension } from "../src/extensions.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
 import { cloudflareStorageFixture } from "./fixtures/cloudflare-storage.fixture.js";
 import {
   compatibilityRunDependencies,

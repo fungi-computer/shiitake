@@ -2,7 +2,7 @@ import type { WatchdogTransactionalProjection } from "@fungi.computer/watchdog";
 import { sessionIds } from "./identities.js";
 import * as Schema from "effect/Schema";
 
-import { ShiitakeError } from "../../errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import type { SqliteOwner, SqliteValue } from "../contracts.js";
 
 /**
@@ -103,6 +103,49 @@ export function prepareExtensionStoreInTransaction(owner: SqliteOwner): void {
       consumer TEXT PRIMARY KEY,
       sequence INTEGER NOT NULL CHECK (sequence >= 0)
     )`);
+}
+
+/** Whether an extension ID already owns durable state, even outside the live roster. */
+export function hasExtensionNamespace(
+  owner: SqliteOwner,
+  extensionId: string,
+): boolean {
+  return (
+    owner.sql
+      .exec(
+        `SELECT 1 FROM shiitake_extension_records WHERE extension_id = ?
+     UNION ALL SELECT 1 FROM shiitake_extension_timers WHERE extension_id = ?
+     UNION ALL SELECT 1 FROM shiitake_extension_state WHERE extension_id = ?
+     UNION ALL SELECT 1 FROM shiitake_extension_status WHERE extension_id = ?
+     UNION ALL SELECT 1 FROM shiitake_settled_cursors WHERE consumer = ?
+     LIMIT 1`,
+        extensionId,
+        extensionId,
+        extensionId,
+        extensionId,
+        extensionId,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** Forget activation metadata only for a namespace known empty before startup. */
+export function deleteExtensionActivationMetadata(
+  owner: SqliteOwner,
+  extensionId: string,
+): void {
+  owner.sql.exec(
+    "DELETE FROM shiitake_extension_state WHERE extension_id = ?",
+    extensionId,
+  );
+  owner.sql.exec(
+    "DELETE FROM shiitake_extension_status WHERE extension_id = ?",
+    extensionId,
+  );
+  owner.sql.exec(
+    "DELETE FROM shiitake_settled_cursors WHERE consumer = ?",
+    extensionId,
+  );
 }
 
 // ---------- records ------------------------------------------------------------

@@ -2,7 +2,9 @@ import { fauxModel } from "@fungi.computer/mule/testing";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { expect, it } from "vitest";
 
-import { Shiitake, type SessionFrame } from "../src/index.js";
+import { Shiitake } from "../src/index.js";
+import { type SessionFrame } from "@fungi.computer/session-wire";
+
 import {
   createCompatibilityRuntimeHost,
   createNativeSqliteOwnerFixture,

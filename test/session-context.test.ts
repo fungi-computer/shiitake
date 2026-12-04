@@ -1,20 +1,33 @@
+import * as Effect from "effect/Effect";
+import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
+import { prepareWoodstockSchema } from "../src/internal/woodstock/index.js";
+import {
+  readSessionContextPath,
+  buildSessionContext,
+} from "../src/internal/woodstock/session-store.js";
+import { publishOwnerObservation } from "../src/internal/observation-kernel.js";
+import {
+  countMaterializedBytes,
+  writeLargeSession,
+} from "./fixtures/large-session.fixture.js";
 import { expect, it } from "vitest";
 import * as Schema from "effect/Schema";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { fauxModel } from "@fungi.computer/mule/testing";
-import type {
-  ModelPreference,
-  ModelSource,
-  SessionContext,
-  SessionFrame,
-  SqliteOwner,
-} from "../src/index.js";
+import type { ModelSource, SqliteOwner } from "../src/index.js";
+import { type ModelPreference } from "@fungi.computer/session-wire/model-preference";
+import {
+  type SessionContext,
+  type SessionFrame,
+} from "@fungi.computer/session-wire";
+
 import { memoryHost } from "../src/testing.js";
 import {
   defineExtension,
-  ExtensionId,
   type CompactionHandoffResultV0,
 } from "../src/extensions.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
+
 import { createNativeSqliteOwnerFixture } from "./fixtures/native-sqlite-owner.fixture.js";
 
 it("uses the changed Agent default's resolved window for the footer and compaction", async () => {
@@ -291,10 +304,15 @@ it("does not let a held old-cursor describe replace a newer cache entry", async 
     transactionSync: (operation) => fixture.owner.transactionSync(operation),
     sql: {
       exec: (statement, ...values) => {
+        const stack = new Error().stack ?? "";
         if (
-          statement.includes("SELECT id FROM walk") &&
-          statement.includes("state != 'streaming'") &&
-          !(new Error().stack ?? "").includes("readRunContextRows")
+          (statement.includes("SELECT id FROM walk") &&
+            statement.includes("state != 'streaming'") &&
+            !stack.includes("readRunContextRows")) ||
+          (statement.includes(
+            "SELECT tip.state AS state, tip.sequence AS newest_sequence",
+          ) &&
+            stack.includes("settledContextTokens"))
         )
           contextFigureReads += 1;
         return fixture.owner.sql.exec(statement, ...values);
@@ -343,14 +361,14 @@ it("does not let a held old-cursor describe replace a newer cache entry", async 
     const readsAtFirstCursor = contextFigureReads;
 
     await session.send("second", { requestId: "second" });
-    await host.settle("late-context-description");
+    const current = await host.settle("late-context-description");
     const readsAtNewCursor = contextFigureReads;
     expect(readsAtNewCursor).toBe(readsAtFirstCursor + 1);
 
     releaseDescribe();
     await firstSettle;
     const readsBeforeCurrentCursorRead = contextFigureReads;
-    await session.read();
+    expect((await session.read()).context).toEqual(current.context);
     expect(contextFigureReads).toBe(readsBeforeCurrentCursorRead);
   } finally {
     releaseDescribe();
@@ -530,6 +548,60 @@ it("does not replay-read idle Sessions when a sibling job starts or ends", async
       await observation;
     }
   } finally {
+    await host.close();
+    fixture.close();
+  }
+});
+
+it("a watched context update reads the appended rows without rereading the kept replies", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const measured = countMaterializedBytes(fixture.owner);
+  Effect.runSync(prepareWoodstockSchema(measured.owner));
+  const history = writeLargeSession(measured.owner, {
+    sessionId: "incremental-context",
+    turns: 150,
+    textBytes: 25_500,
+  });
+  const host = await memoryHost({ owner: measured.owner });
+  const watch = await host.agent.session(history.sessionId).watch({ limit: 1 });
+  const frames = watch.changes[Symbol.asyncIterator]();
+  try {
+    const next = writeLargeSession(measured.owner, {
+      sessionId: history.sessionId,
+      turns: 1,
+      textBytes: 64,
+    });
+    const answerId = next.turns[0]?.assistantId;
+    if (answerId === undefined) throw new Error("Missing appended answer");
+    const update = (async () => {
+      for (;;) {
+        const item = await frames.next();
+        if (item.done)
+          throw new Error("Watch ended before the appended context");
+        if (
+          item.value.kind === "update" &&
+          item.value.messages.some((message) => message.id === answerId)
+        )
+          return item.value;
+      }
+    })();
+    measured.take();
+    publishOwnerObservation(measured.owner, history.sessionId);
+    const frame = await update;
+    const bytes = measured.take();
+    const expected = estimateContextTokens(
+      buildSessionContext(
+        readSessionContextPath(fixture.owner, { sessionId: history.sessionId }),
+      ),
+    ).tokens;
+    expect(frame.context?.tokens).toBe(expected);
+    expect(frame.messages.some((message) => message.id === answerId)).toBe(
+      true,
+    );
+    expect(bytes).toBeLessThan(512 * 1024);
+  } finally {
+    await frames.return?.();
+    await watch.close();
     await host.close();
     fixture.close();
   }

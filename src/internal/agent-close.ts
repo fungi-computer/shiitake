@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Latch from "effect/Latch";
 import * as Exit from "effect/Exit";
 
-import type { ShiitakeError } from "../errors.js";
+import type { ShiitakeError } from "@fungi.computer/session-wire/errors";
 
 type RunningClose = {
   readonly _tag: "running";

@@ -7,8 +7,8 @@ import type {
   ModelAcquisitionEffect,
   ModelSourceEffect,
 } from "./effect-contracts.js";
-import { ShiitakeError } from "../errors.js";
-import { reportCatchFailure } from "./failure.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
+import { reportCatchFailure } from "@fungi.computer/session-wire/failure";
 
 // Exception messages, stacks and arbitrary SDK fields may contain credentials.
 // Only known runtime names and system codes are persistable diagnostics.

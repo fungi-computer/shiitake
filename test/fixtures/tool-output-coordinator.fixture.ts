@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Stream from "effect/Stream";
 import { expect } from "vitest";
-import type { SessionSnapshot } from "../../src/client.js";
+import type { SessionSnapshot } from "@fungi.computer/session-wire";
 import { openCoordinator } from "../../src/internal/coordinator.js";
 import { toPromiseOwner } from "../../src/internal/effect-client.js";
 import type { ShiitakeEffectOptions } from "../../src/internal/effect-contracts.js";
@@ -19,7 +19,7 @@ import {
   openMuleRecorder,
   prepareWoodstockSchema,
 } from "../../src/internal/woodstock/index.js";
-import { createShiitakeHttpRoutes } from "../../src/http-routes.js";
+import { createSessionHttpRoutes } from "@fungi.computer/session-wire/http-routes";
 import { createNativeSqliteOwnerFixture } from "./native-sqlite-owner.fixture.js";
 
 export async function proveToolOutput(
@@ -205,12 +205,13 @@ export async function proveToolOutput(
       } finally {
         await replay.return?.();
       }
-      const routes = createShiitakeHttpRoutes(
+      const routes = createSessionHttpRoutes(
         () => session,
         owner.listSessions,
         owner.createSession,
         owner.deleteSession,
         () => owner.extensions,
+        () => owner.capabilities(),
       );
       const response = await routes.request(
         "/sessions/scripted-output/events",

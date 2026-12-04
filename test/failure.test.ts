@@ -1,7 +1,7 @@
 import { inspect } from "node:util";
 import * as Redacted from "effect/Redacted";
 import { afterEach, expect, it, vi } from "vitest";
-import { reportCatchFailure } from "../src/internal/failure.js";
+import { reportCatchFailure } from "@fungi.computer/session-wire/failure";
 
 afterEach(() => vi.restoreAllMocks());
 

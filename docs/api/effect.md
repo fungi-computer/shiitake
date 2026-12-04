@@ -153,256 +153,10 @@ Validated construction bag for owned Effect composition.
 
 ---
 
-### ShiitakeEffectWatch
-
-```ts
-type ShiitakeEffectWatch = Readonly<{
-  snapshot: SessionSnapshot;
-  changes: Stream.Stream<SessionFrame, ShiitakeError>;
-  close: Effect.Effect<void, ShiitakeError>;
-}>;
-```
-
-Effect-native race-safe watch result.
-
----
-
-### ShiitakeEffectCommandHandler
-
-```ts
-type ShiitakeEffectCommandHandler = {
-  (input): Effect<
-    Readonly<{
-      status: "accepted";
-      commandId: string;
-      sessionId?: string;
-    }>,
-    ShiitakeError
-  >;
-  (input): Effect<CancelResult, ShiitakeError>;
-  (input): Effect<undefined, ShiitakeError>;
-  (input): Effect<
-    Readonly<{
-      sessionId: string;
-    }>,
-    ShiitakeError
-  >;
-  (input): Effect<
-    | CancelResult
-    | Readonly<{
-        sessionId: string;
-      }>
-    | undefined,
-    ShiitakeError
-  >;
-};
-```
-
-Effect-native addressable Session handle.
-
-#### Call Signature
-
-```ts
-(input): Effect<Readonly<{
-  status: "accepted";
-  commandId: string;
-  sessionId?: string;
-}>, ShiitakeError>;
-```
-
-Accept one durable prompt command.
-
-##### Parameters
-
-| Parameter | Type                                                                                                                                                                                                                         |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `input`   | \| \{ `delivery`: `"followUp"` \| `"steer"`; `requestId`: `string`; `type`: `"prompt"`; `text`: `string`; `images?`: readonly `object`[]; \} \| \{ `type`: `"compact"`; `requestId`: `string`; `instructions?`: `string`; \} |
-
-##### Returns
-
-`Effect`\<`Readonly`\<\{ `status`: `"accepted"`; `commandId`: `string`;
-`sessionId?`: `string`; \}\>, [`ShiitakeError`](index.md#shiitakeerror)\>
-
-#### Call Signature
-
-```ts
-(input): Effect<CancelResult, ShiitakeError>;
-```
-
-Cancel one accepted command, or report that it is too late.
-
-##### Parameters
-
-| Parameter              | Type                                                                          |
-| ---------------------- | ----------------------------------------------------------------------------- |
-| `input`                | \{ `commandId`: `string`; `onlyIfPending?`: `boolean`; `type`: `"cancel"`; \} |
-| `input.commandId`      | `string`                                                                      |
-| `input.onlyIfPending?` | `boolean`                                                                     |
-| `input.type`           | `"cancel"`                                                                    |
-
-##### Returns
-
-`Effect`\<[`CancelResult`](client.md#cancelresult),
-[`ShiitakeError`](index.md#shiitakeerror)\>
-
-#### Call Signature
-
-```ts
-(input): Effect<undefined, ShiitakeError>;
-```
-
-Abort the active run, select a lineage leaf, or record an operator line.
-
-##### Parameters
-
-| Parameter | Type                                                                                                                                                                                                                                                |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `input`   | \| \{ `type`: `"abort"`; \} \| \{ `type`: `"branch"`; `entryId`: `string`; \} \| \{ `type`: `"operator"`; `requestId`: `string`; `author`: `"operator"` \| `"party"`; `text`: `string`; \} \| \{ `type`: `"title"`; `title`: `string` \| `null`; \} |
-
-##### Returns
-
-`Effect`\<`undefined`, [`ShiitakeError`](index.md#shiitakeerror)\>
-
-#### Call Signature
-
-```ts
-(input): Effect<Readonly<{
-  sessionId: string;
-}>, ShiitakeError>;
-```
-
-Fork one complete entry lineage into a new Session.
-
-##### Parameters
-
-| Parameter       | Type                                         |
-| --------------- | -------------------------------------------- |
-| `input`         | \{ `type`: `"fork"`; `entryId`: `string`; \} |
-| `input.type`    | `"fork"`                                     |
-| `input.entryId` | `string`                                     |
-
-##### Returns
-
-`Effect`\<`Readonly`\<\{ `sessionId`: `string`; \}\>,
-[`ShiitakeError`](index.md#shiitakeerror)\>
-
-#### Call Signature
-
-```ts
-(input): Effect<
-  | CancelResult
-  | Readonly<{
-  sessionId: string;
-}>
-| undefined, ShiitakeError>;
-```
-
-Execute an already-decoded command union.
-
-##### Parameters
-
-| Parameter | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `input`   | \| \{ `delivery`: `"followUp"` \| `"steer"`; `requestId`: `string`; `type`: `"prompt"`; `text`: `string`; `images?`: readonly `object`[]; \} \| \{ `type`: `"abort"`; \} \| \{ `commandId`: `string`; `onlyIfPending?`: `boolean`; `type`: `"cancel"`; \} \| \{ `type`: `"branch"`; `entryId`: `string`; \} \| \{ `type`: `"fork"`; `entryId`: `string`; \} \| \{ `type`: `"operator"`; `requestId`: `string`; `author`: `"operator"` \| `"party"`; `text`: `string`; \} \| \{ `type`: `"compact"`; `requestId`: `string`; `instructions?`: `string`; \} \| \{ `type`: `"title"`; `title`: `string` \| `null`; \} |
-
-##### Returns
-
-`Effect`\< \| [`CancelResult`](client.md#cancelresult) \| `Readonly`\<\{
-`sessionId`: `string`; \}\> \| `undefined`,
-[`ShiitakeError`](index.md#shiitakeerror)\>
-
----
-
-### ShiitakeEffectSendOptions
-
-```ts
-type ShiitakeEffectSendOptions = Readonly<{
-  images?: PromptCommand["images"];
-  delivery?: PromptDelivery;
-  requestId?: string;
-}>;
-```
-
-Delivery intent and an optional private retry key for Effect-native sending.
-
----
-
-### ShiitakeEffectSession
-
-```ts
-type ShiitakeEffectSession = Readonly<{
-  command: ShiitakeEffectCommandHandler;
-  withdraw: (requestId) => Effect.Effect<WithdrawResult, ShiitakeError>;
-  abort: Effect.Effect<void, ShiitakeError>;
-  send: (text, options?) => Effect.Effect<Accepted, ShiitakeError>;
-  cancel: (input) => Effect.Effect<CancelResult, ShiitakeError>;
-  latestPending: Effect.Effect<SessionPendingPrompt | null, ShiitakeError>;
-  extension: (extensionId) => ShiitakeEffectSessionExtension;
-  modelPreference: Readonly<{
-    read: Effect.Effect<ModelPreference | null, ShiitakeError>;
-    set: (preference) => Effect.Effect<void, ShiitakeError>;
-  }>;
-  read: (input?) => Effect.Effect<SessionSnapshot, ShiitakeError>;
-  readSettlement: (
-    commandId,
-    timeoutMs?,
-  ) => Effect.Effect<CommandSettlement | undefined, ShiitakeError>;
-  subscribe: (input) => Stream.Stream<SessionFrame, ShiitakeError>;
-  watch: (input?) => Effect.Effect<ShiitakeEffectWatch, ShiitakeError>;
-}>;
-```
-
-Effect-native addressable Session handle.
-
----
-
-### ShiitakeEffectSessionExtension
-
-```ts
-type ShiitakeEffectSessionExtension = Readonly<{
-  call: (command, input, caller?) => Effect.Effect<Json, ShiitakeError>;
-}>;
-```
-
-Effect-native Session-scope extension commands.
-
----
-
-### ShiitakeEffectAgentExtensions
-
-```ts
-type ShiitakeEffectAgentExtensions = Readonly<{
-  list: Effect.Effect<readonly ExtensionStatusV0[], ShiitakeError>;
-  resume: (extensionId) => Effect.Effect<ExtensionStatusV0, ShiitakeError>;
-  call: (extensionId, command, input) => Effect.Effect<Json, ShiitakeError>;
-}>;
-```
-
-Effect-native Agent-scope extension controls.
-
----
-
-### ShiitakeEffectAgent
-
-```ts
-type ShiitakeEffectAgent = Readonly<{
-  createSession: (requestId) => Effect.Effect<string, ShiitakeError>;
-  deleteSession: (sessionId) => Effect.Effect<boolean, ShiitakeError>;
-  listSessions: (after?) => Effect.Effect<SessionSummaryPage, ShiitakeError>;
-  extensions: ShiitakeEffectAgentExtensions;
-  session: (sessionId) => ShiitakeEffectSession;
-  close: Effect.Effect<void, ShiitakeError>;
-}>;
-```
-
-Effect-native durable harness.
-
----
-
 ### ShiitakeEffectOwner
 
 ```ts
-type ShiitakeEffectOwner = ShiitakeEffectAgent &
+type ShiitakeEffectOwner = SessionAgentEffect &
   Readonly<{
     prepareConfiguration: (configuration) => Effect.Effect<
       Readonly<{
@@ -418,7 +172,7 @@ type ShiitakeEffectOwner = ShiitakeEffectAgent &
       ) => Effect.Effect<GrantsDeliveryResult, ShiitakeError>;
       read: (sessionId) => Effect.Effect<GrantsDelivery | null, ShiitakeError>;
     }>;
-    withMeta: (meta) => ShiitakeEffectAgent;
+    withMeta: (meta) => SessionAgentEffect;
   }>;
 ```
 
@@ -490,8 +244,7 @@ Construct the canonical Effect-native Shiitake scaffold.
 
 #### Returns
 
-`Effect`\<[`ShiitakeEffectOwner`](#shiitakeeffectowner),
-[`ShiitakeError`](index.md#shiitakeerror)\>
+`Effect`\<[`ShiitakeEffectOwner`](#shiitakeeffectowner), `ShiitakeError`\>
 
 ---
 
@@ -536,16 +289,14 @@ Open the Effect-native host composition with addressed mail.
 
 `Effect`\<`Readonly`\<\{ `readSettlement`: (`sessionId`, `commandId`) =>
 `Effect`\< \| `Readonly`\<\{ `acceptedSender`: `string` \| `null`; `delegator`:
-`string` \| `null`; `terminal`: [`SessionTerminal`](client.md#sessionterminal);
-`content`: `string`; `usage`: readonly `Pick`\<`AssistantMessage`, ... \| ... \|
-...\>[]; `toolCalls`: `number`; `waitingOnYou`: readonly `Readonly`\<\{
-`itemId`: ...; `kind`: ...; `summary`: ...; \}\>[]; \}\> \| `undefined`,
-[`ShiitakeError`](index.md#shiitakeerror)\>; `agent`:
+`string` \| `null`; `terminal`: `SessionTerminal`; `content`: `string`; `usage`:
+readonly `Pick`\<`AssistantMessage`, ... \| ... \| ...\>[]; `toolCalls`:
+`number`; `waitingOnYou`: readonly `Readonly`\<\{ `itemId`: ...; `kind`: ...;
+`summary`: ...; \}\>[]; \}\> \| `undefined`, `ShiitakeError`\>; `agent`:
 [`ShiitakeEffectOwner`](#shiitakeeffectowner); `acceptMail`: (`mail`, `meta?`,
 `reply?`, `stageAcceptedNotice?`) => `Effect`\<`Readonly`\<\{ `status`:
 `"accepted"`; `commandId`: `string`; `sessionId?`: `string`; \}\>,
-[`ShiitakeError`](index.md#shiitakeerror)\>; \}\>,
-[`ShiitakeError`](index.md#shiitakeerror)\>
+`ShiitakeError`\>; \}\>, `ShiitakeError`\>
 
 ---
 
@@ -580,7 +331,7 @@ for it. An unreadable Session is its own `unavailable` row.
 
 `Effect`\<`Readonly`\<\{ `sessions`: readonly
 [`StoredSessionSummaryRow`](#storedsessionsummaryrow)[]; `next`: `string` \|
-`undefined`; \}\>, [`ShiitakeError`](index.md#shiitakeerror), `never`\>
+`undefined`; \}\>, `ShiitakeError`, `never`\>
 
 ---
 
@@ -614,9 +365,8 @@ lag work a stopped runtime left behind.
 
 #### Returns
 
-`Effect`\<`Readonly`\<\{ `sessions`: readonly
-[`SessionSummaryRow`](client.md#sessionsummaryrow)[]; `next`: `string` \|
-`undefined`; \}\>, [`ShiitakeError`](index.md#shiitakeerror), `never`\>
+`Effect`\<`Readonly`\<\{ `sessions`: readonly `SessionSummaryRow`[]; `next`:
+`string` \| `undefined`; \}\>, `ShiitakeError`, `never`\>
 
 ---
 
@@ -640,8 +390,7 @@ One saved conversation's open attention items, read from the store alone.
 
 #### Returns
 
-`Effect`\<readonly `object`[], [`ShiitakeError`](index.md#shiitakeerror),
-`never`\>
+`Effect`\<readonly `object`[], `ShiitakeError`, `never`\>
 
 ---
 
@@ -675,7 +424,7 @@ failed.
 #### Returns
 
 `Effect`\< \| \{ `agentId`: `string`; `sessionId`: `string`; `name`: `string`;
-\} \| `null`, [`ShiitakeError`](index.md#shiitakeerror), `never`\>
+\} \| `null`, `ShiitakeError`, `never`\>
 
 ---
 
@@ -726,150 +475,6 @@ store with the current shape.
 `"unchanged"` \| `"upgraded"`
 
 ## References
-
-### AbortCommand
-
-Re-exports [AbortCommand](index.md#abortcommand)
-
----
-
-### BranchCommand
-
-Re-exports [BranchCommand](index.md#branchcommand)
-
----
-
-### CompactCommand
-
-Re-exports [CompactCommand](index.md#compactcommand)
-
----
-
-### CancelCommand
-
-Re-exports [CancelCommand](index.md#cancelcommand)
-
----
-
-### CancelResult
-
-Re-exports [CancelResult](client.md#cancelresult)
-
----
-
-### Accepted
-
-Re-exports [Accepted](client.md#accepted)
-
----
-
-### ForkCommand
-
-Re-exports [ForkCommand](index.md#forkcommand)
-
----
-
-### ForkedSession
-
-Re-exports [ForkedSession](client.md#forkedsession)
-
----
-
-### PromptCommand
-
-Re-exports [PromptCommand](index.md#promptcommand)
-
----
-
-### PromptDelivery
-
-Re-exports [PromptDelivery](index.md#promptdelivery)
-
----
-
-### ReadOptions
-
-Re-exports [ReadOptions](client.md#readoptions)
-
----
-
-### SessionCommand
-
-Re-exports [SessionCommand](index.md#sessioncommand)
-
----
-
-### SessionCommandHandler
-
-Re-exports [SessionCommandHandler](client.md#sessioncommandhandler)
-
----
-
-### SessionFrame
-
-Re-exports [SessionFrame](client.md#sessionframe)
-
----
-
-### SessionMessage
-
-Re-exports [SessionMessage](client.md#sessionmessage)
-
----
-
-### SessionProgress
-
-Re-exports [SessionProgress](client.md#sessionprogress)
-
----
-
-### SessionProgressDelta
-
-Re-exports [SessionProgressDelta](client.md#sessionprogressdelta)
-
----
-
-### SessionToolOutput
-
-Re-exports [SessionToolOutput](client.md#sessiontooloutput)
-
----
-
-### SessionSnapshot
-
-Re-exports [SessionSnapshot](client.md#sessionsnapshot)
-
----
-
-### SessionActivity
-
-Re-exports [SessionActivity](client.md#sessionactivity)
-
----
-
-### AgentRunningWork
-
-Re-exports [AgentRunningWork](client.md#agentrunningwork)
-
----
-
-### SubscribeOptions
-
-Re-exports [SubscribeOptions](client.md#subscribeoptions)
-
----
-
-### TooLate
-
-Re-exports [TooLate](client.md#toolate)
-
----
-
-### WatchOptions
-
-Re-exports [WatchOptions](client.md#watchoptions)
-
----
 
 ### InstructionSnapshot
 
@@ -961,24 +566,6 @@ Re-exports [ToolAccess](index.md#toolaccess)
 
 ---
 
-### HostMetaOptions
-
-Re-exports [HostMetaOptions](index.md#hostmetaoptions)
-
----
-
-### StandardHostMetaResult
-
-Re-exports [StandardHostMetaResult](index.md#standardhostmetaresult)
-
----
-
-### StandardHostMetaSchema
-
-Re-exports [StandardHostMetaSchema](index.md#standardhostmetaschema)
-
----
-
 ### ToolSource
 
 Re-exports [ToolSource](index.md#toolsource)
@@ -988,12 +575,6 @@ Re-exports [ToolSource](index.md#toolsource)
 ### InterruptedToolCall
 
 Re-exports [InterruptedToolCall](index.md#interruptedtoolcall)
-
----
-
-### SessionSummary
-
-Re-exports [SessionSummary](client.md#sessionsummary)
 
 ---
 
@@ -1021,12 +602,6 @@ Re-exports [CompactionHandoffV0](extensions.md#compactionhandoffv0)
 
 ---
 
-### ExtensionCapabilityV0
-
-Re-exports [ExtensionCapabilityV0](index.md#extensioncapabilityv0)
-
----
-
 ### ExtensionGrantV0
 
 Re-exports [ExtensionGrantV0](extensions.md#extensiongrantv0)
@@ -1039,54 +614,12 @@ Re-exports [ExtensionRosterV0](extensions.md#extensionrosterv0)
 
 ---
 
-### ExtensionSlotV0
-
-Re-exports [ExtensionSlotV0](extensions.md#extensionslotv0)
-
----
-
-### ExtensionStatusV0
-
-Re-exports [ExtensionStatusV0](extensions.md#extensionstatusv0)
-
----
-
 ### RosteredExtensionV0
 
 Re-exports [RosteredExtensionV0](extensions.md#rosteredextensionv0)
 
 ---
 
-### ShiitakeError
-
-Re-exports [ShiitakeError](index.md#shiitakeerror)
-
----
-
-### ModelPreference
-
-Re-exports [ModelPreference](index.md#modelpreference)
-
----
-
-### SessionSummaryPage
-
-Re-exports [SessionSummaryPage](client.md#sessionsummarypage)
-
----
-
-### SessionSummaryRow
-
-Re-exports [SessionSummaryRow](client.md#sessionsummaryrow)
-
----
-
 ### sqliteRowSchema
 
 Re-exports [sqliteRowSchema](index.md#sqliterowschema)
-
----
-
-### CommandSettlement
-
-Re-exports [CommandSettlement](index.md#commandsettlement)

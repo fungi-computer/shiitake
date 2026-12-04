@@ -11,10 +11,10 @@ import * as Schema from "effect/Schema";
 import {
   defineCollection,
   defineExtension,
-  ExtensionId,
   ExtensionActivationError,
   type RosteredExtensionV0,
 } from "../src/extensions.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
 import { Shiitake, type DocumentSpecV0 } from "../src/index.js";
 import {
   createCompatibilityRuntimeHost,
@@ -179,6 +179,7 @@ it("rolls back core preparation when a document declaration fails after migratio
     .state({ version: 1, collections, migrations: {} })
     .documents({ first: document(1), second: document(1) })
     .define({
+      hooks: { onSettled: () => Effect.void },
       commands: {
         specs: {
           seed: {
@@ -209,7 +210,7 @@ it("rolls back core preparation when a document declaration fails after migratio
       },
     })
     .documents({ first: document(2), second: document(2) })
-    .define({});
+    .define({ hooks: { onSettled: () => Effect.void } });
   let failDeclaration = false;
   let declarationFailures = 0;
   const agent = await Shiitake.make({
@@ -251,6 +252,9 @@ it("rolls back core preparation when a document declaration fails after migratio
     ).toEqual(["completed"]);
     expect(await agent.extensions.list()).toEqual([]);
     const snapshot = () => ({
+      cursor: fixture.owner.sql
+        .exec("SELECT * FROM shiitake_settled_cursors WHERE consumer = ?", id)
+        .toArray(),
       ledger: fixture.owner.sql
         .exec(
           "SELECT * FROM shiitake_extension_state WHERE extension_id = ?",
@@ -271,6 +275,7 @@ it("rolls back core preparation when a document declaration fails after migratio
         .toArray(),
     });
     const before = snapshot();
+    expect(before.cursor).toHaveLength(1);
     expect(before.ledger).toMatchObject([{ state_version: 1 }]);
     expect(before.records).toHaveLength(1);
     expect(before.declarations).toHaveLength(2);
@@ -285,6 +290,96 @@ it("rolls back core preparation when a document declaration fails after migratio
     ).rejects.toThrow("fixture document declaration unavailable");
     expect(declarationFailures).toBe(1);
     expect(snapshot()).toEqual(before);
+    expect(
+      fixture.owner.sql
+        .exec(
+          "SELECT status FROM shiitake_extension_status WHERE extension_id = ?",
+          id,
+        )
+        .toArray(),
+    ).toEqual([{ status: "stopped" }]);
+  } finally {
+    failDeclaration = false;
+    await agent.close();
+    fixture.close();
+  }
+});
+
+it("clears a new extension’s cursor and stopped status after failed core preparation", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const id = ExtensionId.make("new-document-preparation");
+  let failDeclaration = true;
+  let started = false;
+  const extension = defineExtension({ id, version: "1.0.0" })
+    .documents({
+      counter: {
+        schema: Schema.Number,
+        initial: 0,
+        fork: "current",
+        maxBytes: 64,
+      },
+    })
+    .define({
+      hooks: {
+        onSettled: () => Effect.void,
+        start: () =>
+          Effect.sync(() => {
+            started = true;
+          }),
+      },
+    });
+  const extensions = {
+    roster: [extension],
+    grants: [{ id, capabilities: extension.manifest.requests }],
+  };
+  const agent = await Shiitake.make({
+    ...compatibilityRunDependencies(),
+    runtime: createCompatibilityRuntimeHost().runtime,
+    store: {
+      transactionSync: fixture.owner.transactionSync,
+      sql: {
+        exec: (statement, ...bindings) => {
+          if (
+            failDeclaration &&
+            statement.includes("INSERT INTO session_document_specs") &&
+            bindings[0] === id
+          )
+            throw new Error("fixture document declaration unavailable");
+          return fixture.owner.sql.exec(statement, ...bindings);
+        },
+      },
+    },
+  });
+  try {
+    await expect(agent.prepareConfiguration({ extensions })).rejects.toThrow(
+      "fixture document declaration unavailable",
+    );
+    expect(started).toBe(false);
+    expect(await agent.extensions.list()).toEqual([]);
+    // Failed declarations roll back their ledger; the rejected candidate must
+    // also forget metadata written outside that preparation transaction.
+    expect({
+      cursor: fixture.owner.sql
+        .exec("SELECT * FROM shiitake_settled_cursors WHERE consumer = ?", id)
+        .toArray(),
+      status: fixture.owner.sql
+        .exec(
+          "SELECT * FROM shiitake_extension_status WHERE extension_id = ?",
+          id,
+        )
+        .toArray(),
+      ledger: fixture.owner.sql
+        .exec(
+          "SELECT * FROM shiitake_extension_state WHERE extension_id = ?",
+          id,
+        )
+        .toArray(),
+    }).toEqual({ cursor: [], status: [], ledger: [] });
+    // The identical revision must be retryable after the store recovers.
+    failDeclaration = false;
+    const candidate = await agent.prepareConfiguration({ extensions });
+    expect(started).toBe(true);
+    await candidate.discard();
   } finally {
     failDeclaration = false;
     await agent.close();
@@ -490,3 +585,497 @@ it("captures a reloaded roster at the next turn, never during an in-flight turn"
     fixture.close();
   }
 });
+
+it("does not retain authored startup state after rejecting a candidate", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const runtime = createCompatibilityRuntimeHost();
+  const row = Schema.Struct({ key: Schema.String, value: Schema.Number });
+  const candidate = defineExtension({
+    id: ExtensionId.make("rejected-startup"),
+    version: "1.0.0",
+  })
+    .state({
+      version: 1,
+      collections: {
+        values: defineCollection(row, { key: (value) => value.key }),
+      },
+      migrations: {},
+    })
+    .define({
+      hooks: {
+        start: (context) => {
+          context.state.update((state) => {
+            state.values.put({ key: "startup", value: 1 });
+          });
+          return Effect.fail(
+            new ExtensionActivationError({ message: "startup refused" }),
+          );
+        },
+      },
+    });
+  const agent = await Shiitake.make({
+    ...compatibilityRunDependencies(),
+    store: fixture.owner,
+    runtime: runtime.runtime,
+  });
+  try {
+    await expect(
+      agent.prepareConfiguration({
+        extensions: {
+          roster: [candidate],
+          grants: [
+            {
+              id: candidate.manifest.id,
+              capabilities: candidate.manifest.requests,
+            },
+          ],
+        },
+      }),
+    ).rejects.toThrow("startup refused");
+    expect(
+      fixture.owner.sql
+        .exec(
+          "SELECT * FROM shiitake_extension_records WHERE extension_id = ?",
+          candidate.manifest.id,
+        )
+        .toArray(),
+    ).toEqual([]);
+  } finally {
+    await agent.close();
+    fixture.close();
+  }
+});
+
+it("rolls back rejected async startup without erasing an old member's concurrent write", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const runtime = createCompatibilityRuntimeHost();
+  let resolveEntered: () => void = () => undefined;
+  let resolveRelease: () => void = () => undefined;
+  const entered = new Promise<void>((resolve) => {
+    resolveEntered = resolve;
+  });
+  const release = new Promise<void>((resolve) => {
+    resolveRelease = resolve;
+  });
+  const row = Schema.Struct({ key: Schema.String, value: Schema.Number });
+  const state = {
+    version: 1,
+    collections: {
+      values: defineCollection(row, { key: (value) => value.key }),
+    },
+    migrations: {},
+  };
+  const old = defineExtension({
+    id: ExtensionId.make("still-live"),
+    version: "1.0.0",
+  })
+    .state(state)
+    .define({
+      commands: {
+        specs: {
+          write: {
+            scope: "agent",
+            input: Schema.Struct({}),
+            output: Schema.Null,
+          },
+        },
+        handlers: (context) => ({
+          write: () =>
+            context.state.values
+              .put({ key: "live", value: 2 })
+              .pipe(Effect.as(null)),
+        }),
+      },
+    });
+  const candidate = defineExtension({
+    id: ExtensionId.make("async-candidate"),
+    version: "1.0.0",
+  })
+    .state(state)
+    .define({
+      hooks: {
+        start: (context) =>
+          Effect.gen(function* () {
+            context.state.update((tx) => {
+              tx.values.put({ key: "candidate", value: 1 });
+            });
+            resolveEntered();
+            yield* Effect.promise(() => release);
+            return yield* Effect.fail(
+              new ExtensionActivationError({
+                message: "async startup refused",
+              }),
+            );
+          }),
+      },
+    });
+  const roster = [old, candidate];
+  const agent = await Shiitake.make({
+    ...compatibilityRunDependencies(),
+    store: fixture.owner,
+    runtime: runtime.runtime,
+    extensions: {
+      roster: [old],
+      grants: [{ id: old.manifest.id, capabilities: old.manifest.requests }],
+    },
+  });
+  try {
+    const rejected = expect(
+      agent.prepareConfiguration({
+        extensions: {
+          roster,
+          grants: roster.map((entry) => ({
+            id: entry.manifest.id,
+            capabilities: entry.manifest.requests,
+          })),
+        },
+      }),
+    ).rejects.toThrow("async startup refused");
+    await entered;
+    await agent.extensions.call(old.manifest.id, "write", {});
+    resolveRelease();
+    await rejected;
+    // A whole-owner snapshot/rollback would incorrectly lose this committed
+    // write by the still-live roster while the candidate awaited its resource.
+    expect(
+      fixture.owner.sql
+        .exec(
+          "SELECT extension_id, key, value_json FROM shiitake_extension_records ORDER BY extension_id, key",
+        )
+        .toArray(),
+    ).toEqual([
+      {
+        extension_id: old.manifest.id,
+        key: "live",
+        value_json: JSON.stringify({ key: "live", value: 2 }),
+      },
+    ]);
+  } finally {
+    resolveRelease();
+    await agent.close();
+    fixture.close();
+  }
+});
+
+it.each(["rejected", "discarded"])(
+  "preserves a re-added extension’s earlier records and timers when a candidate is %s",
+  async (outcome) => {
+    const fixture = createNativeSqliteOwnerFixture();
+    const runtime = createCompatibilityRuntimeHost();
+    const closed: string[] = [];
+    const fired: string[] = [];
+    let rejectSecond = false;
+    const row = Schema.Struct({ key: Schema.String, value: Schema.Number });
+    const addition = (id: string) =>
+      defineExtension({ id: ExtensionId.make(id), version: "1.0.0" })
+        .state({
+          version: 1,
+          collections: {
+            values: defineCollection(row, { key: (value) => value.key }),
+          },
+          migrations: {},
+        })
+        .define({
+          hooks: {
+            start: (context) =>
+              Effect.gen(function* () {
+                yield* Effect.acquireRelease(Effect.void, () =>
+                  Effect.sync(() => {
+                    context.state.update((state) => {
+                      state.values.put({ key: "finalizer", value: 2 });
+                    });
+                    closed.push(id);
+                  }),
+                );
+                context.state.update((state) => {
+                  state.values.put({ key: "startup", value: 1 });
+                });
+                if (rejectSecond && id === "second-added")
+                  return yield* Effect.fail(
+                    new ExtensionActivationError({
+                      message: "candidate refused",
+                    }),
+                  );
+              }),
+            onTimer: () => {
+              fired.push(id);
+            },
+          },
+          commands: {
+            specs: {
+              arm: {
+                scope: "agent",
+                input: Schema.Struct({}),
+                output: Schema.Null,
+              },
+            },
+            handlers: (context) => ({
+              arm: () =>
+                context.state.values
+                  .put({ key: "saved", value: 42 })
+                  .pipe(
+                    Effect.andThen(
+                      context.timers.set("retained", Date.now() + 60_000),
+                    ),
+                    Effect.as(null),
+                  ),
+            }),
+          },
+        });
+    const roster = [addition("first-added"), addition("second-added")];
+    const extensions = {
+      roster,
+      grants: roster.map((entry) => ({
+        id: entry.manifest.id,
+        capabilities: entry.manifest.requests,
+      })),
+    };
+    // A prior Agent left valid timer registrations for these now-absent IDs.
+    // Use their real command handlers to create the Watchdog-backed timers.
+    const previous = await Shiitake.make({
+      ...compatibilityRunDependencies(),
+      store: fixture.owner,
+      runtime: createCompatibilityRuntimeHost().runtime,
+      extensions,
+    });
+    try {
+      for (const entry of roster)
+        await previous.extensions.call(entry.manifest.id, "arm", {});
+    } finally {
+      await previous.close();
+    }
+    const records = () =>
+      fixture.owner.sql
+        .exec(
+          "SELECT * FROM shiitake_extension_records ORDER BY extension_id, collection, key",
+        )
+        .toArray();
+    const timers = () =>
+      fixture.owner.sql
+        .exec(
+          "SELECT * FROM shiitake_extension_timers ORDER BY extension_id, key",
+        )
+        .toArray();
+    const earlierRecords = records();
+    const earlierTimers = timers();
+    expect(earlierRecords.filter((row) => row.key === "saved")).toHaveLength(2);
+    expect(earlierTimers).toHaveLength(2);
+    closed.length = 0;
+    rejectSecond = outcome === "rejected";
+    const agent = await Shiitake.make({
+      ...compatibilityRunDependencies(),
+      store: fixture.owner,
+      runtime: runtime.runtime,
+    });
+    try {
+      const prepare = agent.prepareConfiguration({ extensions });
+      if (outcome === "rejected")
+        await expect(prepare).rejects.toThrow("candidate refused");
+      else {
+        const candidate = await prepare;
+        await candidate.discard();
+        await candidate.discard();
+      }
+      expect(closed.sort()).toEqual(["first-added", "second-added"]);
+      expect(records()).toEqual(earlierRecords);
+      expect(timers()).toEqual(earlierTimers);
+      expect(await agent.extensions.list()).toEqual([]);
+      expect(fired).toEqual([]);
+    } finally {
+      await agent.close();
+      fixture.close();
+    }
+  },
+);
+
+it.each(["rejected", "discarded"])(
+  "clears a truly new namespace after startup finalizers when a candidate is %s",
+  async (outcome) => {
+    const fixture = createNativeSqliteOwnerFixture();
+    const closed: string[] = [];
+    const row = Schema.Struct({ key: Schema.String, value: Schema.Number });
+    const addition = (id: string, refuse = false) =>
+      defineExtension({ id: ExtensionId.make(id), version: "1.0.0" })
+        .state({
+          version: 1,
+          collections: {
+            values: defineCollection(row, { key: (value) => value.key }),
+          },
+          migrations: {},
+        })
+        .define({
+          hooks: {
+            start: (context) =>
+              Effect.gen(function* () {
+                yield* Effect.acquireRelease(Effect.void, () =>
+                  Effect.sync(() => {
+                    context.state.update((state) => {
+                      state.values.put({ key: "finalizer", value: 2 });
+                    });
+                    closed.push(id);
+                  }),
+                );
+                context.state.update((state) => {
+                  state.values.put({ key: "startup", value: 1 });
+                });
+                if (refuse)
+                  return yield* Effect.fail(
+                    new ExtensionActivationError({
+                      message: "candidate refused",
+                    }),
+                  );
+              }),
+          },
+        });
+    const roster = [
+      addition("new-first"),
+      addition("new-second", outcome === "rejected"),
+    ];
+    const agent = await Shiitake.make({
+      ...compatibilityRunDependencies(),
+      store: fixture.owner,
+      runtime: createCompatibilityRuntimeHost().runtime,
+    });
+    try {
+      const prepare = agent.prepareConfiguration({
+        extensions: {
+          roster,
+          grants: roster.map((entry) => ({
+            id: entry.manifest.id,
+            capabilities: entry.manifest.requests,
+          })),
+        },
+      });
+      if (outcome === "rejected")
+        await expect(prepare).rejects.toThrow("candidate refused");
+      else {
+        const candidate = await prepare;
+        await candidate.discard();
+        await candidate.discard();
+      }
+      expect(closed.sort()).toEqual(["new-first", "new-second"]);
+      expect(
+        fixture.owner.sql
+          .exec("SELECT * FROM shiitake_extension_records")
+          .toArray(),
+      ).toEqual([]);
+      expect(
+        fixture.owner.sql
+          .exec("SELECT * FROM shiitake_extension_timers")
+          .toArray(),
+      ).toEqual([]);
+      expect(
+        fixture.owner.sql
+          .exec("SELECT * FROM shiitake_extension_state")
+          .toArray(),
+      ).toEqual([]);
+      expect(
+        fixture.owner.sql
+          .exec("SELECT * FROM shiitake_extension_status")
+          .toArray(),
+      ).toEqual([]);
+    } finally {
+      await agent.close();
+      fixture.close();
+    }
+  },
+);
+
+it.each(["rejected", "discarded"])(
+  "keeps a retained ledger-only namespace and its migration when a candidate is %s",
+  async (outcome) => {
+    const fixture = createNativeSqliteOwnerFixture();
+    const id = ExtensionId.make("retained-ledger");
+    const row = Schema.Struct({ key: Schema.String, value: Schema.Number });
+    const collections = {
+      values: defineCollection(row, { key: (value) => value.key }),
+    };
+    const old = defineExtension({ id, version: "1.0.0" })
+      .state({ version: 1, collections, migrations: {} })
+      .define({});
+    const previous = await Shiitake.make({
+      ...compatibilityRunDependencies(),
+      store: fixture.owner,
+      runtime: createCompatibilityRuntimeHost().runtime,
+      extensions: {
+        roster: [old],
+        grants: [{ id, capabilities: old.manifest.requests }],
+      },
+    });
+    await previous.close();
+    expect(
+      fixture.owner.sql
+        .exec("SELECT * FROM shiitake_extension_records")
+        .toArray(),
+    ).toEqual([]);
+    expect(
+      fixture.owner.sql
+        .exec("SELECT * FROM shiitake_extension_timers")
+        .toArray(),
+    ).toEqual([]);
+    const candidate = defineExtension({ id, version: "2.0.0" })
+      .state({
+        version: 2,
+        collections,
+        migrations: { 1: (stored) => [stored] },
+      })
+      .define({
+        hooks: {
+          start: (context) => {
+            context.state.update((state) => {
+              state.values.put({ key: "startup", value: 2 });
+            });
+            return outcome === "rejected"
+              ? Effect.fail(
+                  new ExtensionActivationError({
+                    message: "candidate refused",
+                  }),
+                )
+              : Effect.void;
+          },
+        },
+      });
+    const agent = await Shiitake.make({
+      ...compatibilityRunDependencies(),
+      store: fixture.owner,
+      runtime: createCompatibilityRuntimeHost().runtime,
+    });
+    try {
+      const prepare = agent.prepareConfiguration({
+        extensions: {
+          roster: [candidate],
+          grants: [{ id, capabilities: candidate.manifest.requests }],
+        },
+      });
+      if (outcome === "rejected")
+        await expect(prepare).rejects.toThrow("candidate refused");
+      else await (await prepare).discard();
+      // A retained namespace is preserved, not rewound: migration and authored
+      // startup writes remain, even if it originally held only the ledger.
+      expect(
+        fixture.owner.sql
+          .exec(
+            "SELECT state_version FROM shiitake_extension_state WHERE extension_id = ?",
+            id,
+          )
+          .toArray(),
+      ).toEqual([{ state_version: 2 }]);
+      expect(
+        fixture.owner.sql
+          .exec(
+            "SELECT key, value_json FROM shiitake_extension_records WHERE extension_id = ?",
+            id,
+          )
+          .toArray(),
+      ).toEqual([
+        {
+          key: "startup",
+          value_json: JSON.stringify({ key: "startup", value: 2 }),
+        },
+      ]);
+    } finally {
+      await agent.close();
+      fixture.close();
+    }
+  },
+);

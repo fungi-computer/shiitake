@@ -32,18 +32,24 @@ import type { MuleEvent } from "@fungi.computer/mule";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
+import * as Sse from "effect/encoding/Sse";
 import { afterEach, expect, it } from "vitest";
 import { z } from "zod";
 
-import type { SessionFrame, SqliteOwner } from "../../src/index.js";
+import {
+  parseSessionFrame,
+  type SessionFrame,
+} from "@fungi.computer/session-wire";
+import type { SqliteOwner } from "../../src/index.js";
 import {
   createAgentControlSource,
   type AgentControlDirectory,
 } from "../../src/agent-control.js";
-import { createShiitakeHttpRoutes } from "../../src/http-routes.js";
+import { createSessionHttpRoutes } from "@fungi.computer/session-wire/http-routes";
 import { memoryHost, type MemoryHost } from "../../src/testing.js";
 import { createNativeSqliteOwnerFixture } from "../fixtures/native-sqlite-owner.fixture.js";
 import { openToolProgress } from "../../src/internal/woodstock/progress.js";
+import { encodeSessionFrame } from "@fungi.computer/session-wire/frames";
 import { decodeWoodstockCursor } from "../../src/internal/woodstock/cursor.js";
 
 const historyTurns = Number(process.env.LOAD_HISTORY_TURNS ?? 150);
@@ -248,7 +254,7 @@ async function makeAgent(
 }
 
 function routes(host: MemoryHost, onFrame?: (frame: SessionFrame) => void) {
-  return createShiitakeHttpRoutes(
+  return createSessionHttpRoutes(
     (id) => {
       const session = host.agent.session(id);
       if (onFrame === undefined) return Promise.resolve(session);
@@ -281,6 +287,15 @@ function routes(host: MemoryHost, onFrame?: (frame: SessionFrame) => void) {
     () => {
       throw new Error("extensions unused");
     },
+    () =>
+      Promise.resolve({
+        deleteSession: true,
+        branch: true,
+        fork: true,
+        title: true,
+        modelPreference: true,
+        extensions: true,
+      }),
   );
 }
 
@@ -306,9 +321,11 @@ async function sseReader(
       frame.kind === "update" || frame.kind === "reset"
         ? `\nid: ${frame.cursor ?? ""}`
         : "";
-    const serializedBytes = encoder.encode(
-      `event: frame\ndata: ${JSON.stringify(frame)}${id}\n\n`,
-    ).byteLength;
+    // The real feed already caches the payload's JSON and byte count. Reuse
+    // it so instrumentation does not add another payload serialization.
+    const serializedBytes =
+      encodeSessionFrame(frame).bytes +
+      encoder.encode(`event: frame\ndata: ${id}\n\n`).byteLength;
     serverBytes += serializedBytes;
     if (frame.kind === "reset")
       resetBytes = Math.max(resetBytes, serializedBytes);
@@ -351,16 +368,32 @@ async function sseReader(
   let bytes = 0;
   let snapshotBytes = 0;
   let resetSeen = false;
-  let recent = "";
+  const snapshotState = { seen: false };
+  const decoder = new TextDecoder();
+  const parser = Sse.makeParser((event) => {
+    if (event._tag !== "Event") return;
+    if (event.event === "snapshot") snapshotState.seen = true;
+    if (
+      event.event === "frame" &&
+      parseSessionFrame(event.data).kind === "reset"
+    )
+      resetSeen = true;
+  });
+  const consume = (chunk: Uint8Array) => {
+    const error = parser.feed(decoder.decode(chunk, { stream: true }));
+    if (error !== undefined) throw error;
+  };
   if (mode === "tui") {
-    const snapshot = await reader.read();
-    if (snapshot.done) throw new Error("TUI watch closed before its snapshot");
-    const chunk: unknown = snapshot.value;
-    if (!(chunk instanceof Uint8Array))
-      throw new Error("SSE snapshot is not bytes");
-    if (!new TextDecoder().decode(chunk).includes("event: snapshot"))
-      throw new Error("TUI watch did not open with a snapshot");
-    snapshotBytes = chunk.byteLength;
+    while (!snapshotState.seen) {
+      const snapshot = await reader.read();
+      if (snapshot.done)
+        throw new Error("TUI watch closed before its snapshot");
+      const chunk: unknown = snapshot.value;
+      if (!(chunk instanceof Uint8Array))
+        throw new Error("SSE snapshot is not bytes");
+      consume(chunk);
+      snapshotBytes += chunk.byteLength;
+    }
   }
   const cancellation = new AbortController();
   let wake: (() => void) | undefined;
@@ -375,9 +408,8 @@ async function sseReader(
       const chunk: unknown = result.value;
       if (!(chunk instanceof Uint8Array))
         throw new Error("SSE chunk is not bytes");
-      recent = (recent + new TextDecoder().decode(chunk)).slice(-512);
-      if (recent.includes('"kind":"reset"')) resetSeen = true;
       if (mode !== "slow") {
+        consume(chunk);
         bytes += chunk.byteLength;
         continue;
       }
@@ -388,7 +420,9 @@ async function sseReader(
         offset < chunk.byteLength && !cancellation.signal.aborted;
         offset += 1024
       ) {
-        bytes += Math.min(1024, chunk.byteLength - offset);
+        const consumed = chunk.subarray(offset, offset + 1024);
+        consume(consumed);
+        bytes += consumed.byteLength;
         await new Promise<void>((resolve) => {
           const timer = setTimeout(() => {
             wake = undefined;
@@ -413,6 +447,7 @@ async function sseReader(
     terminal,
     snapshotBytes: () => snapshotBytes,
     resetSeen: () => resetSeen,
+    resetProduced: () => resetBytes > 0,
     close: async () => {
       stop();
       await reader.cancel();
@@ -761,6 +796,7 @@ it("S3: a sibling job transition does not replay an idle Session", async () => {
   const watch = await watchFrames(host, "quiet");
   try {
     const before = store.lineageReads("quiet");
+    expect(before, "S3: setup exercises the replay counter").toBeGreaterThan(0);
     await host.agent.session("busy").send("work", { requestId: "work" });
     await host.settle("busy");
     await new Promise<void>((resolve) => setImmediate(resolve));
@@ -839,6 +875,9 @@ type Metrics = {
   streamingMaxLagMs: number;
   streamingHistogramSamples: number;
   streamingHistogramCoverageMs: number;
+  streamingTrailingIntervalMs: number;
+  streamingNativeP99Ms: number;
+  streamingModeledP99Ms: number;
   sampledMaxLagMs: number;
   peakRss: number;
   peakHeap: number;
@@ -848,6 +887,8 @@ type Metrics = {
   largestSnapshotBytes: number;
   slowClientBytes: number;
   slowClientReset: boolean;
+  slowClientResetProduced: boolean;
+  slowClientSerializedBytes: number;
   sseWatchers: number;
   contextReads: number;
   contextReadsBySession: readonly number[];
@@ -858,6 +899,53 @@ type Metrics = {
   toolTailUpdates: number;
 };
 
+function streamingIntervals() {
+  // An interval has up to 5 ms at zero delay and lag L spread uniformly
+  // over (0, L]. Its time above delay x is max(0, L - x), not the full interval.
+  const intervals: { elapsedMs: number; lagMs: number }[] = [];
+  return {
+    reset: () => {
+      intervals.length = 0;
+    },
+    record: (elapsedMs: number) => {
+      intervals.push({ elapsedMs, lagMs: Math.max(0, elapsedMs - 5) });
+    },
+    summary: () => {
+      const ranked = [...intervals].sort(
+        (left, right) => right.lagMs - left.lagMs,
+      );
+      const duration = ranked.reduce(
+        (sum, interval) => sum + interval.elapsedMs,
+        0,
+      );
+      const tailBudget = 0.01 * duration;
+      let totalLag = 0;
+      let active = 0;
+      let p99Ms = 0;
+      for (const interval of ranked) {
+        totalLag += interval.lagMs;
+        active += 1;
+        const candidate = (totalLag - tailBudget) / active;
+        const nextLag = ranked[active]?.lagMs ?? 0;
+        if (candidate >= nextLag) {
+          p99Ms = Math.max(0, candidate);
+          break;
+        }
+      }
+      return { p99Ms, maxLagMs: ranked[0]?.lagMs ?? 0 };
+    },
+  };
+}
+
+function streamingAddedNativeP99(
+  watched: Pick<Metrics, "streamingNativeP99Ms">,
+  control: Pick<Metrics, "streamingNativeP99Ms">,
+) {
+  // Match the base's relative detector. The model still owns an absolute p99
+  // bar; an isolated stall must not become a stricter relative-overhead bar.
+  return watched.streamingNativeP99Ms - control.streamingNativeP99Ms;
+}
+
 function assertStreamingWindow(
   phase: Pick<
     Metrics,
@@ -865,6 +953,8 @@ function assertStreamingWindow(
     | "streamingP99Ms"
     | "streamingHistogramSamples"
     | "streamingHistogramCoverageMs"
+    | "streamingTrailingIntervalMs"
+    | "streamingNativeP99Ms"
   >,
   name: "zero-watcher" | "watched",
 ) {
@@ -874,12 +964,24 @@ function assertStreamingWindow(
   ).toBeGreaterThan(0);
   expect(
     phase.streamingHistogramCoverageMs,
-    `S0: ${name} streaming histogram covers >=90% of streaming`,
-  ).toBeGreaterThanOrEqual(0.9 * phase.streamingMs);
+    `S0: ${name} native streaming histogram loses no interior time`,
+  ).toBeGreaterThanOrEqual(
+    // At most one native 10 ms boundary interval at each end, plus the
+    // measured closing interval if the final delta beat the delayed timer.
+    phase.streamingMs - phase.streamingTrailingIntervalMs - 20,
+  );
+  expect(
+    phase.streamingHistogramCoverageMs,
+    `S0: ${name} native streaming histogram excludes pre-window time`,
+  ).toBeLessThanOrEqual(phase.streamingMs + 20);
   if (name === "zero-watcher") {
     expect(
       phase.streamingP99Ms,
       "S0: control streaming p99 is measurable",
+    ).toBeGreaterThan(0);
+    expect(
+      phase.streamingNativeP99Ms,
+      "S0: control native streaming p99 is measurable",
     ).toBeGreaterThan(0);
     expect(
       phase.streamingP99Ms,
@@ -908,7 +1010,8 @@ async function measure(
     }),
   );
   let delay: ReturnType<typeof monitorEventLoopDelay> | undefined;
-  let streamDelay: ReturnType<typeof monitorEventLoopDelay> | undefined;
+  let streamDelay: ReturnType<typeof streamingIntervals> | undefined;
+  let nativeStreamDelay: ReturnType<typeof monitorEventLoopDelay> | undefined;
   let lagTimer: ReturnType<typeof setInterval> | undefined;
   let lastLagTick = 0;
   let sampledMaxLagMs = 0;
@@ -917,6 +1020,9 @@ async function measure(
   let streamingMaxLagMs = 0;
   let streamingHistogramSamples = 0;
   let streamingHistogramCoverageMs = 0;
+  let streamingTrailingIntervalMs = 0;
+  let streamingNativeP99Ms = 0;
+  let streamingModeledP99Ms = 0;
   let streamingStart = 0;
   let streamingLastTick = 0;
   let streamingSampledMaxLagMs = 0;
@@ -952,9 +1058,9 @@ async function measure(
     // The waits can still be opening when startWaits returns. Create the
     // histogram only after setup and require an on-time quiet tick to prime it.
     delay = monitorEventLoopDelay({ resolution: 10 });
-    streamDelay = monitorEventLoopDelay({ resolution: 10 });
+    streamDelay = streamingIntervals();
+    nativeStreamDelay = monitorEventLoopDelay({ resolution: 10 });
     delay.enable();
-    streamDelay.enable();
     for (;;) {
       delay.reset();
       streamDelay.reset();
@@ -968,9 +1074,11 @@ async function measure(
         if (startedStreams.size === 5 && streamingStart === 0) {
           streamDelay?.reset();
           streamingStart = performance.now();
+          nativeStreamDelay?.enable();
           streamingLastTick = streamingStart;
           streamingTimer = setInterval(() => {
             const now = performance.now();
+            streamDelay?.record(now - streamingLastTick);
             streamingSampledMaxLagMs = Math.max(
               streamingSampledMaxLagMs,
               now - streamingLastTick - 5,
@@ -980,25 +1088,39 @@ async function measure(
         }
         if (last) finishedStreams.add(index);
         if (finishedStreams.size === 5 && streamingMs === 0) {
-          streamingMs = performance.now() - streamingStart;
-          streamingHistogramSamples = streamDelay?.count ?? 0;
+          const end = performance.now();
+          streamingMs = end - streamingStart;
+          // The last delta can run before a delayed timer gets its turn.
+          // Record that real trailing interval, rather than dropping its lag
+          // from both the percentile and the coverage of the streaming window.
+          streamingTrailingIntervalMs = end - streamingLastTick;
+          streamDelay?.record(streamingTrailingIntervalMs);
+          nativeStreamDelay?.disable();
+          const intervals = streamDelay?.summary();
+          streamingHistogramSamples = nativeStreamDelay?.count ?? 0;
           streamingHistogramCoverageMs =
-            (streamingHistogramSamples * (streamDelay?.mean ?? 0)) / 1e6;
+            (streamingHistogramSamples * (nativeStreamDelay?.mean ?? 0)) / 1e6;
+          streamingNativeP99Ms = Math.max(
+            0,
+            (nativeStreamDelay?.percentile(99) ?? 0) / 1e6 - 10,
+          );
+          streamingModeledP99Ms = intervals?.p99Ms ?? 0;
           streamingSampledMaxLagMs = Math.max(
             streamingSampledMaxLagMs,
-            performance.now() - streamingLastTick - 5,
+            streamingTrailingIntervalMs - 5,
           );
           if (streamingTimer !== undefined) clearInterval(streamingTimer);
+          // Preserve the base's 10 ms p99 and also account for every elapsed
+          // millisecond, including a stall that ends before the next timer.
           streamingP99Ms = Math.max(
-            0,
-            (streamDelay?.percentile(99) ?? 0) / 1e6 - 10,
+            streamingNativeP99Ms,
+            streamingModeledP99Ms,
           );
           streamingMaxLagMs = Math.max(
             streamingSampledMaxLagMs,
             0,
-            (streamDelay?.max ?? 0) / 1e6 - 10,
+            intervals?.maxLagMs ?? 0,
           );
-          streamDelay?.disable();
         }
       });
     }
@@ -1097,6 +1219,9 @@ async function measure(
       streamingMaxLagMs,
       streamingHistogramSamples,
       streamingHistogramCoverageMs,
+      streamingTrailingIntervalMs,
+      streamingNativeP99Ms,
+      streamingModeledP99Ms,
       sampledMaxLagMs,
       peakRss: Math.max(peakRss, now.rss),
       peakHeap: Math.max(peakHeap, now.heapUsed),
@@ -1115,6 +1240,8 @@ async function measure(
       ),
       slowClientBytes: readers[5]?.bytes() ?? 0,
       slowClientReset: readers[5]?.resetSeen() ?? false,
+      slowClientResetProduced: readers[5]?.resetProduced() ?? false,
+      slowClientSerializedBytes: readers[5]?.serializedBytes() ?? 0,
       sseWatchers: readers.length,
       contextReads: agents.reduce(
         (sum, agent, index) =>
@@ -1147,7 +1274,7 @@ async function measure(
     if (lagTimer !== undefined) clearInterval(lagTimer);
     if (streamingTimer !== undefined) clearInterval(streamingTimer);
     delay?.disable();
-    streamDelay?.disable();
+    nativeStreamDelay?.disable();
     await Promise.all(readers.map((reader) => reader.close()));
     if (waits !== undefined && !finished) await waits.finish();
   }
@@ -1230,6 +1357,61 @@ it(
   },
 );
 
+it("S5 p99 rejects a 30 ms stall occurring 1.5 times per second", () => {
+  const intervals = streamingIntervals();
+  // Two seconds: 379 ordinary 5 ms intervals and three intervals delayed
+  // by a 30 ms stall. Replay elapsed time; never generate CPU load.
+  for (let stall = 0; stall < 3; stall++) {
+    for (let tick = 0; tick < 126; tick++) intervals.record(5);
+    intervals.record(35);
+  }
+  intervals.record(5);
+  const measured = intervals.summary();
+  expect(measured.maxLagMs).toBeLessThan(50);
+  expect(
+    measured.p99Ms,
+    "sparse stalls must fail the <20 ms S5 p99 bar",
+  ).toBeGreaterThanOrEqual(20);
+  expect(measured.p99Ms).toBeCloseTo(23.333333333, 6);
+});
+
+it("S5 p99 permits one isolated 25 ms lag in a two-second window", () => {
+  const intervals = streamingIntervals();
+  for (let tick = 0; tick < 394; tick++) intervals.record(5);
+  intervals.record(30);
+  const measured = intervals.summary();
+  expect(measured.maxLagMs).toBe(25);
+  expect(measured.p99Ms).toBeLessThan(20);
+  expect(measured.p99Ms).toBeCloseTo(5);
+});
+
+it("S5 relative p99 permits one isolated 35 ms lag against a clean control", () => {
+  const intervals = streamingIntervals();
+  for (let tick = 0; tick < 392; tick++) intervals.record(5);
+  intervals.record(40);
+  const measured = intervals.summary();
+  const watched = {
+    streamingNativeP99Ms: 1,
+    streamingModeledP99Ms: measured.p99Ms,
+  };
+  const control = { streamingNativeP99Ms: 1, streamingModeledP99Ms: 0 };
+  expect(measured.maxLagMs).toBe(35);
+  expect(measured.p99Ms).toBeCloseTo(15);
+  expect(measured.p99Ms).toBeLessThan(20);
+  expect(streamingAddedNativeP99(watched, control)).toBeLessThanOrEqual(10);
+});
+
+it("S5 p99 rejects native overhead hidden by a noisy modeled control", () => {
+  const watched = { streamingNativeP99Ms: 12, streamingModeledP99Ms: 12 };
+  const control = { streamingNativeP99Ms: 1, streamingModeledP99Ms: 15 };
+  // Subtracting combined p99 values would hide the 11 ms native regression.
+  expect(
+    Math.max(watched.streamingNativeP99Ms, watched.streamingModeledP99Ms) -
+      Math.max(control.streamingNativeP99Ms, control.streamingModeledP99Ms),
+  ).toBeLessThanOrEqual(10);
+  expect(streamingAddedNativeP99(watched, control)).toBeGreaterThan(10);
+});
+
 it("S0 control guard rejects an empty streaming histogram", () => {
   const histogram = monitorEventLoopDelay({ resolution: 10 });
   const p99Ms = Math.max(0, histogram.percentile(99) / 1e6 - 10);
@@ -1242,24 +1424,30 @@ it("S0 control guard rejects an empty streaming histogram", () => {
         streamingP99Ms: p99Ms,
         streamingHistogramSamples: histogram.count,
         streamingHistogramCoverageMs: 0,
+        streamingTrailingIntervalMs: 0,
+        streamingNativeP99Ms: p99Ms,
       },
       "zero-watcher",
     );
   }).toThrow(/S0: zero-watcher streaming histogram has samples/u);
 });
 
-it("S0 control guard rejects an undercovered streaming window", () => {
+it("S0 control guard rejects a 92% native-monitor window", () => {
   expect(() => {
     assertStreamingWindow(
       {
         streamingMs: 1_000,
         streamingP99Ms: 20,
-        streamingHistogramSamples: 10,
-        streamingHistogramCoverageMs: 800,
+        streamingHistogramSamples: 92,
+        streamingHistogramCoverageMs: 920,
+        streamingTrailingIntervalMs: 5,
+        streamingNativeP99Ms: 20,
       },
       "zero-watcher",
     );
-  }).toThrow(/S0: zero-watcher streaming histogram covers >=90%/u);
+  }).toThrow(
+    /S0: zero-watcher native streaming histogram loses no interior time/u,
+  );
 });
 
 it("S0 control guard rejects a clipped zero p99 despite full coverage", () => {
@@ -1270,6 +1458,8 @@ it("S0 control guard rejects a clipped zero p99 despite full coverage", () => {
         streamingP99Ms: 0,
         streamingHistogramSamples: 100,
         streamingHistogramCoverageMs: 1_000,
+        streamingTrailingIntervalMs: 5,
+        streamingNativeP99Ms: 0,
       },
       "zero-watcher",
     );
@@ -1284,14 +1474,32 @@ it("S0 control guard rejects a 400 ms p99 despite full histogram coverage", () =
         streamingP99Ms: 400,
         streamingHistogramSamples: 100,
         streamingHistogramCoverageMs: 1_000,
+        streamingTrailingIntervalMs: 5,
+        streamingNativeP99Ms: 400,
       },
       "zero-watcher",
     );
   }).toThrow(/S0: control streaming p99 <50 ms/u);
 });
 
+it("S0 control guard rejects zero native p99 despite measurable modeled lag", () => {
+  expect(() => {
+    assertStreamingWindow(
+      {
+        streamingMs: 1_000,
+        streamingP99Ms: 5,
+        streamingNativeP99Ms: 0,
+        streamingHistogramSamples: 100,
+        streamingHistogramCoverageMs: 1_000,
+        streamingTrailingIntervalMs: 5,
+      },
+      "zero-watcher",
+    );
+  }).toThrow(/S0: control native streaming p99 is measurable/u);
+});
+
 it(
-  "S0: median freeze baseline; S2–S5 and partial S6 bars (not S1/S7)",
+  "S0: median watcher overhead; S2–S5 and partial S6 bars (not S1/S7)",
   { timeout: 1_200_000 },
   async () => {
     const measurements: { idle: Metrics; busy: Metrics; ratio: number }[] = [];
@@ -1354,16 +1562,15 @@ it(
       busy.slowClientBytes,
       "S0: slow client reads at most 1 KiB/s",
     ).toBeLessThanOrEqual((Math.ceil(busy.turnMs / 1000) + 1) * 1024);
-    // Fail rather than report a baseline that cannot reproduce the freeze.
-    expect(ratio, "S0: watched/0-watcher turn slowdown").toBeGreaterThanOrEqual(
-      10,
-    );
-    expect(idle.maxLagMs, "S0: low-lag zero-watcher control").toBeLessThan(500);
+    // The pre-S3/S4 freeze required >=10x slowdown (see BASELINE.md).
+    // Reject that regression now; the stricter S5 latency and 1.2x bars below
+    // remain independent requirements, not a consequence of this improvement.
     expect(
-      busy.histogramMaxLagMs,
-      "S0: watcher loop lag",
-    ).toBeGreaterThanOrEqual(500);
-    // Future slice bars are assertions, not inferred from an absent implementation.
+      ratio,
+      "S0: watched/0-watcher slowdown stays below the freeze baseline",
+    ).toBeLessThan(10);
+    expect(idle.maxLagMs, "S0: low-lag zero-watcher control").toBeLessThan(500);
+    // Keep each slice's stricter bar independent of the historical freeze guard.
     for (let index = 0; index < 9; index++) {
       const extra =
         (busy.contextReadsBySession[index] ?? 0) -
@@ -1386,11 +1593,14 @@ it(
       .soft(busy.streamingP99Ms, "S5: streaming p99 loop lag")
       .toBeLessThan(20);
     expect
-      .soft(busy.streamingP99Ms, "S5: watcher p99 vs 0-watcher control + 10 ms")
-      .toBeLessThanOrEqual(idle.streamingP99Ms + 10);
-    expect
-      .soft(busy.slowClientReset, "S5: slow client reset after overflow")
-      .toBe(true);
+      .soft(
+        streamingAddedNativeP99(busy, idle),
+        "S5: native added p99 vs 0-watcher control",
+      )
+      .toBeLessThanOrEqual(10);
+    // The short reply need not overflow the coalesced feed. The load command
+    // also runs session-progress-continuity.test.ts, which forces overflow
+    // and requires reset recovery followed by continuous appends.
     expect
       .soft(
         busy.peakRss - busy.initialRss,

@@ -5,13 +5,13 @@ import * as Schema from "effect/Schema";
 import { compactionSummaryMessage } from "../compaction/utils.js";
 import type { SqliteOwner } from "../contracts.js";
 import { retainedOutput } from "../redaction.js";
-import { ShiitakeError } from "../../errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import {
   decodeStoredSessionEntry,
   encodeStoredSessionEntry,
-  usage,
   type CompactionTrigger,
 } from "./session-entry.js";
+import { usage } from "@fungi.computer/session-wire/messages";
 
 /**
  * The two rewrites of stored history that older Woodstock markers need. Both

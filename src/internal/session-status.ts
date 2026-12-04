@@ -5,7 +5,7 @@ import type {
   SessionActivity,
   SessionProgress,
   SessionToolOutput,
-} from "../client.js";
+} from "@fungi.computer/session-wire";
 import type { SqliteOwner } from "./contracts.js";
 import {
   readProcessProgressForWork,
@@ -55,8 +55,21 @@ export function readSessionActivity(
   sessionId: string,
   head: WatchdogQueueHead,
   runningWork: AgentRunningWork | null,
+  previous?: SessionActivity,
 ): ObservedActivity {
-  const lastModelChoiceSequence = readLastModelChoiceSequence(owner, sessionId);
+  // Only progress-only callers supply prior facts. Keep Watchdog authority
+  // fresh, and discard stored facts if occupancy or cancellation changed.
+  const stored =
+    head.state === "running" &&
+    previous?.queue.state === "running" &&
+    previous.queue.commandId === head.jobId &&
+    previous.cancellationRequested === head.cancellationRequested
+      ? previous
+      : undefined;
+  const lastModelChoiceSequence =
+    stored === undefined
+      ? readLastModelChoiceSequence(owner, sessionId)
+      : stored.lastModelChoiceSequence;
   if (head.state === "idle")
     return {
       facts: {
@@ -86,23 +99,31 @@ export function readSessionActivity(
       toolOutput: [],
     };
 
-  const latestRetry = readLatestLiveRetryForWork(owner, sessionId, head.jobId);
+  const latestRetry =
+    stored === undefined
+      ? readLatestLiveRetryForWork(owner, sessionId, head.jobId)
+      : undefined;
   const retry =
-    latestRetry?.event.type === "auto_retry_start"
-      ? {
-          attempt: latestRetry.event.attempt,
-          maxAttempts: latestRetry.event.maxAttempts,
-          delayMs: latestRetry.event.delayMs,
-          errorMessage: latestRetry.event.errorMessage,
-          scheduledAt: latestRetry.timestamp,
-        }
-      : null;
+    stored !== undefined
+      ? stored.retry
+      : latestRetry?.event.type === "auto_retry_start"
+        ? {
+            attempt: latestRetry.event.attempt,
+            maxAttempts: latestRetry.event.maxAttempts,
+            delayMs: latestRetry.event.delayMs,
+            errorMessage: latestRetry.event.errorMessage,
+            scheduledAt: latestRetry.timestamp,
+          }
+        : null;
   return {
     facts: {
       queue: { state: "running", commandId: head.jobId },
       cancellationRequested: head.cancellationRequested,
       retry,
-      activeTool: readActiveToolForWork(owner, sessionId, head.jobId) ?? null,
+      activeTool:
+        stored === undefined
+          ? (readActiveToolForWork(owner, sessionId, head.jobId) ?? null)
+          : stored.activeTool,
       lastModelChoiceSequence,
       compaction: readProcessCompaction(owner, sessionId),
     },

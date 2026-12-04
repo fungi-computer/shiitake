@@ -13,7 +13,7 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 
 import type { CompactionHandoffV0 } from "../../extensions.js";
-import { ShiitakeError } from "../../errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import {
   borrowedView,
   compact,
@@ -65,7 +65,7 @@ import {
   type StoredSessionRow,
 } from "../woodstock/index.js";
 import type { SqliteOwner } from "../contracts.js";
-import type { ModelPreference } from "../model-preference.js";
+import type { ModelPreference } from "@fungi.computer/session-wire/model-preference";
 import {
   redactOwnedText,
   retainedOutput,

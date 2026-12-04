@@ -8,10 +8,11 @@ import { requestMessages } from "./fixtures/model-context.js";
 
 import {
   defineExtension,
-  ExtensionId,
   type ExtensionHookError,
   type RosteredExtensionV0,
 } from "../src/extensions.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
+
 import {
   Shiitake,
   type BorrowedCompactionViewV0,

@@ -9,8 +9,10 @@ import { Mycelium } from "@fungi.computer/mycelium";
 import * as Schema from "effect/Schema";
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { bindSessionExtension } from "../src/client.js";
-import { defineExtension, ExtensionId } from "../src/extensions.js";
+import { bindSessionExtension } from "@fungi.computer/session-wire";
+import { defineExtension } from "../src/extensions.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
+
 import { Shiitake } from "../src/index.js";
 import {
   compatibilityRunDependencies,

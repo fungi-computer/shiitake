@@ -2,7 +2,7 @@ import type { MuleError, MuleToolResult } from "@fungi.computer/mule";
 import type { JsonValue } from "@fungi.computer/mule/effect";
 import * as Effect from "effect/Effect";
 
-import { ShiitakeError } from "../errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import type {
   SessionRedactionResult,
   SessionRedactor,

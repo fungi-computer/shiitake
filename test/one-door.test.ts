@@ -6,11 +6,9 @@ import { expect, it } from "vitest";
 
 import * as Schema from "effect/Schema";
 
-import {
-  defineExtension,
-  ExtensionCommandError,
-  ExtensionId,
-} from "../src/extensions.js";
+import { defineExtension, ExtensionCommandError } from "../src/extensions.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
+
 import { Shiitake } from "../src/index.js";
 import { prepareSessionStore } from "../src/internal/woodstock/index.js";
 import {

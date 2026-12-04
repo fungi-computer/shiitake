@@ -1,3 +1,6 @@
+import console from "node:console";
+import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { Shiitake } from "@fungi.computer/shiitake";
 import { memoryHost } from "@fungi.computer/shiitake/testing";
 import { make as makeEffect } from "@fungi.computer/shiitake/effect";
@@ -8,7 +11,7 @@ import { join } from "node:path";
 import { openNodeShiitake } from "@fungi.computer/shiitake/node";
 import assert from "node:assert/strict";
 import * as Schema from "effect/Schema";
-import { ExtensionId } from "@fungi.computer/shiitake/extensions";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
 import {
   defineClientEntry,
   clientContributionSchemaV1,
@@ -192,3 +195,53 @@ try {
 } finally {
   rmSync(nodeDirectory, { recursive: true, force: true });
 }
+
+// Native npm owns resolution. Retain the complete installed tree in the proof output.
+const installedTree = spawnSync("npm", ["ls", "--all", "--json"], {
+  encoding: "utf8",
+});
+assert.equal(installedTree.status, 0, installedTree.stderr);
+const parsedTree = JSON.parse(installedTree.stdout);
+assert.deepEqual(parsedTree.problems ?? [], []);
+console.log(JSON.stringify({ proof: "installed-tree", tree: parsedTree }));
+
+const browserTree = spawnSync(
+  "npm",
+  [
+    "ls",
+    "react",
+    "react-dom",
+    "@tanstack/react-query",
+    "@opentui/keymap",
+    "--all",
+    "--json",
+  ],
+  { encoding: "utf8" },
+);
+assert.equal(browserTree.status, 1, browserTree.stderr);
+const emptyBrowserTree = JSON.parse(browserTree.stdout);
+assert.deepEqual(emptyBrowserTree.dependencies ?? {}, {});
+assert.deepEqual(emptyBrowserTree.problems ?? [], []);
+console.log(
+  JSON.stringify({
+    proof: "empty-browser-tree",
+    exit: browserTree.status,
+    tree: emptyBrowserTree,
+  }),
+);
+const honoTree = spawnSync("npm", ["ls", "hono", "--all", "--json"], {
+  encoding: "utf8",
+});
+assert.equal(honoTree.status, 0, honoTree.stderr);
+const requireConsumer = createRequire(import.meta.url);
+const requireShiitake = createRequire(
+  import.meta.resolve("@fungi.computer/shiitake/cloudflare"),
+);
+assert.equal(requireConsumer.resolve("hono"), requireShiitake.resolve("hono"));
+console.log(
+  JSON.stringify({
+    proof: "shared-hono-tree",
+    exit: honoTree.status,
+    tree: JSON.parse(honoTree.stdout),
+  }),
+);

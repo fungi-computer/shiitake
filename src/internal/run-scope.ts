@@ -20,15 +20,12 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Scope from "effect/Scope";
 
-import { ShiitakeError } from "../errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import { loadSessionRedaction, toolResultRedaction } from "./redaction.js";
 import type { InstructionSnapshot } from "./contracts.js";
 import type { ShiitakeEffectOptions } from "./effect-contracts.js";
-import type {
-  CompactionHandoffV0,
-  PromptSectionV0,
-  Json,
-} from "../extensions.js";
+import type { CompactionHandoffV0, PromptSectionV0 } from "../extensions.js";
+import { type Json } from "@fungi.computer/session-wire/extensions";
 import {
   compactSession,
   runWithCompaction,

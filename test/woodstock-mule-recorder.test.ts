@@ -2,7 +2,7 @@ import { idleActivity, runningActivity } from "./fixtures/client.fixture.js";
 import type { AssistantMessage, MuleEvent } from "@fungi.computer/mule/effect";
 import * as Effect from "effect/Effect";
 import { expect, it } from "vitest";
-import { ShiitakeError } from "../src/errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 
 import { readClientSnapshot } from "../src/internal/woodstock/client-projection.js";
 import {

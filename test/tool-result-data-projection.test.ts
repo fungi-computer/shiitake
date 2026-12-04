@@ -16,7 +16,7 @@ import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { expect, it } from "vitest";
 
-import { parseSessionSnapshot } from "../src/client-wire.js";
+import { parseSessionSnapshot } from "@fungi.computer/session-wire/client-wire";
 import {
   loadAcceptedRun,
   openMuleRecorder,

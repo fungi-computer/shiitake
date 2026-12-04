@@ -2,9 +2,9 @@ import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { rejectingSandbox } from "@fungi.computer/mycelium/testing";
 import { openNodeShiitake } from "@fungi.computer/shiitake/node";
 import { fauxModelSource } from "@fungi.computer/shiitake/testing";
-import { createShiitakeClient } from "@fungi.computer/shiitake/client";
+import { createSessionClient } from "@fungi.computer/session-wire";
 import { Hono } from "hono";
-import type { ShiitakeHttpEnv } from "@fungi.computer/shiitake/http";
+import type { SessionHttpEnv } from "@fungi.computer/session-wire/http";
 
 /**
  * Open a durable Agent in a SQLite file, serve its Session routes behind
@@ -21,7 +21,7 @@ export async function nodeAgent(path: string) {
     tools: { sandbox: rejectingSandbox("This Agent has no tools") },
   });
   // Only your middleware sets `shiitakeMeta`; request bodies cannot.
-  const app = new Hono<ShiitakeHttpEnv>()
+  const app = new Hono<SessionHttpEnv>()
     .use(async (context, next) => {
       context.set("shiitakeMeta", { author: { id: "ada", name: "Ada" } });
       await next();
@@ -29,7 +29,7 @@ export async function nodeAgent(path: string) {
     })
     .route("/", host.routes);
   // Any HTTP client reaches the same routes; here, Shiitake's own client.
-  const client = createShiitakeClient({
+  const client = createSessionClient({
     baseUrl: "http://agent.local",
     fetch: (input, init) =>
       Promise.resolve(app.request(new Request(input, init))),

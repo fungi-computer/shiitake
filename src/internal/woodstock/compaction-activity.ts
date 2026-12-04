@@ -1,4 +1,4 @@
-import type { SessionActivity } from "../../client.js";
+import type { SessionActivity } from "@fungi.computer/session-wire";
 import type { SqliteOwner } from "../contracts.js";
 import { publishOwnerObservation } from "../observation-kernel.js";
 

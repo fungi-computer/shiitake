@@ -2,7 +2,7 @@ import type { Grants } from "@fungi.computer/mycelium";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
-import { ShiitakeError } from "../../errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import type { SqliteOwner } from "../contracts.js";
 
 /**

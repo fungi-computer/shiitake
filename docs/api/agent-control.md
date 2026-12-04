@@ -338,7 +338,7 @@ type AgentControlDirectory = Readonly<{
     signal,
   ) => Promise<
     Readonly<{
-      agent: ShiitakeAgent;
+      agent: SessionAgent;
       release: () => Promise<void>;
     }>
   >;
@@ -558,9 +558,9 @@ const statusRow: ZodObject<
     title: ZodString;
     lastActivityAt: ZodNumber;
     state: ZodEnum<{
-      working: "working";
       failed: "failed";
       waiting: "waiting";
+      working: "working";
       stopped_with_work_assigned: "stopped_with_work_assigned";
       finished: "finished";
     }>;
@@ -588,9 +588,9 @@ const statusOutput: ZodObject<
           title: ZodString;
           lastActivityAt: ZodNumber;
           state: ZodEnum<{
-            working: "working";
             failed: "failed";
             waiting: "waiting";
+            working: "working";
             stopped_with_work_assigned: "stopped_with_work_assigned";
             finished: "finished";
           }>;
@@ -660,22 +660,21 @@ Await one exact durable terminal without opening a transcript observation.
 
 #### Parameters
 
-| Parameter   | Type                                           |
-| ----------- | ---------------------------------------------- |
-| `session`   | [`ShiitakeSession`](client.md#shiitakesession) |
-| `commandId` | `string`                                       |
-| `timeoutMs` | `number`                                       |
-| `signal`    | `AbortSignal`                                  |
-| `startedAt` | `number`                                       |
+| Parameter   | Type          |
+| ----------- | ------------- |
+| `session`   | `Session`     |
+| `commandId` | `string`      |
+| `timeoutMs` | `number`      |
+| `signal`    | `AbortSignal` |
+| `startedAt` | `number`      |
 
 #### Returns
 
 `Promise`\<`Readonly`\<\{ `acceptedSender`: `string` \| `null`; `delegator`:
-`string` \| `null`; `terminal`: [`SessionTerminal`](client.md#sessionterminal);
-`content`: `string`; `usage`: readonly `Pick`\<`AssistantMessage`, `"model"` \|
-`"provider"` \| `"usage"`\>[]; `toolCalls`: `number`; `waitingOnYou`: readonly
-`Readonly`\<\{ `itemId`: `string`; `kind`: `string`; `summary`: `string`;
-\}\>[]; \}\>\>
+`string` \| `null`; `terminal`: `SessionTerminal`; `content`: `string`; `usage`:
+readonly `Pick`\<`AssistantMessage`, `"model"` \| `"provider"` \| `"usage"`\>[];
+`toolCalls`: `number`; `waitingOnYou`: readonly `Readonly`\<\{ `itemId`:
+`string`; `kind`: `string`; `summary`: `string`; \}\>[]; \}\>\>
 
 ---
 

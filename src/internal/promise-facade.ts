@@ -1,5 +1,7 @@
+import { runSessionPromise } from "@fungi.computer/session-wire/effect-client";
 import { WatchdogError } from "@fungi.computer/watchdog";
-import { ExtensionStateError, type Json } from "../extensions.js";
+import { ExtensionStateError } from "../extensions.js";
+import { type Json } from "@fungi.computer/session-wire/extensions";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as Redacted from "effect/Redacted";
@@ -8,21 +10,17 @@ import type { ModuleRegistration } from "@fungi.computer/mycelium";
 import type { BirdDogMail } from "@fungi.computer/bird-dog";
 import type { VerifiedAgentReply } from "./woodstock/index.js";
 import type { BirdDogEffect } from "@fungi.computer/bird-dog/effect";
-import type { Accepted } from "../client.js";
+import type { Accepted } from "@fungi.computer/session-wire";
 import type { ShiitakeEffectHost } from "../effect.js";
-import { ShiitakeError } from "../errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import type {
-  CommandSettlement,
   RuntimeHost,
   ShiitakeOptions,
   ShiitakeHostJobs,
   ShiitakeOwnerAgent,
 } from "./contracts.js";
-import {
-  liftTools,
-  runShiitakePromise,
-  toPromiseOwner,
-} from "./effect-client.js";
+import { type CommandSettlement } from "@fungi.computer/session-wire";
+import { liftTools, toPromiseOwner } from "./effect-client.js";
 import type {
   RuntimeHostEffect,
   ShiitakeEffectOwner,
@@ -173,7 +171,7 @@ function liftRuntimeHandle(
       Object.freeze({
         commit: <A>(mutation: Effect.Effect<A, ShiitakeError>) =>
           Effect.tryPromise({
-            try: () => receiver.commit(() => runShiitakePromise(mutation)),
+            try: () => receiver.commit(() => runSessionPromise(mutation)),
             catch: (error) =>
               error instanceof ShiitakeError ? error : runtimeUnavailable(),
           }),
@@ -203,12 +201,12 @@ function liftRuntime(
           Effect.try({
             try: () =>
               bind.call(receiver, {
-                reconcile: () => runShiitakePromise(reconcile),
+                reconcile: () => runSessionPromise(reconcile),
                 reconcileHost:
                   reconcileHost === undefined
                     ? undefined
-                    : () => runShiitakePromise(reconcileHost),
-                pendingWork: () => runShiitakePromise(pendingWork),
+                    : () => runSessionPromise(reconcileHost),
+                pendingWork: () => runSessionPromise(pendingWork),
               }),
             catch: runtimeUnavailable,
           }).pipe(
@@ -234,8 +232,8 @@ export function liftHostJobs(
     open: (watchdog) => {
       const host = hostJobs.open({
         transactional: watchdog.transactional,
-        readJob: (id) => runShiitakePromise(watchdog.read(id)),
-        tickConcurrent: () => runShiitakePromise(watchdog.tickConcurrent()),
+        readJob: (id) => runSessionPromise(watchdog.read(id)),
+        tickConcurrent: () => runSessionPromise(watchdog.tickConcurrent()),
       });
       return {
         retryPolicy: (job) => {
@@ -298,7 +296,7 @@ function liftOptions(
   if (recipientParent !== undefined)
     Object.assign(base, {
       recipientParent: (
-        recipient: import("../session-attention.js").AttentionRecipient,
+        recipient: import("@fungi.computer/session-wire/session-attention").AttentionRecipient,
       ) =>
         Effect.tryPromise(() => recipientParent(recipient)).pipe(
           Effect.catch((cause) =>
@@ -321,7 +319,7 @@ function liftOptions(
   if (recipientStatus !== undefined)
     Object.assign(base, {
       recipientStatus: (
-        recipient: import("../session-attention.js").AttentionRecipient,
+        recipient: import("@fungi.computer/session-wire/session-attention").AttentionRecipient,
       ) =>
         Effect.tryPromise(() => recipientStatus(recipient)).pipe(
           Effect.catch((cause) =>
@@ -355,7 +353,7 @@ export function openPromiseAgent(
     options: ShiitakeEffectOptions,
   ) => Effect.Effect<ShiitakeEffectOwner, ShiitakeError>,
 ): Promise<ShiitakeOwnerAgent> {
-  return runShiitakePromise(
+  return runSessionPromise(
     liftRuntime(options).pipe(
       Effect.flatMap((runtime) => make(liftOptions(options, runtime))),
     ),
@@ -385,7 +383,7 @@ export function openPromiseHost(
     ) => Promise<Accepted>;
   }>
 > {
-  return runShiitakePromise(
+  return runSessionPromise(
     liftRuntime(options).pipe(
       Effect.flatMap((runtime) =>
         openHost(liftOptions(options, runtime), mailRoom),
@@ -395,14 +393,14 @@ export function openPromiseHost(
     Object.freeze({
       agent: toPromiseOwner(agent),
       readSettlement: (sessionId: string, commandId: string) =>
-        runShiitakePromise(readSettlement(sessionId, commandId)),
+        runSessionPromise(readSettlement(sessionId, commandId)),
       acceptMail: (
         mail: BirdDogMail,
         meta?: Json,
         reply?: VerifiedAgentReply,
         stageAcceptedNotice?: (mail: BirdDogMail) => void,
       ) =>
-        runShiitakePromise(acceptMail(mail, meta, reply, stageAcceptedNotice)),
+        runSessionPromise(acceptMail(mail, meta, reply, stageAcceptedNotice)),
     }),
   );
 }

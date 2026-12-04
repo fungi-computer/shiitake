@@ -5,15 +5,12 @@ import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
-import type {
-  CommandsV0,
-  ExtensionContextV0,
-  Json,
-  RunIdentityV0,
-} from "../extensions.js";
+import type { ExtensionContextV0, RunIdentityV0 } from "../extensions.js";
+import { type CommandsV0 } from "@fungi.computer/session-wire/extension-contract";
+import { type Json } from "@fungi.computer/session-wire/extensions";
 import type { RegisteredExtensionCommandV0 } from "./extension-command-registry.js";
-import { ShiitakeError } from "../errors.js";
-import { JsonValueSchema } from "./json-value.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
+import { JsonValueSchema } from "@fungi.computer/session-wire/json-value";
 
 /** How one command appears to the model when exposed as a tool. */
 export type CommandToolOptionsV0 = Readonly<{

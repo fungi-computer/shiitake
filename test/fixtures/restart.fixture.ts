@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect } from "vitest";
 import * as Schema from "effect/Schema";
-import { SessionSnapshotSchema } from "../../src/client-wire.js";
+import { SessionSnapshotSchema } from "@fungi.computer/session-wire/client-wire";
 
 function start(databasePath: string, mode: string, fixture: string) {
   const child = fork(

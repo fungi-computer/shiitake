@@ -2,7 +2,10 @@ import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { fauxModel } from "@fungi.computer/mule/testing";
 import { expect, it } from "vitest";
 
-import { appendSessionProgress, type SessionProgress } from "../src/client.js";
+import {
+  appendSessionProgress,
+  type SessionProgress,
+} from "@fungi.computer/session-wire";
 import { memoryHost } from "../src/testing.js";
 
 function deferred() {

@@ -4,9 +4,9 @@ import {
   parseSessionFrame,
   type SessionFrame,
   type SessionWatch,
-} from "../src/client.js";
+} from "@fungi.computer/session-wire";
+import { encodeSessionFrame } from "@fungi.computer/session-wire/frames";
 import {
-  encodeSessionFrame,
   openSessionFrameFeed,
   publishOwnerObservation,
 } from "../src/internal/observation-kernel.js";

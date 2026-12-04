@@ -1,7 +1,7 @@
 import * as Arbitrary from "effect/Arbitrary";
 import * as Effect from "effect/Effect";
 import { expect, it } from "vitest";
-import type { Json } from "../src/extensions.js";
+import { type Json } from "@fungi.computer/session-wire/extensions";
 
 import {
   parseAccepted,
@@ -11,7 +11,7 @@ import {
   parseSessionFrame,
   parseSessionSummaryPage,
   appendSessionProgress,
-} from "../src/client.js";
+} from "@fungi.computer/session-wire";
 import {
   emptyMessageSnapshotArbitrary,
   idleActivity,
@@ -540,4 +540,19 @@ it("decodes unknown request resolution without inventing a command identity", ()
     parseWithdrawResult('{"status":"accepted","commandId":"owner-command"}'),
   ).toEqual({ status: "accepted", commandId: "owner-command" });
   expect(() => parseWithdrawResult('{"status":"withdrawn"}')).toThrow();
+});
+
+it("retains unknown compaction counts without inventing token totals", () => {
+  const marker = {
+    id: "compact",
+    sequence: 1,
+    at: 1,
+    tokensBefore: null,
+    tokensAfter: 80,
+    trigger: null,
+  };
+  const snapshot = sessionSnapshot({ compactions: [marker] });
+  expect(parseSessionSnapshot(JSON.stringify(snapshot)).compactions).toEqual([
+    marker,
+  ]);
 });

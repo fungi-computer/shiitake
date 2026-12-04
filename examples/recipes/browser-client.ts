@@ -1,8 +1,8 @@
-import { createShiitakeClient } from "@fungi.computer/shiitake/client";
+import { createSessionClient } from "@fungi.computer/session-wire";
 
 /** Connect to an existing admitted HTTP host; the server owns authentication. */
 export async function browserConversation(baseUrl: string, requestId: string) {
-  const client = createShiitakeClient({ baseUrl });
+  const client = createSessionClient({ baseUrl });
   const sessionId = await client.createSession(requestId);
   const session = client.session(sessionId);
   const accepted = await session.send("Hello.", {

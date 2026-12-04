@@ -5,14 +5,16 @@ import * as Fiber from "effect/Fiber";
 import * as Scheduler from "effect/Scheduler";
 import { expect, it } from "vitest";
 
+import { make, type ShiitakeEffectOptions } from "../src/effect.js";
 import {
-  make,
   type ForkedSession,
-  type ShiitakeEffectAgent,
-  type ShiitakeEffectOptions,
-  type ShiitakeEffectSession,
   type SessionSnapshot,
-} from "../src/effect.js";
+} from "@fungi.computer/session-wire";
+import {
+  type SessionAgentEffect,
+  type SessionEffect,
+} from "@fungi.computer/session-wire/effect";
+
 import type { SqliteOwner } from "../src/internal/contracts.js";
 import {
   createNativeSqliteOwnerFixture,
@@ -28,8 +30,8 @@ type RaceRuntime = Readonly<{
 type RaceContext = Readonly<{
   fixture: NativeSqliteOwnerFixture;
   events: string[];
-  agent: ShiitakeEffectAgent;
-  session: ShiitakeEffectSession;
+  agent: SessionAgentEffect;
+  session: SessionEffect;
   reconcile: () => Promise<void>;
 }>;
 
@@ -228,7 +230,7 @@ async function finishMutation(
 }
 
 async function assertForkResult(
-  agent: ShiitakeEffectAgent,
+  agent: SessionAgentEffect,
   result: ForkedSession,
   complete: SessionSnapshot,
 ) {

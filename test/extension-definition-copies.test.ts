@@ -16,7 +16,8 @@ it("reads the captured definition through a second loaded registry module", asyn
     );
     const entry = new URL("../dist/extensions.js", import.meta.url).href;
     const source = `
-      import { defineExtension, ExtensionId } from ${JSON.stringify(entry)};
+      import { defineExtension } from ${JSON.stringify(entry)};
+      import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
       import { readDefinition } from ${JSON.stringify(pathToFileURL(copy).href)};
       const extension = defineExtension({
         id: ExtensionId.make("reader-copy"), version: "1.0.0",

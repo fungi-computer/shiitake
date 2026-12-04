@@ -1,10 +1,10 @@
-import type { HostMetaOptions } from "./host-meta.js";
-import type { SessionTerminal, ShiitakeAgent } from "../client.js";
+import type { HostMetaOptions } from "@fungi.computer/session-wire/host-meta";
+import type { SessionAgent } from "@fungi.computer/session-wire";
 import type {
   GrantsDelivery,
   GrantsDeliveryResult,
 } from "./woodstock/index.js";
-import type { Json } from "../extensions.js";
+import { type Json } from "@fungi.computer/session-wire/extensions";
 import type { ExtensionRosterV0 } from "../extensions.js";
 import type {
   Api,
@@ -21,7 +21,7 @@ import type {
   Sandbox,
 } from "@fungi.computer/mycelium";
 
-import type { ModelPreference } from "./model-preference.js";
+import type { ModelPreference } from "@fungi.computer/session-wire/model-preference";
 
 import type {
   WatchdogSqliteValue,
@@ -297,12 +297,17 @@ export type ShiitakeOptions = Readonly<{
   extensions: ExtensionRosterV0;
   /** Host presence check for routed attention. Omission or rejection means unknown. */
   recipientStatus?: (
-    recipient: import("../session-attention.js").AttentionRecipient,
-  ) => Promise<import("../session-attention.js").RecipientStatus>;
+    recipient: import("@fungi.computer/session-wire/session-attention").AttentionRecipient,
+  ) => Promise<
+    import("@fungi.computer/session-wire/session-attention").RecipientStatus
+  >;
   /** Read the recipient's first delegator; null proves root, failure never does. */
   recipientParent?: (
-    recipient: import("../session-attention.js").AttentionRecipient,
-  ) => Promise<import("../session-attention.js").AttentionRecipient | null>;
+    recipient: import("@fungi.computer/session-wire/session-attention").AttentionRecipient,
+  ) => Promise<
+    | import("@fungi.computer/session-wire/session-attention").AttentionRecipient
+    | null
+  >;
   /**
    * The Agent that made this one: the `createdBy` on this Agent's own record.
    * Work no Agent mail sent then belongs to that Agent, so this Agent's
@@ -375,7 +380,7 @@ export type ToolAccess = Pick<
  * the host can write a Session's grants or attach metadata; no HTTP or
  * remote client can.
  */
-export type ShiitakeOwnerAgent = ShiitakeAgent &
+export type ShiitakeOwnerAgent = SessionAgent &
   Readonly<{
     /** Stage a configuration without disturbing an in-flight turn. */
     prepareConfiguration: (
@@ -407,40 +412,10 @@ export type ShiitakeOwnerAgent = ShiitakeAgent &
      * The same Agent whose prompts and operator lines carry `meta`, checked
      * against the host's metadata schema and stored beside each message.
      */
-    withMeta: (meta: Json) => ShiitakeAgent;
+    withMeta: (meta: Json) => SessionAgent;
   }>;
 
 export type {
   GrantsDelivery,
   GrantsDeliveryResult,
 } from "./woodstock/index.js";
-export type {
-  HostMetaOptions,
-  StandardHostMetaResult,
-  StandardHostMetaSchema,
-} from "./host-meta.js";
-
-/** Exact accepted-work facts, independent of the current Session branch or page. */
-export type CommandSettlement = Readonly<{
-  /** Original Agent sender recorded at acceptance, never the terminal's canceller. */
-  acceptedSender: string | null;
-  /** Agent that first sent this Session work and receives its reports, if any. */
-  delegator: string | null;
-  /** Durable terminal and the command that ended the work's opaque metadata. */
-  terminal: SessionTerminal;
-  /** Last completed assistant text; cancelled work returns no answer. */
-  content: string;
-  /** Provider-native usage facts, retaining model identity without transcript content. */
-  usage: readonly Pick<AssistantMessage, "provider" | "model" | "usage">[];
-  /** Distinct tool-call intentions belonging to this exact work. */
-  toolCalls: number;
-  /**
-   * Open items of the Session that now wait on the Agent that sent this work.
-   * Child-authored data: summaries inform, only the sender's host checks decide.
-   */
-  waitingOnYou: readonly Readonly<{
-    itemId: string;
-    kind: string;
-    summary: string;
-  }>[];
-}>;

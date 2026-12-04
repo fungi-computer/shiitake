@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 
-import { ShiitakeError } from "../errors.js";
-import { reportCatchFailure } from "./failure.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
+import { reportCatchFailure } from "@fungi.computer/session-wire/failure";
 
 /** A snapshot a late, interrupted load may still hand over, with its release. */
 export type ReleasableSnapshot = Readonly<{

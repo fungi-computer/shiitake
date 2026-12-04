@@ -55,7 +55,7 @@ Everything a Node host supplies except the store and runtime it owns.
 ```ts
 type NodeShiitake = Readonly<{
   agent: ShiitakeOwnerAgent;
-  routes: Hono<ShiitakeHttpEnv>;
+  routes: Hono<SessionHttpEnv>;
   close: () => Promise<void>;
 }>;
 ```
@@ -116,7 +116,7 @@ claim ends with the process, never with a missed heartbeat.
 function openNodeShiitake(options): Promise<
   Readonly<{
     agent: ShiitakeOwnerAgent;
-    routes: Hono<ShiitakeHttpEnv>;
+    routes: Hono<SessionHttpEnv>;
     close: () => Promise<void>;
   }>
 >;
@@ -138,5 +138,4 @@ restart: reopening the file resumes it.
 
 `Promise`\<`Readonly`\<\{ `agent`:
 [`ShiitakeOwnerAgent`](index.md#shiitakeowneragent); `routes`:
-`Hono`\<[`ShiitakeHttpEnv`](http.md#shiitakehttpenv)\>; `close`: () =>
-`Promise`\<`void`\>; \}\>\>
+`Hono`\<`SessionHttpEnv`\>; `close`: () => `Promise`\<`void`\>; \}\>\>

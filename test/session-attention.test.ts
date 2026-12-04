@@ -3,11 +3,10 @@ import * as Option from "effect/Option";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { expect, it, vi } from "vitest";
-import {
-  AttentionItemSchema,
-  defineExtension,
-  ExtensionId,
-} from "../src/extensions.js";
+import { defineExtension } from "../src/extensions.js";
+import { AttentionItemSchema } from "@fungi.computer/session-wire/session-attention";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
+
 import { attentionExtension } from "./fixtures/attention.fixture.js";
 import {
   readSessionInboxChanges,

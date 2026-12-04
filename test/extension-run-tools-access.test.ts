@@ -18,19 +18,19 @@ import { z } from "zod";
 
 import {
   Shiitake,
-  ShiitakeError,
   type GrantsDeliveryResult,
   type ShiitakeOwnerAgent,
   type ToolAccess,
 } from "../src/index.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
+import { defineExtension, type ExtensionGrantV0 } from "../src/extensions.js";
 import {
-  defineExtension,
   ExtensionId,
   type ExtensionCapabilityV0,
-  type ExtensionGrantV0,
-} from "../src/extensions.js";
-import { createShiitakeClient } from "../src/client.js";
-import { createShiitakeHttpRoutes } from "../src/http-routes.js";
+} from "@fungi.computer/session-wire/extension-contract";
+
+import { createSessionClient } from "@fungi.computer/session-wire";
+import { createSessionHttpRoutes } from "@fungi.computer/session-wire/http-routes";
 import {
   createCompatibilityRuntimeHost,
   createNativeSqliteOwnerFixture,
@@ -569,12 +569,13 @@ it("grants an extension's modules by the grant key its roster grant names", asyn
 it("offers no HTTP route or remote client surface that writes grants", async () => {
   const notes = await openNotes({ runs: 0 });
   try {
-    const routes = createShiitakeHttpRoutes(
+    const routes = createSessionHttpRoutes(
       (id) => notes.agent.session(id),
       notes.agent.listSessions,
       notes.agent.createSession,
       notes.agent.deleteSession,
       () => notes.agent.extensions,
+      () => notes.agent.capabilities(),
     );
     for (const method of ["POST", "PUT", "PATCH"])
       expect(
@@ -588,7 +589,7 @@ it("offers no HTTP route or remote client surface that writes grants", async () 
           )
         ).status,
       ).toBe(404);
-    const client = createShiitakeClient({
+    const client = createSessionClient({
       baseUrl: "http://shiitake.test",
       fetch: (request, init) =>
         Promise.resolve(routes.request(new Request(request, init))),

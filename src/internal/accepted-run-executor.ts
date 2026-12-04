@@ -8,8 +8,8 @@ import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
-import { ShiitakeError } from "../errors.js";
-import { ExtensionId } from "../extension-contract.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
 import type { RunIdentityV0 } from "../extensions.js";
 import type { ShiitakeEffectOptions } from "./effect-contracts.js";
 import { publishOwnerObservation } from "./observation-kernel.js";

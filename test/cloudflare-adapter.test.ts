@@ -18,7 +18,7 @@ import {
   parseAccepted,
   parseSessionSnapshot,
   type ModelPreference,
-} from "../src/client.js";
+} from "@fungi.computer/session-wire";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
@@ -26,9 +26,9 @@ import { inspect } from "node:util";
 
 import {
   defineExtension,
-  ExtensionId,
   type RosteredExtensionV0,
 } from "../src/extensions.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
 import {
   createNativeSqliteOwnerFixture,
   noExtensions,

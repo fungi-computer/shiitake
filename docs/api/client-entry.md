@@ -88,30 +88,6 @@ type ClientEntryV1 = Readonly<{
 Installed client protocol; projection decoding remains inside the author
 closure.
 
----
-
-### ClientActivityStateV0
-
-```ts
-type ClientActivityStateV0 = "idle" | "working" | "blocked" | "unknown";
-```
-
-What a client observed about the Session, never an execution authority.
-
----
-
-### ClientActivityV0
-
-```ts
-type ClientActivityV0 = Readonly<{
-  state: ClientActivityStateV0;
-  header?: string;
-}>;
-```
-
-Activity already observed by the client. `header` is only the short heading of
-what blocks the Session; it never carries question bodies or answers.
-
 ## Variables
 
 ### clientChipSchemaV1
@@ -342,7 +318,7 @@ One typed author seam, usable with ordinary async attachment code.
 
 | Type Parameter                                                                                                                                                          |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `C` _extends_ `Readonly`\<`Record`\<`string`, `Readonly`\<\{ `scope`: `"session"` \| `"agent"`; `input`: `Codec`\<`unknown`\>; `output`: `Codec`\<`unknown`\>; \}\>\>\> |
+| `C` _extends_ `Readonly`\<`Record`\<`string`, `Readonly`\<\{ `scope`: `"agent"` \| `"session"`; `input`: `Codec`\<`unknown`\>; `output`: `Codec`\<`unknown`\>; \}\>\>\> |
 | `P`                                                                                                                                                                     |
 | `PI`                                                                                                                                                                    |
 
@@ -350,38 +326,9 @@ One typed author seam, usable with ordinary async attachment code.
 
 | Parameter  | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `contract` | [`ExtensionContractV0`](extensions.md#extensioncontractv0)\<`C`, `P`, `PI`\>                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `contract` | `ExtensionContractV0`\<`C`, `P`, `PI`\>                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `client`   | `Readonly`\<\{ `promptPresentation?`: [`ClientEntryV1`](#cliententryv1)\[`"promptPresentation"`\]; `attach?`: (`context`) => \| `void` \| `Promise`\<`void`\> \| `Effect.Effect`\<`void`, `Error`, `Scope.Scope`\>; `contribute?`: (`view`) => [`ClientContributionV1`](#clientcontributionv1); `describeMessage?`: (`origin`, `view`) => [`ClientDescribedLineV1`](#clientdescribedlinev1) \| `undefined`; `describeToolCall?`: (`toolCallId`, `view`) => [`ClientDescribedLineV1`](#clientdescribedlinev1) \| `undefined`; \}\> |
 
 #### Returns
 
 [`ClientEntryV1`](#cliententryv1)
-
----
-
-### viewExtension()
-
-```ts
-function viewExtension<C, P, PI>(contract, slot): ExtensionViewV0<P>;
-```
-
-Decode one observed slot using its owning contract's projection.
-
-#### Type Parameters
-
-| Type Parameter                                                                                                                                                          |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `C` _extends_ `Readonly`\<`Record`\<`string`, `Readonly`\<\{ `scope`: `"session"` \| `"agent"`; `input`: `Codec`\<`unknown`\>; `output`: `Codec`\<`unknown`\>; \}\>\>\> |
-| `P`                                                                                                                                                                     |
-| `PI`                                                                                                                                                                    |
-
-#### Parameters
-
-| Parameter  | Type                                                                         |
-| ---------- | ---------------------------------------------------------------------------- |
-| `contract` | [`ExtensionContractV0`](extensions.md#extensioncontractv0)\<`C`, `P`, `PI`\> |
-| `slot`     | [`ExtensionSlotV0`](extensions.md#extensionslotv0) \| `undefined`            |
-
-#### Returns
-
-[`ExtensionViewV0`](client.md#extensionviewv0)\<`P`\>

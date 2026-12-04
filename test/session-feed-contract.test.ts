@@ -1,11 +1,67 @@
 import { expect, it, vi } from "vitest";
-import { type SessionFrame } from "../src/client.js";
-import { Shiitake } from "../src/index.js";
+import { type SessionFrame } from "@fungi.computer/session-wire";
+import { Shiitake, type SqliteOwner } from "../src/index.js";
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
+import { fauxModel } from "@fungi.computer/mule/testing";
+import {
+  beginCompactionActivity,
+  endCompactionActivity,
+} from "../src/internal/woodstock/compaction-activity.js";
+import { appendCompactionNotice } from "../src/internal/woodstock/index.js";
 import {
   compatibilityRunDependencies,
   createCompatibilityRuntimeHost,
   createNativeSqliteOwnerFixture,
 } from "./fixtures/native-sqlite-owner.fixture.js";
+
+it("coalesces a commit burst after letting other event-loop work run", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const runtime = createCompatibilityRuntimeHost();
+  const agent = await Shiitake.make({
+    store: fixture.owner,
+    runtime: runtime.runtime,
+    ...compatibilityRunDependencies(),
+  });
+  const session = agent.session("commit-burst");
+  const watch = await session.watch();
+  const changes = watch.changes[Symbol.asyncIterator]();
+  let otherWorkRan = false;
+  try {
+    // Let the shared producer reach its signal wait before the burst.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const otherWork = new Promise<void>((resolve) => {
+      setImmediate(() => {
+        otherWorkRan = true;
+        resolve();
+      });
+    });
+    const next = changes.next();
+    const rows = Array.from({ length: 16 }, (_, index) =>
+      appendCompactionNotice(fixture.owner, {
+        sessionId: "commit-burst",
+        workId: `work-${String(index)}`,
+        trigger: "manual",
+        result: "nothing_to_compact",
+      }),
+    );
+    const update = await next;
+    expect(otherWorkRan).toBe(true);
+    expect(update.done).toBe(false);
+    if (update.done || update.value.kind !== "update")
+      throw new Error("Missing burst update");
+    expect(
+      update.value.compactionNotices?.map(({ sequence }) => sequence),
+    ).toEqual(rows.map(({ sequence }) => sequence));
+    expect(update.value.cursor).toBe((await session.read()).cursor);
+    await otherWork;
+  } finally {
+    await watch.close();
+    await changes.return?.();
+    await agent.close();
+    fixture.close();
+  }
+});
 
 it("fans one Session read and immutable update out to every watcher", async () => {
   async function observe(watchers: number) {
@@ -194,6 +250,128 @@ it("recovers one oversized pending frame through fresh baselines even for waitin
   } finally {
     await Promise.all(watches.map((watch) => watch.close()));
     for (const iterator of changes) await iterator.return?.();
+    await agent.close();
+    fixture.close();
+  }
+});
+
+it("progress refreshes volatile activity without rereading unchanged stored facts", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const runtime = createCompatibilityRuntimeHost();
+  let activityReads = 0;
+  const owner: SqliteOwner = {
+    transactionSync: (operation) => fixture.owner.transactionSync(operation),
+    sql: {
+      exec: (statement, ...values) => {
+        if (
+          statement.includes("AS has_targets") ||
+          statement.includes("type = 'live_retry'") ||
+          statement.includes("FROM session_entries AS intent")
+        )
+          activityReads++;
+        return fixture.owner.sql.exec(statement, ...values);
+      },
+    },
+  };
+  const events = createAssistantMessageEventStream();
+  const model = fauxModel([]);
+  let entered: () => void = () => undefined;
+  const ready = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const agent = await Shiitake.make({
+    ...compatibilityRunDependencies(),
+    store: owner,
+    runtime: runtime.runtime,
+    model: {
+      acquire: () =>
+        Promise.resolve({
+          model: model.model,
+          retryable: () => false,
+          release: () => Promise.resolve(),
+          stream: () => {
+            entered();
+            return events;
+          },
+        }),
+    },
+  });
+  const session = agent.session("progress-activity");
+  const watch = await session.watch();
+  const changes = watch.changes[Symbol.asyncIterator]();
+  let running = Promise.resolve();
+  const nextProgress = async (append: string) => {
+    for (;;) {
+      const next = await changes.next();
+      if (next.done) throw new Error("Watch ended before progress");
+      if (
+        next.value.kind === "progress" &&
+        next.value.progress.text.append === append
+      )
+        return next.value;
+    }
+  };
+  const final = fauxAssistantMessage("onetwothree");
+  try {
+    await session.send("Stream.", { requestId: "activity-stream" });
+    running = runtime.runNext();
+    await ready;
+    events.push({ type: "start", partial: fauxAssistantMessage("") });
+    events.push({
+      type: "text_delta",
+      contentIndex: 0,
+      delta: "one",
+      partial: fauxAssistantMessage("one"),
+    });
+    await nextProgress("one");
+    expect(
+      activityReads,
+      "the stored activity query counter must be live",
+    ).toBeGreaterThan(0);
+    await new Promise<void>((resolve) => setTimeout(resolve, 25));
+    activityReads = 0;
+    beginCompactionActivity(owner, "progress-activity", "manual");
+    events.push({
+      type: "text_delta",
+      contentIndex: 0,
+      delta: "two",
+      partial: fauxAssistantMessage("onetwo"),
+    });
+    const second = await nextProgress("two");
+    expect(second.activity.compaction).toEqual({ trigger: "manual" });
+    expect(
+      activityReads,
+      "progress cannot change the stored activity facts",
+    ).toBe(0);
+    await session.modelPreference.set(null);
+    for (;;) {
+      const next = await changes.next();
+      if (next.done) throw new Error("Watch ended before model choice");
+      if (
+        next.value.kind === "update" &&
+        next.value.activity.lastModelChoiceSequence !== null
+      ) {
+        expect(next.value.activity.lastModelChoiceSequence).toBeGreaterThan(0);
+        break;
+      }
+    }
+    expect(
+      activityReads,
+      "a durable model choice must refresh the stored facts",
+    ).toBeGreaterThan(0);
+    endCompactionActivity(owner, "progress-activity");
+    events.push({
+      type: "text_delta",
+      contentIndex: 0,
+      delta: "three",
+      partial: final,
+    });
+    expect((await nextProgress("three")).activity.compaction).toBeNull();
+  } finally {
+    events.push({ type: "done", reason: "stop", message: final });
+    await running;
+    await watch.close();
+    await changes.return?.();
     await agent.close();
     fixture.close();
   }

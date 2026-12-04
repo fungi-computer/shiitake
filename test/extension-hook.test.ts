@@ -10,11 +10,14 @@ import { Shiitake } from "../src/index.js";
 import {
   defineCollection,
   defineExtension,
-  ExtensionId,
   type ExtensionContextV0,
-  type CommandsV0,
   type CommandHandlersV0,
 } from "../src/extensions.js";
+import {
+  ExtensionId,
+  type CommandsV0,
+} from "@fungi.computer/session-wire/extension-contract";
+
 import {
   ExtensionHookError,
   invokeExtensionHook,

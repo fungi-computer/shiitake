@@ -1,8 +1,6 @@
 import { Mycelium } from "@fungi.computer/mycelium";
-import {
-  defineExtension,
-  ExtensionId,
-} from "@fungi.computer/shiitake/extensions";
+import { defineExtension } from "@fungi.computer/shiitake/extensions";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
 import { expect, test } from "vitest";
 import * as z from "zod";
 

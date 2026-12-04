@@ -10,7 +10,8 @@ import {
 import { Knapsack, type FilesPort } from "@fungi.computer/knapsack";
 import type { Grants } from "@fungi.computer/mycelium";
 import { expect, it } from "vitest";
-import { defineExtension, ExtensionId } from "../src/extensions.js";
+import { defineExtension } from "../src/extensions.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
 
 import { Shiitake, type ToolAccess } from "../src/index.js";
 import {

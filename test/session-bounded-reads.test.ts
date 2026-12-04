@@ -2,7 +2,7 @@
 import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vitest";
 
-import type { SessionSnapshot } from "../src/client.js";
+import type { SessionSnapshot } from "@fungi.computer/session-wire";
 import type { SqliteOwner } from "../src/internal/contracts.js";
 import {
   readClientReplayPage,

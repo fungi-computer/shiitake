@@ -1,20 +1,20 @@
-import type { CommandSettlement } from "./contracts.js";
-import type { Json } from "../extensions.js";
+import { type CommandSettlement } from "@fungi.computer/session-wire";
+import { type Json } from "@fungi.computer/session-wire/extensions";
 import type { BirdDogMail } from "@fungi.computer/bird-dog";
 import type { VerifiedAgentReply } from "./woodstock/index.js";
 import type { BirdDogEffect } from "@fungi.computer/bird-dog/effect";
 import * as Effect from "effect/Effect";
 
-import type { Accepted } from "../client.js";
+import type { Accepted } from "@fungi.computer/session-wire";
 import type { GrantsDelivery } from "./contracts.js";
-import { ShiitakeError } from "../errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import { composeAgentClose } from "./agent-close.js";
 import { acceptAddressedMail, openCoordinator } from "./coordinator.js";
 import type {
-  ShiitakeEffectAgent,
   ShiitakeEffectOptions,
   ShiitakeEffectOwner,
 } from "./effect-contracts.js";
+import { type SessionAgentEffect } from "@fungi.computer/session-wire/effect";
 import {
   admitExtensionRosterV0,
   coreProtocolDigest,
@@ -63,7 +63,8 @@ export function openRuntimeCore(
     );
     const ownerContext = yield* Effect.context();
     const coordinator = openCoordinator(options, runtime, ownerContext);
-    const agent: ShiitakeEffectAgent = Object.freeze({
+    const agent: SessionAgentEffect = Object.freeze({
+      capabilities: coordinator.capabilities,
       session: coordinator.session,
       createSession: coordinator.createSession,
       deleteSession: coordinator.deleteSession,

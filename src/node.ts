@@ -14,9 +14,9 @@ import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import type { Hono } from "hono";
 
 import {
-  createShiitakeHttpRoutes,
-  type ShiitakeHttpEnv,
-} from "./http-routes.js";
+  createSessionHttpRoutes,
+  type SessionHttpEnv,
+} from "@fungi.computer/session-wire/http-routes";
 import { Shiitake } from "./index.js";
 import type {
   RuntimeHost,
@@ -299,7 +299,7 @@ export type NodeShiitake = Readonly<{
    * Shiitake's Session routes as a Hono app. Serve it with any Node or Bun
    * server, behind host middleware that alone sets `shiitakeMeta`.
    */
-  routes: Hono<ShiitakeHttpEnv>;
+  routes: Hono<SessionHttpEnv>;
   /** Stop waking, close the Agent, then release the store. */
   close: () => Promise<void>;
 }>;
@@ -344,13 +344,14 @@ export async function openNodeShiitake(
       store: { ...fromNodeSqlite(opened), storeName: `Store file ${path}` },
       runtime: runtime.runtime,
     });
-    const routes = createShiitakeHttpRoutes(
+    const routes = createSessionHttpRoutes(
       (sessionId, meta) =>
         (meta === undefined ? agent : agent.withMeta(meta)).session(sessionId),
       agent.listSessions,
       agent.createSession,
       agent.deleteSession,
       () => agent.extensions,
+      () => agent.capabilities(),
     );
     let closing: Promise<void> | undefined;
     return Object.freeze({

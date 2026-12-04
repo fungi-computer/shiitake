@@ -5,17 +5,20 @@ import type {
   AdmissionError,
   CommandHandlersV0,
   CommandSessionIdsV0,
-  CommandsV0,
   ExtensionCommandError,
-  ExtensionCommandCallerV0,
   ExtensionRead,
   ExtensionPreparationV0,
   ExtensionStateError,
   ExtensionTx,
-  Json,
 } from "../extensions.js";
+import { type CommandsV0 } from "@fungi.computer/session-wire/extension-contract";
+import {
+  type ExtensionCommandCallerV0,
+  type Json,
+} from "@fungi.computer/session-wire/extensions";
+
 import { invokeTransactionHook } from "./extension-hook.js";
-import { JsonValueSchema } from "./json-value.js";
+import { JsonValueSchema } from "@fungi.computer/session-wire/json-value";
 
 /** Failures retained across read-only preparation and atomic dispatch. @inline */
 type CommandFailure =

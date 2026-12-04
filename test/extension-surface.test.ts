@@ -25,10 +25,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   defineCollection,
   defineExtension,
-  ExtensionId,
   ExtensionStop,
-  type ExtensionSlotV0,
 } from "../src/extensions.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
+import { type ExtensionSlotV0 } from "@fungi.computer/session-wire/extensions";
 import {
   admitExtensionRosterV0,
   coreProtocolDigest,

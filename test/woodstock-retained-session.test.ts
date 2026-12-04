@@ -1,4 +1,7 @@
-import { parseSessionSnapshot, type PromptCommand } from "../src/client.js";
+import {
+  parseSessionSnapshot,
+  type PromptCommand,
+} from "@fungi.computer/session-wire";
 import {
   idleActivity,
   queuedActivity,

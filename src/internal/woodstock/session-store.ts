@@ -1,3 +1,4 @@
+import { ExtensionAdmissionOriginSchema } from "@fungi.computer/session-wire/origin";
 import { prepareExtensionStoreInTransaction } from "./extension-store.js";
 import {
   retainedOutput,
@@ -17,15 +18,18 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { WatchdogCancellationResult } from "@fungi.computer/watchdog/effect";
 
-import type { ModelPreference } from "../model-preference.js";
+import type { ModelPreference } from "@fungi.computer/session-wire/model-preference";
 
-import type { ModelMessage, PromptCommand } from "../../client.js";
-import type { AcceptedWork } from "../client-boundary.js";
-import type { Json } from "../../extensions.js";
-import { sameHostMeta } from "../host-meta.js";
-import { ShiitakeError } from "../../errors.js";
+import type { ModelMessage, PromptCommand } from "@fungi.computer/session-wire";
+import type { AcceptedWork } from "@fungi.computer/session-wire/client-boundary";
+import { type Json } from "@fungi.computer/session-wire/extensions";
+import { sameHostMeta } from "@fungi.computer/session-wire/host-meta";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import { compactionSummaryMessage } from "../compaction/utils.js";
-import { SessionTitleSchema, sessionTitleLimit } from "../client-boundary.js";
+import {
+  SessionTitleSchema,
+  sessionTitleLimit,
+} from "@fungi.computer/session-wire/client-boundary";
 import type { SqliteOwner, SqliteRow as RawRow } from "../contracts.js";
 import {
   commandTimestamp,
@@ -131,11 +135,6 @@ const CommandAdmissionRowSchema = Schema.Struct({
  * Who admitted one accepted command: a human, host or addressed caller
  * (`user`), or one rostered extension with its correlation.
  */
-export const ExtensionAdmissionOriginSchema = Schema.Struct({
-  kind: Schema.Literal("extension"),
-  extensionId: boundedId,
-  correlation: Schema.NullOr(boundedId),
-});
 export const AdmissionOriginSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("user") }),
   ExtensionAdmissionOriginSchema,
@@ -728,6 +727,8 @@ function sameCausalIdentity(
   );
 }
 
+const contextRowCharacters = new WeakMap<StoredSessionRow, number>();
+
 /**
  * Decode one entry row. Every entry read selects its Session's damage with
  * it (`entryColumns`), so a row of a Session the lineage audit refused is
@@ -753,7 +754,7 @@ function parseEntryRow(owner: SqliteOwner, raw: RawRow): StoredSessionRow {
   )
     throw unavailable("Stored Session entry columns disagree with its data");
 
-  return Object.freeze({
+  const value = Object.freeze({
     id: row.id,
     sessionId: row.session_id,
     parentId: row.parent_id,
@@ -763,6 +764,8 @@ function parseEntryRow(owner: SqliteOwner, raw: RawRow): StoredSessionRow {
     completedAt: row.completed_at,
     entry,
   });
+  contextRowCharacters.set(value, row.data_json.length);
+  return value;
 }
 
 function parseCommandAdmissionRow(raw: RawRow): StoredCommandAdmission {
@@ -2376,6 +2379,16 @@ function readAncestry(
 ): string | undefined {
   const read = sessionReads.get(owner);
   if (read?.sessionId !== sessionId) return undefined;
+  // A replay cursor already bounds its walk. Do not materialize the whole
+  // kept context just to answer that range; a later context read can still
+  // seed the shared cache inside this same transaction.
+  if (
+    read.ancestry === undefined &&
+    read.before === Number.MAX_SAFE_INTEGER &&
+    range !== undefined &&
+    range.floor > 0
+  )
+    return undefined;
   read.ancestry ??= owner.sql
     .exec(
       `WITH RECURSIVE read_window (before_sequence, rows) AS (VALUES (?, ?)),
@@ -2746,7 +2759,12 @@ function readWindowSizes(
 ): readonly Readonly<{ sequence: number; bytes: number }>[] {
   let ancestry =
     lineage.walk === "selected"
-      ? readAncestry(owner, lineage.sessionId, lineage.tipId)
+      ? readAncestry(
+          owner,
+          lineage.sessionId,
+          lineage.tipId,
+          from === "oldest" ? { floor: after, ceiling: before - 1 } : undefined,
+        )
       : undefined;
   if (ancestry !== undefined) {
     const candidates = sessionReads
@@ -2962,6 +2980,26 @@ function newestLineagePreference(
   sessionId: string,
   tipId: string,
 ): StoredSessionRow | undefined {
+  const targets = `SELECT id, sequence FROM session_entries
+            WHERE session_id = ? AND type = 'model_preference'
+              AND state != 'streaming'`;
+  // An absent indexed preference must not construct a whole-context ancestry.
+  // The starting row still has to exist when no target can be found.
+  const seed = owner.sql
+    .exec(
+      `SELECT id, parent_id, sequence,
+            EXISTS (${targets}) AS has_targets
+       FROM session_entries WHERE session_id = ? AND id = ?`,
+      sessionId,
+      sessionId,
+      tipId,
+    )
+    .toArray()[0];
+  if (seed === undefined) throw unavailable(lineageFailures.selected.empty);
+  const decodedSeed = decodePreferenceSeed(seed);
+  if (decodedSeed._tag === "Failure")
+    throw unavailable("Stored Session preference seed is invalid");
+  if (decodedSeed.success.has_targets === 0) return undefined;
   const continues = (row: string) =>
     `${row}.id NOT IN (SELECT id FROM targets)
      AND ${row}.sequence > (SELECT MIN(sequence) FROM targets)`;
@@ -2969,9 +3007,7 @@ function newestLineagePreference(
     owner,
     sessionId,
     tipId,
-    `SELECT id, sequence FROM session_entries
-            WHERE session_id = ? AND type = 'model_preference'
-              AND state != 'streaming'`,
+    targets,
     [sessionId],
     continues,
   );
@@ -3285,6 +3321,15 @@ function walkSteps(continues: string): string {
 }
 
 const flag = Schema.Literals([0, 1]);
+const decodePreferenceSeed = Schema.decodeUnknownResult(
+  Schema.Struct({
+    id: boundedId,
+    parent_id: Schema.NullOr(Schema.String),
+    sequence,
+    has_targets: flag,
+  }),
+  closed,
+);
 const decodeWalkStep = Schema.decodeUnknownResult(
   Schema.Struct({
     id: boundedId,
@@ -3494,6 +3539,91 @@ export function readSessionContextPath(
     ),
     ...window.rows,
   ]);
+}
+
+const contextCacheRowLimit = 4_096;
+const contextCacheCharacterLimit = 8 * 1024 * 1024;
+
+function appendContextPath(
+  owner: SqliteOwner,
+  sessionId: string,
+  lineage: SessionLineage,
+  previous: readonly StoredSessionRow[],
+): readonly StoredSessionRow[] | undefined {
+  const tip = previous.at(-1);
+  if (tip === undefined) return undefined;
+  if (lineage.tipId === tip.id) return previous;
+  if (
+    previous[0]?.parentId !== null ||
+    previous.some(({ entry }) => entry.kind === "compaction") ||
+    lineage.newestSequence <= tip.sequence ||
+    lineage.newestSequence - tip.sequence > lineageRowLimit ||
+    !lineageHasSequence(owner, lineage, tip.sequence)
+  )
+    return undefined;
+  const appended = lineageQuery(
+    owner,
+    lineage,
+    { floor: tip.sequence, ceiling: lineage.newestSequence },
+    `SELECT ${entryColumns}
+       FROM session_entries
+      WHERE session_id = ? AND state != 'streaming'
+        AND sequence > ? AND sequence <= ?
+        AND id IN (SELECT id FROM branch)
+      ORDER BY sequence ASC LIMIT ?`,
+    sessionId,
+    tip.sequence,
+    lineage.newestSequence,
+    lineageRowLimit + 1,
+  ).map((raw) => parseEntryRow(owner, raw));
+  let parent = tip.id;
+  for (const row of appended) {
+    if (row.parentId !== parent || row.entry.kind === "compaction")
+      return undefined;
+    parent = row.id;
+  }
+  return appended.length <= lineageRowLimit && parent === lineage.tipId
+    ? Object.freeze([...previous, ...appended])
+    : undefined;
+}
+
+/**
+ * The footer's latest kept window. Completed entries are immutable; a moving
+ * descendant can reuse them and decode only its new rows. Keep at most one
+ * Session and a bounded payload per reader, rather than retaining every
+ * Session ever visited. Compaction and branch changes take a fresh window.
+ */
+export function openSessionContextPathReader(owner: SqliteOwner) {
+  let cached:
+    | Readonly<{
+        sessionId: string;
+        rows: readonly StoredSessionRow[];
+      }>
+    | undefined;
+  return (sessionId: string): readonly StoredSessionRow[] => {
+    // This also refuses a Session whose lineage guard marked it damaged.
+    const lineage = readSessionLineage(owner, { sessionId });
+    const previous = cached?.sessionId === sessionId ? cached.rows : undefined;
+    let rows: readonly StoredSessionRow[] | undefined;
+    if (lineage !== undefined && previous !== undefined)
+      rows = appendContextPath(owner, sessionId, lineage, previous);
+    rows ??= readSessionContextPath(owner, { sessionId });
+    let characters = 0;
+    for (const row of rows) {
+      const size = contextRowCharacters.get(row);
+      if (size === undefined) {
+        characters = contextCacheCharacterLimit + 1;
+        break;
+      }
+      characters += size;
+    }
+    cached =
+      rows.length <= contextCacheRowLimit &&
+      characters <= contextCacheCharacterLimit
+        ? { sessionId, rows }
+        : undefined;
+    return rows;
+  };
 }
 
 /** Whether a row is an older fact that decides `commands` for `workId`. */
@@ -4463,7 +4593,7 @@ export function withdrawSessionRequestOwned(
   owner: SqliteOwner,
   sessionId: string,
   requestId: string,
-): import("../../client.js").WithdrawResult {
+): import("@fungi.computer/session-wire").WithdrawResult {
   const admitted = readSessionCommandAdmissionByRequest(
     owner,
     sessionId,

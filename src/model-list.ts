@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { modelReasoningLevels } from "./model-preference.js";
+import { reasoningLevels as modelReasoningLevels } from "@fungi.computer/session-wire/model-preference";
 
 /** Secret-free Agent catalog projection. A host owns availability and selection. */
 export const agentModelListSchema = z

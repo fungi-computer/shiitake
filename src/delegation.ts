@@ -4,7 +4,6 @@
  * to Oyster's machine link as ports. Oyster core never imports this engine.
  */
 import {
-  commandSettlementSchema,
   createAgentDirectory,
   createFleetCorrespondence,
   createFleetDelegation,
@@ -16,6 +15,7 @@ import {
   type AgentDelegationTask,
   type AgentGrant,
 } from "./fleet.js";
+import { commandSettlementSchema } from "@fungi.computer/session-wire/client-wire";
 import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
 import * as Schema from "effect/Schema";
 import { agentMailAddressSchema } from "@fungi.computer/seam/machine-link-protocol";
@@ -41,13 +41,10 @@ import {
   parseDelegationReceipt,
   type DelegationReceipt,
   type CancelResult,
-} from "./client.js";
-import { decodeClientSessionCreationRequest } from "./internal/client-boundary.js";
-import type {
-  CommandSettlement,
-  ShiitakeHost,
-  VerifiedAgentReply,
-} from "./index.js";
+} from "@fungi.computer/session-wire";
+import { decodeClientSessionCreationRequest } from "@fungi.computer/session-wire/client-boundary";
+import type { ShiitakeHost, VerifiedAgentReply } from "./index.js";
+import { type CommandSettlement } from "@fungi.computer/session-wire";
 import type {
   AgentControlDirectory,
   AgentDelegationInput,

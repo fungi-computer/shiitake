@@ -1,7 +1,7 @@
 import type { Message, MuleError } from "@fungi.computer/mule/effect";
 import * as Effect from "effect/Effect";
 
-import { ShiitakeError } from "../errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import type { SqliteOwner } from "./contracts.js";
 import {
   readSettlementContent,

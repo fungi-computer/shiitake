@@ -6,12 +6,12 @@ import type {
   CollectionsV0,
   CollectionV0,
   ExtensionContextV0,
-  Json,
   StateHandleV0,
   UpdateCollectionV0,
   ReadStateV0,
   UpdateStateV0,
 } from "../extensions.js";
+import { type Json } from "@fungi.computer/session-wire/extensions";
 import type {
   DocumentsV0,
   DocumentSpecV0,

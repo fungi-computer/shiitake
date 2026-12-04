@@ -1,15 +1,14 @@
+import type {
+  Json,
+  ExtensionCommandCallerV0,
+} from "@fungi.computer/session-wire/extensions";
+
 import type { FileTool } from "@fungi.computer/knapsack";
-import type { AttentionItem, AttentionRecipient } from "./session-attention.js";
-export {
-  AttentionItemSchema,
-  AttentionRecipientSchema,
-  AttentionEscalationSchema,
-  type AttentionEscalation,
-  type RecipientStatus,
-  type AttentionItem,
-  type AttentionRecipient,
-  type SessionAttention,
-} from "./session-attention.js";
+import type {
+  AttentionItem,
+  AttentionRecipient,
+} from "@fungi.computer/session-wire/session-attention";
+
 import type { Message, Usage } from "@fungi.computer/mule/effect";
 import type { ModuleRegistration } from "@fungi.computer/mycelium";
 import * as Brand from "effect/Brand";
@@ -31,26 +30,9 @@ import {
   type ExtensionCapabilityV0,
   type ExtensionContractV0,
   type ExtensionManifestV0,
-} from "./extension-contract.js";
-export {
-  ExtensionId,
-  extensionIdentifier,
-  extensionVersion,
-} from "./extension-contract.js";
-import { extensionVersion } from "./extension-contract.js";
-export type {
-  AnyCommandSpecV0,
-  ClientActivityStateV0,
-  ClientActivityV0,
-  CommandsV0,
-  CommandSpecV0,
-  ExtensionCapabilityV0,
-  ExtensionContractV0,
-  ExtensionManifestV0,
-  ProjectionSpecV0,
-  ShiitakeExtensionProtocolV0,
-} from "./extension-contract.js";
+} from "@fungi.computer/session-wire/extension-contract";
 
+import { extensionVersion } from "@fungi.computer/session-wire/extension-contract";
 import {
   registerExtensionCommands,
   type RegisteredExtensionCommandV0,
@@ -83,8 +65,8 @@ import {
 } from "./internal/extension-hook.js";
 export { ExtensionHookError } from "./internal/extension-hook.js";
 export type { StateUpdate, SyncResult } from "./internal/extension-hook.js";
-import { JsonValueSchema } from "./internal/json-value.js";
-import type { ShiitakeError } from "./errors.js";
+import { JsonValueSchema } from "@fungi.computer/session-wire/json-value";
+import type { ShiitakeError } from "@fungi.computer/session-wire/errors";
 
 // ---------------------------------------------------------------------------
 // Protocol shiitake.extension/v0: generic primitives, zero feature names.
@@ -100,14 +82,6 @@ export type ExtensionRevision = typeof extensionRevisionSchema.Type;
 export type ExtensionFingerprint = typeof extensionFingerprintSchema.Type;
 
 /** JSON value accepted as hashed extension configuration. */
-export type Json =
-  | null
-  | boolean
-  | number
-  | string
-  | readonly Json[]
-  | Readonly<{ [key: string]: Json }>;
-
 const parseJsonSource = Schema.decodeUnknownSync(
   Schema.fromJsonString(JsonValueSchema),
 );
@@ -419,11 +393,6 @@ export type CommandSessionIdsV0 = {
 };
 
 /** Host-authenticated caller context; never decoded from command JSON or HTTP. */
-export type ExtensionCommandCallerV0 = Readonly<{
-  agentId: string;
-  sessionId: string;
-}>;
-
 /** Read external evidence first, then return one synchronous atomic decision. */
 export type ExtensionPreparationV0<A, E> = Effect.Effect<
   Effect.Effect<A, E, ExtensionTx | ExtensionRead>,
@@ -566,7 +535,7 @@ export type ExtensionContextV0<
   recipientStatus: (
     recipient: AttentionRecipient,
   ) => Effect.Effect<
-    import("./session-attention.js").RecipientStatus,
+    import("@fungi.computer/session-wire/session-attention").RecipientStatus,
     ExtensionStateError,
     ExtensionRead
   >;
@@ -1213,34 +1182,6 @@ export type ExtensionRosterV0 = Readonly<{
 }>;
 
 /** Visible lifecycle of one rostered extension (wire representation). */
-export type ExtensionStatusV0 = Readonly<{
-  id: string;
-  version: string;
-  /** The extension's core-derived revision. */
-  revision: string;
-  status: "running" | "stopped";
-  reason: string | null;
-  stoppedAt: number | null;
-}>;
-
-/** One extension's encoded slot in a Session snapshot or frame. */
-export type ExtensionSlotV0 =
-  | Readonly<{
-      status: "running";
-      /** The extension's core-derived revision. */
-      revision: string;
-      /** Encoded projection value, or null when the extension has none. */
-      value: Json;
-      /** The extension's advertised command catalog, when it has one. */
-      catalog?: Json;
-    }>
-  | Readonly<{
-      status: "stopped";
-      /** The extension's core-derived revision. */
-      revision: string;
-      reason: string;
-    }>;
-
 /** Borrowed view of the exact objects already built for compaction. */
 export type BorrowedCompactionViewV0 = Readonly<{
   /** Session being compacted; a host binds the Agent itself. */

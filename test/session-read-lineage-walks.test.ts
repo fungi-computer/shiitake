@@ -6,6 +6,11 @@ import type { SqliteOwner } from "../src/index.js";
 import { memoryHost } from "../src/testing.js";
 import { prepareWoodstockSchema } from "../src/internal/woodstock/index.js";
 import * as woodstock from "../src/internal/woodstock/session-store.js";
+import {
+  readClientReplayPage,
+  readClientSnapshot,
+} from "../src/internal/woodstock/client-projection.js";
+import { idleActivity } from "./fixtures/client.fixture.js";
 import { encodeWoodstockCursor } from "../src/internal/woodstock/cursor.js";
 import {
   countMaterializedBytes,
@@ -258,4 +263,94 @@ it("a public Session read traverses lineage at most once across cold, paged, bra
   } finally {
     fixture.close();
   }
+});
+
+it("an unchanged live cursor does not materialize the kept context ancestry", () => {
+  const materialized: number[] = [];
+  const activity = {
+    facts: idleActivity,
+    toolOutput: [],
+    readProgress: () => null,
+  };
+  for (const turns of [100, 1_000]) {
+    const fixture = createNativeSqliteOwnerFixture();
+    const measured = countMaterializedBytes(fixture.owner);
+    try {
+      Effect.runSync(prepareWoodstockSchema(measured.owner));
+      const history = writeLargeSession(measured.owner, {
+        sessionId: "live-cursor-cost",
+        turns,
+        textBytes: 64,
+      });
+      const latest = readClientSnapshot(
+        measured.owner,
+        history.sessionId,
+        { limit: 20 },
+        activity,
+      );
+      if (latest.cursor === null) throw new Error("Missing live cursor");
+      measured.take();
+      const page = woodstock.withSessionRead(
+        measured.owner,
+        history.sessionId,
+        () =>
+          readClientReplayPage(
+            measured.owner,
+            history.sessionId,
+            latest.cursor ?? undefined,
+            "live",
+            activity,
+          ),
+      );
+      materialized.push(measured.take());
+      expect(page.kind).toBe("page");
+      if (page.kind !== "page") throw new Error("Unexpected replay reset");
+      expect(page.hasMore).toBe(false);
+      expect(
+        page.frames.flatMap((frame) =>
+          frame.kind === "update" ? frame.messages : [],
+        ),
+      ).toEqual([]);
+    } finally {
+      fixture.close();
+    }
+  }
+  const [small, large] = materialized;
+  if (small === undefined || large === undefined)
+    throw new Error("Missing replay costs");
+  expect(large).toBeLessThanOrEqual(small + 16_384);
+});
+
+it("an absent indexed preference does not materialize the kept context ancestry", () => {
+  const materialized: number[] = [];
+  for (const turns of [100, 1_000]) {
+    const fixture = createNativeSqliteOwnerFixture();
+    const measured = countMaterializedBytes(fixture.owner);
+    try {
+      Effect.runSync(prepareWoodstockSchema(measured.owner));
+      writeLargeSession(measured.owner, {
+        sessionId: "absent-preference",
+        turns,
+        textBytes: 64,
+      });
+      measured.take();
+      const preference = woodstock.withSessionRead(
+        measured.owner,
+        "absent-preference",
+        () =>
+          woodstock.readSessionModelPreference(
+            measured.owner,
+            "absent-preference",
+          ),
+      );
+      materialized.push(measured.take());
+      expect(preference).toBeNull();
+    } finally {
+      fixture.close();
+    }
+  }
+  const [small, large] = materialized;
+  if (small === undefined || large === undefined)
+    throw new Error("Missing preference costs");
+  expect(large).toBeLessThanOrEqual(small + 16_384);
 });

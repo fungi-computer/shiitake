@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import {
   AttentionRecipientSchema,
   type AttentionRecipient,
-} from "../../session-attention.js";
+} from "@fungi.computer/session-wire/session-attention";
 import type { SqliteOwner } from "../contracts.js";
 import { readSessionAttention } from "./session-attention.js";
 import { readSessionDelegator } from "./session-delegator.js";

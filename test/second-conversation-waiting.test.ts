@@ -2,8 +2,13 @@ import { fauxModel } from "@fungi.computer/mule/testing";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { expect, it } from "vitest";
 
-import { Shiitake, type ShiitakeAgent } from "../src/index.js";
-import type { AgentRunningWork, SessionFrame } from "../src/client.js";
+import { Shiitake } from "../src/index.js";
+import { type SessionAgent } from "@fungi.computer/session-wire";
+
+import type {
+  AgentRunningWork,
+  SessionFrame,
+} from "@fungi.computer/session-wire";
 import {
   createCompatibilityRuntimeHost,
   createNativeSqliteOwnerFixture,
@@ -55,7 +60,7 @@ async function openAgent(responses: readonly (() => Promise<Reply>)[]) {
   const runtime = createCompatibilityRuntimeHost();
   const faux = fauxModel([]);
   faux.setResponses([...responses]);
-  const agent: ShiitakeAgent = await Shiitake.make({
+  const agent: SessionAgent = await Shiitake.make({
     store: fixture.owner,
     runtime: runtime.runtime,
     extensions: noExtensions,
@@ -160,7 +165,8 @@ it("delivers Agent execution changes to a queued Session as activity", async () 
     | Awaited<ReturnType<ReturnType<typeof host.agent.session>["watch"]>>
     | undefined;
   let changes:
-    AsyncIterator<import("../src/client.js").SessionFrame> | undefined;
+    | AsyncIterator<import("@fungi.computer/session-wire").SessionFrame>
+    | undefined;
   try {
     await host.agent.session("conversation-a").send("first", {
       delivery: "followUp",
@@ -178,7 +184,8 @@ it("delivers Agent execution changes to a queued Session as activity", async () 
     changes = watch.changes[Symbol.asyncIterator]();
 
     first.release();
-    let activity: import("../src/client.js").SessionFrame | undefined;
+    let activity:
+      import("@fungi.computer/session-wire").SessionFrame | undefined;
     for (let attempt = 0; attempt < 8; attempt++) {
       const next = await changes.next();
       if (next.done) break;

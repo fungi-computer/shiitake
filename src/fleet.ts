@@ -1,11 +1,10 @@
-export { commandSettlementSchema } from "./client-wire.js";
 import {
   createFleetDirectoryStore,
   createFleetDelegationStore,
   readSessionDelegator,
   type VerifiedAgentReply,
 } from "./internal/woodstock/index.js";
-import type { CommandSettlement } from "./internal/contracts.js";
+import { type CommandSettlement } from "@fungi.computer/session-wire";
 import { pending, type Pending } from "@fungi.computer/agar";
 import type { BirdDogMail } from "@fungi.computer/bird-dog";
 import { BirdDogMailSchema } from "@fungi.computer/bird-dog/effect";
@@ -16,10 +15,10 @@ import {
   type Accepted,
   type DelegationReceipt,
   type Held,
-  type ShiitakeAgent,
-} from "./client.js";
-import type { Json } from "./extensions.js";
-import { checkHostMeta } from "./internal/host-meta.js";
+  type SessionAgent,
+} from "@fungi.computer/session-wire";
+import { type Json } from "@fungi.computer/session-wire/extensions";
+import { checkHostMeta } from "@fungi.computer/session-wire/host-meta";
 import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
 import { defineIdFamily, type CairnId } from "@fungi.computer/cairn/id";
 import { deterministicReplayKey } from "@fungi.computer/cairn";
@@ -454,7 +453,7 @@ export type FleetDelegationOptions = Readonly<{
   /** Acquire a Session client only when creating the delegated conversation. */
   open: (agentId: string) => Promise<
     Readonly<{
-      agent: ShiitakeAgent;
+      agent: SessionAgent;
       /** Release the borrowed transport without stopping its run. */
       release: () => Promise<void>;
     }>
@@ -1069,7 +1068,7 @@ export type FleetAgentAccess = (
   meta?: Json,
 ) => Promise<
   Readonly<{
-    agent: ShiitakeAgent;
+    agent: SessionAgent;
     /** Release the borrowed transport without stopping its run. */
     release: () => Promise<void>;
   }>
@@ -1089,7 +1088,7 @@ export function createFleetSessions(open: FleetAgentAccess) {
     grant: AgentGrant,
     action: AgentAction,
     agentId: string,
-    run: (agent: ShiitakeAgent) => Promise<T>,
+    run: (agent: SessionAgent) => Promise<T>,
   ): Promise<T> {
     assertAgentGrant(grant, action, agentId);
     const meta =

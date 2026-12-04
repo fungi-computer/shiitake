@@ -8,15 +8,15 @@ import { Hono } from "hono";
 import { expect, it } from "vitest";
 
 import {
-  createShiitakeClient,
+  createSessionClient,
   parseSessionSnapshot,
   type PromptCommand,
   type SendOptions,
-} from "../src/client.js";
+} from "@fungi.computer/session-wire";
 import {
-  createShiitakeHttpRoutes,
-  type ShiitakeHttpEnv,
-} from "../src/http-routes.js";
+  createSessionHttpRoutes,
+  type SessionHttpEnv,
+} from "@fungi.computer/session-wire/http-routes";
 import { Shiitake, type ShiitakeOptions } from "../src/index.js";
 import {
   compatibilityRunDependencies,
@@ -282,21 +282,22 @@ it("takes metadata over HTTP only from host middleware, never from a request bod
     schema: HostMeta,
     identityPath: "$.author.id",
   });
-  const routes = createShiitakeHttpRoutes(
+  const routes = createSessionHttpRoutes(
     (id, meta) =>
       (meta === undefined ? agent : agent.withMeta(meta)).session(id),
     agent.listSessions,
     agent.createSession,
     agent.deleteSession,
     () => agent.extensions,
+    () => agent.capabilities(),
   );
-  const host = new Hono<ShiitakeHttpEnv>()
+  const host = new Hono<SessionHttpEnv>()
     .use(async (context, next) => {
       context.set("shiitakeMeta", ada);
       await next();
     })
     .route("/", routes);
-  const client = createShiitakeClient({
+  const client = createSessionClient({
     baseUrl: "http://shiitake.test",
     fetch: (input, init) =>
       Promise.resolve(host.request(new Request(input, init))),
@@ -377,13 +378,14 @@ it("stores a cancel's metadata on its entry, through a restart, as the terminal'
 
 it("refuses metadata in a cancel body, and checks a cancel's metadata against the schema", async () => {
   const { agent, close } = await openAgent({ schema: HostMeta });
-  const routes = createShiitakeHttpRoutes(
+  const routes = createSessionHttpRoutes(
     (id, meta) =>
       (meta === undefined ? agent : agent.withMeta(meta)).session(id),
     agent.listSessions,
     agent.createSession,
     agent.deleteSession,
     () => agent.extensions,
+    () => agent.capabilities(),
   );
   try {
     const sessionId = await agent.createSession("cancel-body");

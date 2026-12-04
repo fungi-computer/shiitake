@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
-import { createShiitakeClient } from "../src/client.js";
-import { createShiitakeHttpRoutes } from "../src/http-routes.js";
+import { createSessionClient } from "@fungi.computer/session-wire";
+import { createSessionHttpRoutes } from "@fungi.computer/session-wire/http-routes";
 import { Shiitake } from "../src/index.js";
 import { readSessionInboxChanges } from "../src/internal/woodstock/session-inbox.js";
 import {
@@ -73,14 +73,15 @@ it("serves deletion as DELETE /sessions/:id through the remote client", async ()
     store: fixture.owner,
     runtime: runtime.runtime,
   });
-  const routes = createShiitakeHttpRoutes(
+  const routes = createSessionHttpRoutes(
     (id) => agent.session(id),
     agent.listSessions,
     agent.createSession,
     agent.deleteSession,
     () => agent.extensions,
+    () => agent.capabilities(),
   );
-  const client = createShiitakeClient({
+  const client = createSessionClient({
     baseUrl: "http://shiitake.test",
     fetch: (input, init) =>
       Promise.resolve(routes.request(new Request(input, init))),

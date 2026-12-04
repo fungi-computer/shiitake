@@ -4,8 +4,9 @@ import { expect, expectTypeOf, it } from "vitest";
 import {
   bindAgentExtension,
   bindSessionExtension,
-} from "../src/extension-client.js";
-import { ExtensionId, type Json } from "../src/extensions.js";
+} from "@fungi.computer/session-wire/extension-client";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
+import { type Json } from "@fungi.computer/session-wire/extensions";
 
 const contract = {
   id: ExtensionId.make("client-boundary-proof"),

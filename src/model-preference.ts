@@ -1,23 +1,10 @@
 import * as JsonSchema from "effect/JsonSchema";
 import * as Schema from "effect/Schema";
 
-import {
-  ModelPreferenceSchema,
-  reasoningLevels,
-  parseModelPreference,
-  parseModelPreferenceJson,
-} from "./internal/model-preference.js";
-import type { ModelPreference } from "./internal/model-preference.js";
+import { ModelPreferenceSchema } from "@fungi.computer/session-wire/model-preference";
+import type { ModelPreference } from "@fungi.computer/session-wire/model-preference";
 
-export {
-  ModelPreferenceSchema,
-  reasoningLevels as modelReasoningLevels,
-  parseModelPreference,
-  parseModelPreferenceJson,
-};
-export type { ModelPreference } from "./internal/model-preference.js";
-
-/** JSON Schema generated from Shiitake's maintained model preference schema. */
+/** JSON Schema generated from the Session wire's maintained model preference schema. */
 export const modelPreferenceJsonSchema = JsonSchema.toDocumentDraft07(
   Schema.toJsonSchemaDocument(ModelPreferenceSchema, {
     onExcessProperty: "error",

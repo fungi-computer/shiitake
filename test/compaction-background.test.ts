@@ -21,9 +21,10 @@ import { expect, it } from "vitest";
 
 import {
   defineExtension,
-  ExtensionId,
   type RosteredExtensionV0,
 } from "../src/extensions.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
+
 import {
   Shiitake,
   type BorrowedCompactionViewV0,

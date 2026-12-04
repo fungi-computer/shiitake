@@ -12,7 +12,9 @@ import { expect, it } from "vitest";
 import { z } from "zod";
 
 import { Shiitake } from "../src/index.js";
-import { defineExtension, ExtensionId } from "../src/extensions.js";
+import { defineExtension } from "../src/extensions.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
+
 import { forkSessionAt } from "../src/internal/woodstock/index.js";
 import {
   createCompatibilityRuntimeHost,

@@ -1,5 +1,41 @@
 # @fungi.computer/shiitake
 
+## 0.25.0
+
+### Minor Changes
+
+- Changes since 0.24.14:
+
+  - fix(shiitake): match native relative p99 sensitivity
+  - fix(shiitake): model delay throughout each stalled interval
+  - fix(shiitake): preserve each native p99 control guard
+  - fix(shiitake): sort load intervals with the supported array API
+  - fix(shiitake): preserve sparse-stall sensitivity in load p99
+  - perf(shiitake): reuse stored activity facts on progress hints
+  - fix(shiitake): clean rejected preparation metadata
+  - perf(shiitake): yield before projecting live commit bursts
+  - fix(shiitake): preserve bounded compaction reads and store boundary
+  - perf(shiitake): short circuit indexed context target probes
+  - fix(shiitake): keep namespace cleanup keys branded
+  - fix(shiitake): preserve retained namespaces on rejected reloads
+  - fix(shiitake): release retained context when an agent closes
+  - perf(shiitake): bound live session context reads
+  - fix(shiitake): clear rejected added extension namespaces after startup
+  - fix(session-wire): remove shiitake wire re-exports
+  - feat(session-wire): extract the neutral session transport
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.33.0
+  - @fungi.computer/mule@0.4.2
+  - @fungi.computer/session-wire@0.0.1
+  - @fungi.computer/knapsack@0.4.46
+  - @fungi.computer/mycelium@0.5.15
+  - @fungi.computer/veil@0.12.1
+
 ## 0.24.14
 
 ### Patch Changes

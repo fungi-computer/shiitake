@@ -4,8 +4,8 @@ import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { expect, it } from "vitest";
 import { requestMessages } from "./fixtures/model-context.js";
 
-import { createShiitakeClient } from "../src/client.js";
-import { createShiitakeHttpRoutes } from "../src/http-routes.js";
+import { createSessionClient } from "@fungi.computer/session-wire";
+import { createSessionHttpRoutes } from "@fungi.computer/session-wire/http-routes";
 import { Shiitake } from "../src/index.js";
 import {
   compatibilityRunDependencies,
@@ -22,14 +22,15 @@ it("refuses caller identity in HTTP operator commands; only host metadata attrib
     store: fixture.owner,
     runtime: runtime.runtime,
   });
-  const routes = createShiitakeHttpRoutes(
+  const routes = createSessionHttpRoutes(
     (id) => agent.withMeta(sam).session(id),
     agent.listSessions,
     agent.createSession,
     agent.deleteSession,
     () => agent.extensions,
+    () => agent.capabilities(),
   );
-  const client = createShiitakeClient({
+  const client = createSessionClient({
     baseUrl: "http://shiitake.test",
     fetch: (input, init) =>
       Promise.resolve(routes.request(new Request(input, init))),
@@ -180,14 +181,15 @@ it("refuses an operator line while a run is queued and serves it over HTTP", asy
     store: fixture.owner,
     runtime: runtime.runtime,
   });
-  const routes = createShiitakeHttpRoutes(
+  const routes = createSessionHttpRoutes(
     (id) => agent.session(id),
     agent.listSessions,
     agent.createSession,
     agent.deleteSession,
     () => agent.extensions,
+    () => agent.capabilities(),
   );
-  const client = createShiitakeClient({
+  const client = createSessionClient({
     baseUrl: "http://shiitake.test",
     fetch: (input, init) =>
       Promise.resolve(routes.request(new Request(input, init))),

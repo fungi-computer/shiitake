@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import { afterEach, expect, it, vi } from "vitest";
 import { make } from "../src/effect.js";
-import { ShiitakeError } from "../src/errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import { Shiitake } from "../src/index.js";
 import { waitForAgentSettlement } from "../src/agent-control.js";
 import { manualExtensionRuntime } from "./fixtures/extension-host.fixture.js";

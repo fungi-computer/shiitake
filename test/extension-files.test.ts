@@ -17,7 +17,9 @@ import type { MuleTool } from "@fungi.computer/mule/effect";
 import * as Effect from "effect/Effect";
 import { expect, expectTypeOf, it } from "vitest";
 
-import { defineExtension, ExtensionId } from "../src/extensions.js";
+import { defineExtension } from "../src/extensions.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
+
 import { Shiitake, type ShiitakeOptions } from "../src/index.js";
 import {
   admitExtensionRosterV0,

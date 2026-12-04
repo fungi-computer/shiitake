@@ -20,7 +20,7 @@ import { requestMessages } from "./fixtures/model-context.js";
 
 import type { ShiitakeEffectOptions } from "../src/effect.js";
 import type { SqliteOwner, VerifiedAgentReply } from "../src/index.js";
-import { toPromiseAgent } from "../src/internal/effect-client.js";
+import { toPromiseAgent } from "@fungi.computer/session-wire/effect-client";
 import { openRuntimeCore } from "../src/internal/runtime-core.js";
 import {
   createNativeSqliteOwnerFixture,
@@ -29,7 +29,8 @@ import {
 import { requireAcceptedWorkId } from "./fixtures/accepted-work.fixture.js";
 import { damageOutsideWoodstock } from "./fixtures/lineage-damage.fixture.js";
 import { readSessionCommandAdmissionByRequest } from "../src/internal/woodstock/session-store.js";
-import { defineExtension, ExtensionId } from "../src/extensions.js";
+import { defineExtension } from "../src/extensions.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
 
 function manualRuntime() {
   let reconcile: Effect.Effect<void, Error> | undefined;

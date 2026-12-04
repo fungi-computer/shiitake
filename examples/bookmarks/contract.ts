@@ -1,7 +1,8 @@
 import {
   ExtensionId,
   type CommandsV0,
-} from "@fungi.computer/shiitake/extensions";
+} from "@fungi.computer/session-wire/extension-contract";
+
 import * as Schema from "effect/Schema";
 
 const Link = Schema.Struct({ url: Schema.String, title: Schema.String });

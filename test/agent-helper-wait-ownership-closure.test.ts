@@ -13,7 +13,7 @@ import {
   createAgentControlSource,
   type AgentControlDirectory,
 } from "../src/agent-control.js";
-import type { ShiitakeAgent } from "../src/client.js";
+import type { SessionAgent } from "@fungi.computer/session-wire";
 import { Shiitake } from "../src/index.js";
 import {
   compatibilityRunDependencies,
@@ -109,7 +109,7 @@ it("aborts only the public wait observation and cancels only the explicitly addr
       requestId: "unrelated",
       delivery: "followUp",
     });
-    const borrowed: ShiitakeAgent = {
+    const borrowed: SessionAgent = {
       ...agent,
       session: (id) => {
         const addressed = agent.session(id);

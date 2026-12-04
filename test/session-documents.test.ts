@@ -5,11 +5,9 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { expect, it } from "vitest";
 import { Shiitake, type DocumentHandlesV0 } from "../src/index.js";
-import {
-  defineExtension,
-  ExtensionId,
-  ExtensionCommandError,
-} from "../src/extensions.js";
+import { defineExtension, ExtensionCommandError } from "../src/extensions.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
+
 import {
   readSelectedPath,
   readSessionDocument,

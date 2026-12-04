@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { ShiitakeError } from "../../errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import type { SqliteOwner, SqliteRow, SqliteValue } from "../contracts.js";
 import { extensionTimerLane } from "./extension-store.js";
 import { sessionIds } from "./identities.js";

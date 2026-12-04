@@ -1,7 +1,10 @@
-import type { SessionSnapshot, SessionWatch } from "./client.js";
+import type {
+  SessionSnapshot,
+  SessionWatch,
+} from "@fungi.computer/session-wire";
 import { SSEStreamingApi } from "hono/streaming";
-import { visitorSnapshot } from "./client-visitor.js";
-import { encodeSessionFrame } from "./internal/observation-kernel.js";
+import { visitorSnapshot } from "@fungi.computer/session-wire/client-visitor";
+import { encodeSessionFrame } from "@fungi.computer/session-wire/frames";
 
 export type VisitorStreamError =
   | "channel_visitor_stream_expiry_failed"

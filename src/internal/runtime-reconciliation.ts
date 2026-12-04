@@ -17,9 +17,9 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
 import { agentTurnRecovery } from "./accepted-run-executor.js";
-import { ShiitakeError } from "../errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import type { SettledRunV0 } from "../extensions.js";
-import { ExtensionId } from "../extension-contract.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
 import type { SqliteOwner } from "./contracts.js";
 import {
   coreConsumer,

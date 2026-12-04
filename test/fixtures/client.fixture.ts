@@ -2,11 +2,14 @@ import * as Arbitrary from "effect/Arbitrary";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
-import type { SessionActivity, SessionSnapshot } from "../../src/client.js";
+import type {
+  SessionActivity,
+  SessionSnapshot,
+} from "@fungi.computer/session-wire";
 import {
   SessionFrameSchema,
   SessionSnapshotSchema,
-} from "../../src/client-wire.js";
+} from "@fungi.computer/session-wire/client-wire";
 
 const decodeSnapshot = Schema.decodeUnknownSync(SessionSnapshotSchema);
 

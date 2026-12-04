@@ -2,18 +2,21 @@ import * as Schema from "effect/Schema";
 import { afterEach, expect, it, vi } from "vitest";
 
 import {
-  createShiitakeClient,
+  createSessionClient,
   type SessionFrame,
   type SessionSnapshot,
-} from "../src/client.js";
+} from "@fungi.computer/session-wire";
 import { Shiitake } from "../src/index.js";
-import { ShiitakeError, type ShiitakeErrorWire } from "../src/errors.js";
+import {
+  ShiitakeError,
+  type ShiitakeErrorWire,
+} from "@fungi.computer/session-wire/errors";
 import {
   compatibilityRunDependencies,
   createCompatibilityRuntimeHost,
   createNativeSqliteOwnerFixture,
 } from "./fixtures/native-sqlite-owner.fixture.js";
-import { createShiitakeHttpRoutes } from "../src/http-routes.js";
+import { createSessionHttpRoutes } from "@fungi.computer/session-wire/http-routes";
 import {
   idleActivity,
   runningActivity,
@@ -77,7 +80,7 @@ afterEach(() => {
 it("keeps quiet watches live on typed heartbeats, then fails silent-connected at 45 seconds", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   FakeEventSource.current = undefined;
-  const agent = createShiitakeClient({
+  const agent = createSessionClient({
     baseUrl: "/api",
     eventSource: FakeEventSource,
   });
@@ -155,8 +158,8 @@ it("neutral client sends one addressed command and parses its acceptance", async
     },
   );
 
-  expect(() => createShiitakeClient({ baseUrl: "/api/" })).not.toThrow();
-  const agent = createShiitakeClient({ baseUrl: "/api/" });
+  expect(() => createSessionClient({ baseUrl: "/api/" })).not.toThrow();
+  const agent = createSessionClient({ baseUrl: "/api/" });
   const accepted = await agent.session("demo-session").command({
     delivery: "followUp",
 
@@ -206,7 +209,7 @@ it("send exposes one generated request id when the response is lost", async () =
     },
   );
 
-  const agent = createShiitakeClient({ baseUrl: "/api" });
+  const agent = createSessionClient({ baseUrl: "/api" });
   const session = agent.session("demo-session");
   let requestId: string | undefined;
   try {
@@ -246,7 +249,7 @@ it("neutral client reads one bounded Session snapshot", async () => {
     },
   );
 
-  const agent = createShiitakeClient({ baseUrl: "/api" });
+  const agent = createSessionClient({ baseUrl: "/api" });
   const snapshot = await agent.session("demo-session").read({ limit: 20 });
 
   expect(snapshot).toEqual(sessionSnapshot({ sessionId: "demo-session" }));
@@ -278,7 +281,7 @@ it("neutral client calls Session and Agent extension commands through generic ro
     },
   );
 
-  const agent = createShiitakeClient({ baseUrl: "/api" });
+  const agent = createSessionClient({ baseUrl: "/api" });
   await expect(
     agent.session("demo-session").extension("fixture").call("pause", {}),
   ).resolves.toEqual({ echoed: true });
@@ -315,7 +318,7 @@ it("neutral client aborts one addressed Session", async () => {
     },
   );
 
-  const agent = createShiitakeClient({ baseUrl: "/api" });
+  const agent = createSessionClient({ baseUrl: "/api" });
   await agent.session("demo-session").abort();
   expect(observed?.url).toBe(
     "http://localhost/api/sessions/demo-session/command",
@@ -344,7 +347,7 @@ it("neutral client acknowledges targeted cancellation as acceptance", async () =
     },
   );
 
-  const agent = createShiitakeClient({ baseUrl: "/api" });
+  const agent = createSessionClient({ baseUrl: "/api" });
   await expect(
     agent.session("demo-session").cancel({ commandId: "target-command" }),
   ).resolves.toEqual({ status: "accepted", commandId: "target-command" });
@@ -362,12 +365,13 @@ it("neutral client carries branch and fork through the existing command route", 
     runtime: runtime.runtime,
     ...compatibilityRunDependencies(),
   });
-  const routes = createShiitakeHttpRoutes(
+  const routes = createSessionHttpRoutes(
     (sessionId) => local.session(sessionId),
     local.listSessions,
     local.createSession,
     local.deleteSession,
     () => local.extensions,
+    () => local.capabilities(),
   );
   vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) =>
     routes.request(
@@ -380,7 +384,7 @@ it("neutral client carries branch and fork through the existing command route", 
     ),
   );
 
-  const remote = createShiitakeClient({ baseUrl: "http://shiitake.test" });
+  const remote = createSessionClient({ baseUrl: "http://shiitake.test" });
   const source = local.session("transport-branch-fork");
   try {
     await source.command({
@@ -446,7 +450,7 @@ it("neutral client preserves one canonical Shiitake HTTP failure", async () => {
     ),
   );
 
-  const agent = createShiitakeClient({ baseUrl: "/api" });
+  const agent = createSessionClient({ baseUrl: "/api" });
   await expect(
     agent.session("demo-session").command({
       delivery: "followUp",
@@ -468,7 +472,7 @@ it("neutral subscribe resumes strictly after one opaque cursor", async () => {
   FakeEventSource.current = undefined;
   vi.stubGlobal("EventSource", FakeEventSource);
 
-  const agent = createShiitakeClient({ baseUrl: "/api/" });
+  const agent = createSessionClient({ baseUrl: "/api/" });
   const subscription = agent
     .session("demo-session")
     .subscribe({ after: "opaque-cursor" });
@@ -502,7 +506,7 @@ it("neutral watch yields a parsed snapshot and live frames", async () => {
   FakeEventSource.current = undefined;
   vi.stubGlobal("EventSource", FakeEventSource);
 
-  const agent = createShiitakeClient({ baseUrl: "/api/" });
+  const agent = createSessionClient({ baseUrl: "/api/" });
   const pending = agent.session("demo-session").watch();
 
   await vi.waitFor(() => {
@@ -547,7 +551,7 @@ it("neutral watch yields a parsed snapshot and live frames", async () => {
 it("fails a slow client's bounded watch rather than silently losing its durable frames", async () => {
   FakeEventSource.current = undefined;
   vi.stubGlobal("EventSource", FakeEventSource);
-  const agent = createShiitakeClient({ baseUrl: "/api" });
+  const agent = createSessionClient({ baseUrl: "/api" });
   const pending = agent.session("slow").watch();
   await vi.waitFor(() => {
     expect(FakeEventSource.pending()).toBeDefined();
@@ -587,7 +591,7 @@ it("neutral watch parses an extension-only update at the existing cursor", async
   FakeEventSource.current = undefined;
   vi.stubGlobal("EventSource", FakeEventSource);
 
-  const agent = createShiitakeClient({ baseUrl: "/api" });
+  const agent = createSessionClient({ baseUrl: "/api" });
   const pendingWatch = agent.session("demo-session").watch();
   await vi.waitFor(() => {
     expect(FakeEventSource.pending()).toBeDefined();
@@ -637,7 +641,7 @@ it("neutral watch turns a cursorless native reconnect snapshot into a reset", as
   FakeEventSource.current = undefined;
   vi.stubGlobal("EventSource", FakeEventSource);
 
-  const agent = createShiitakeClient({ baseUrl: "/api" });
+  const agent = createSessionClient({ baseUrl: "/api" });
   const pendingWatch = agent.session("demo-session").watch();
   await vi.waitFor(() => {
     expect(FakeEventSource.pending()).toBeDefined();
@@ -668,7 +672,7 @@ it("neutral watch surfaces a canonical runtime failure after SSE starts", async 
   FakeEventSource.current = undefined;
   vi.stubGlobal("EventSource", FakeEventSource);
 
-  const agent = createShiitakeClient({ baseUrl: "/api" });
+  const agent = createSessionClient({ baseUrl: "/api" });
   const pendingWatch = agent.session("demo-session").watch();
   await vi.waitFor(() => {
     expect(FakeEventSource.pending()).toBeDefined();
@@ -708,7 +712,7 @@ it("neutral watch survives reconnecting errors and fails after permanent EventSo
   FakeEventSource.current = undefined;
   vi.stubGlobal("EventSource", FakeEventSource);
 
-  const agent = createShiitakeClient({ baseUrl: "/api" });
+  const agent = createSessionClient({ baseUrl: "/api" });
   const pendingWatch = agent.session("demo-session").watch();
   await vi.waitFor(() => {
     expect(FakeEventSource.pending()).toBeDefined();
@@ -763,7 +767,7 @@ it("neutral watch rejects a malformed SSE representation", async () => {
   FakeEventSource.current = undefined;
   vi.stubGlobal("EventSource", FakeEventSource);
 
-  const agent = createShiitakeClient({ baseUrl: "/api" });
+  const agent = createSessionClient({ baseUrl: "/api" });
   const pendingWatch = agent.session("demo-session").watch();
   await vi.waitFor(() => {
     expect(FakeEventSource.pending()).toBeDefined();
@@ -785,7 +789,7 @@ it("closing a neutral watch settles one pending read and closes once", async () 
   FakeEventSource.current = undefined;
   vi.stubGlobal("EventSource", FakeEventSource);
 
-  const agent = createShiitakeClient({ baseUrl: "/api" });
+  const agent = createSessionClient({ baseUrl: "/api" });
   const pendingWatch = agent.session("demo-session").watch();
   await vi.waitFor(() => {
     expect(FakeEventSource.pending()).toBeDefined();
@@ -823,7 +827,7 @@ it("neutral discovery decodes a page and rejects reads after client close", asyn
       }),
     );
   });
-  const client = createShiitakeClient({ baseUrl: "http://shiitake.test" });
+  const client = createSessionClient({ baseUrl: "http://shiitake.test" });
   expect(await client.listSessions("earlier")).toEqual({
     sessions: [
       {
@@ -860,7 +864,7 @@ it("neutral discovery rejects malformed summaries rather than displaying them", 
       }),
     ),
   );
-  const client = createShiitakeClient({ baseUrl: "http://shiitake.test" });
+  const client = createSessionClient({ baseUrl: "http://shiitake.test" });
   try {
     await expect(client.listSessions()).rejects.toMatchObject({
       cause: "invalid",
@@ -878,17 +882,18 @@ it("persists a new conversation before its first prompt and discovers it without
     runtime: runtime.runtime,
     ...compatibilityRunDependencies(),
   });
-  const routes = createShiitakeHttpRoutes(
+  const routes = createSessionHttpRoutes(
     (id) => local.session(id),
     local.listSessions,
     local.createSession,
     local.deleteSession,
     () => local.extensions,
+    () => local.capabilities(),
   );
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
     routes.fetch(new Request(input, init)),
   );
-  const remote = createShiitakeClient({ baseUrl: "http://shiitake.test" });
+  const remote = createSessionClient({ baseUrl: "http://shiitake.test" });
   try {
     expect((await remote.listSessions()).sessions).toEqual([]);
     const changes = () =>

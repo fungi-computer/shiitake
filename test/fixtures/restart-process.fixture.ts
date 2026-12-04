@@ -15,7 +15,8 @@ import {
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 import { requestMessages } from "./model-context.js";
-import { Shiitake, ShiitakeError } from "../../src/index.js";
+import { Shiitake } from "../../src/index.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import { make as makeEffect } from "../../src/effect.js";
 import { openPromiseAgent } from "../../src/internal/promise-facade.js";
 import {

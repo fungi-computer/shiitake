@@ -8,11 +8,9 @@ import { fauxModel } from "@fungi.computer/mule/testing";
 import * as Effect from "effect/Effect";
 import { expect, it } from "vitest";
 
-import {
-  defineExtension,
-  ExtensionId,
-  type ExtensionRosterV0,
-} from "../src/extensions.js";
+import { defineExtension, type ExtensionRosterV0 } from "../src/extensions.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
+
 import { openRuntimeCore } from "../src/internal/runtime-core.js";
 import {
   completingRunOptions,

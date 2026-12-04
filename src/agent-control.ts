@@ -13,18 +13,18 @@ import type {
   Held,
   ReadOptions,
   SessionSnapshot,
-  ShiitakeAgent,
-  ShiitakeSession,
-} from "./client.js";
+  SessionAgent,
+  Session,
+} from "@fungi.computer/session-wire";
 import { z } from "zod";
-import { ShiitakeError } from "./errors.js";
-import { reportCatchFailure } from "./internal/failure.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
+import { reportCatchFailure } from "@fungi.computer/session-wire/failure";
 import { AGENT_REPLY_TAG } from "./internal/woodstock/index.js";
+import { parseModelAddress } from "./model-preference.js";
 import {
-  modelReasoningLevels,
-  parseModelAddress,
+  reasoningLevels as modelReasoningLevels,
   type ModelPreference,
-} from "./model-preference.js";
+} from "@fungi.computer/session-wire/model-preference";
 
 const id = z.string().min(1).max(256);
 const agentInput = z.strictObject({ agentId: id });
@@ -625,7 +625,7 @@ export type AgentControlDirectory = Readonly<{
     signal: AbortSignal,
   ) => Promise<
     Readonly<{
-      agent: ShiitakeAgent;
+      agent: SessionAgent;
       /** Release operation access without stopping the target Agent. */
       release: () => Promise<void>;
     }>
@@ -637,7 +637,7 @@ async function withAgent<Value>(
   operation: string,
   agentId: string,
   signal: AbortSignal,
-  use: (agent: ShiitakeAgent) => Promise<Value>,
+  use: (agent: SessionAgent) => Promise<Value>,
 ): Promise<Value> {
   signal.throwIfAborted();
   const opened = await directory
@@ -656,7 +656,7 @@ async function withAgent<Value>(
 /** Classify one directed Session from its owner row and snapshot. */
 function directedStatus(
   row: Extract<
-    Awaited<ReturnType<ShiitakeAgent["listSessions"]>>["sessions"][number],
+    Awaited<ReturnType<SessionAgent["listSessions"]>>["sessions"][number],
     { title: string }
   >,
   snapshot: SessionSnapshot,
@@ -693,7 +693,7 @@ function directedStatus(
 
 /** Read within the original wait budget, including time spent opening the Agent. */
 function readAgentSettlement(
-  session: ShiitakeSession,
+  session: Session,
   commandId: string,
   timeoutMs: number,
   signal: AbortSignal,
@@ -707,7 +707,7 @@ function readAgentSettlement(
 
 /** Await one exact durable terminal without opening a transcript observation. */
 export async function waitForAgentSettlement(
-  session: ShiitakeSession,
+  session: Session,
   commandId: string,
   timeoutMs: number,
   signal: AbortSignal,

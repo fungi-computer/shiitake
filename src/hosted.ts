@@ -21,21 +21,24 @@ import * as Option from "effect/Option";
 import { z } from "zod";
 
 import { agentExtensionMethodNames } from "@fungi.computer/agar/backend-definition";
-import { ShiitakeError } from "./errors.js";
-import { ExtensionId } from "./extension-contract.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
 import {
   AdmissionError,
   defineExtension,
   ExtensionRead,
   ExtensionStateError,
   type AnyAgentHooksV0,
-  type ExtensionCapabilityV0,
   type ExtensionGrantV0,
-  type ExtensionManifestV0,
   type PromptSectionV0,
   type RosteredExtensionV0,
   type RunIdentityV0,
 } from "./extensions.js";
+import {
+  type ExtensionCapabilityV0,
+  type ExtensionManifestV0,
+} from "@fungi.computer/session-wire/extension-contract";
+
 import type { ExtensionRuntimePortV0 } from "./internal/extension-context.js";
 import { readDefinition } from "./internal/extension-definitions.js";
 import { invokeExtensionHook } from "./internal/extension-hook.js";

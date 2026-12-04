@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import * as SchemaRepresentation from "effect/SchemaRepresentation";
 import { ExtensionStateError } from "../extensions.js";
 import type { DocumentsV0, DocumentSpecV0 } from "../session-documents.js";
-import { JsonValueSchema } from "./json-value.js";
+import { JsonValueSchema } from "@fungi.computer/session-wire/json-value";
 
 const Declaration = Schema.Struct({
   fork: Schema.Literals(["inherit-at-fork-point", "current", "fresh"]),

@@ -4,7 +4,7 @@ import {
   ShiitakeError,
   ShiitakeErrorWireSchema,
   toShiitakeErrorWire,
-} from "../src/errors.js";
+} from "@fungi.computer/session-wire/errors";
 
 it("round-trips the typed state-reset diagnostic through the canonical JSON wire", () => {
   const error = new ShiitakeError(

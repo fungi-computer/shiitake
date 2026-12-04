@@ -8,7 +8,7 @@ import {
   visitorSnapshot,
   type SessionSnapshot,
   type SessionWatch,
-} from "../src/client.js";
+} from "@fungi.computer/session-wire";
 import { visitorStream } from "../src/server-visitor-stream.js";
 
 function snapshot(): SessionSnapshot {

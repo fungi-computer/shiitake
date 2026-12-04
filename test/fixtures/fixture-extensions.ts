@@ -6,13 +6,13 @@ import {
   defineCollection,
   defineExtension,
   ExtensionCommandError,
-  ExtensionId,
   ExtensionStop,
   type CollectionV0,
   type ExtensionRead,
   type ExtensionStateError,
   type RosteredExtensionV0,
 } from "../../src/extensions.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
 
 const Seen = Schema.Struct({
   sequence: Schema.Number,

@@ -193,20 +193,21 @@ configuration and retry policy. Shiitake owns durable Session facts and work.
 
 `session.read()` returns a bounded baseline. `session.watch()` owns a baseline
 and live changes resource. Close the watch when its consumer leaves. Addressing
-a Session performs no I/O. A client uses `createShiitakeClient` from the
-`/client` entry with the host's authorized transport. Releasing that client does
-not cancel host work.
+a Session performs no I/O. A client uses `createSessionClient` from the
+`@fungi.computer/session-wire` package with the host's authorized transport.
+Releasing that client does not cancel host work.
 
 Live `progress` frames carry `SessionProgressDelta`: independent text and
 thinking `{ offset, append }` values, with offsets in UTF-16 string units.
-`appendSessionProgress` from `/client` folds appends idempotently; a gap waits
-for the owner's reset. A read/watch/reset baseline carries only the latest 64
-KiB per channel, its start offsets, and accurate truncation flags. A watch
-continues after that tail; the eventual durable message is always complete.
-Progress stays process-local, in bounded chunks, and never writes SQLite. Tiny
-provider deltas are coalesced (first append immediately, then each 4,096 string
-units or within 100 ms); durable completion carries any remaining partial chunk.
-Tool tails travel only in `tool_output`, not in message progress.
+`appendSessionProgress` from `@fungi.computer/session-wire` folds appends
+idempotently; a gap waits for the owner's reset. A read/watch/reset baseline
+carries only the latest 64 KiB per channel, its start offsets, and accurate
+truncation flags. A watch continues after that tail; the eventual durable
+message is always complete. Progress stays process-local, in bounded chunks, and
+never writes SQLite. Tiny provider deltas are coalesced (first append
+immediately, then each 4,096 string units or within 100 ms); durable completion
+carries any remaining partial chunk. Tool tails travel only in `tool_output`,
+not in message progress.
 
 `session.readSettlement(commandId, { timeoutMs, signal })` returns that exact
 command's `CommandSettlement` (terminal, answer, usage and tool-call count),
@@ -277,8 +278,8 @@ attention. Clearing an absent item, including after Session deletion, is
 idempotent; setting an item requires an existing Session.
 
 Clients bind an extension contract with `bindSessionExtension` or
-`bindAgentExtension` from `/client`. Projection slots describe observed state,
-not assumed completion. See the
+`bindAgentExtension` from `@fungi.computer/session-wire`. Projection slots
+describe observed state, not assumed completion. See the
 [prompt/tool test](test/extension-prompt-sections.test.ts),
 [state binding test](test/extension-state-binding.test.ts) and
 [close test](test/c2-extension-close-orchestrator.test.ts).
@@ -445,13 +446,16 @@ they do not select a person's saved model preference.
 The [generated API reference](docs/api/README.md) covers the public exports in
 [package.json](package.json):
 
-| Entry                                 | Use                                                                              |
-| ------------------------------------- | -------------------------------------------------------------------------------- |
-| Root and `/effect`                    | Promise and Effect host construction.                                            |
-| `/client`, `/http`                    | Neutral Session clients and HTTP route composition. The host authorizes ingress. |
-| `/cloudflare`                         | Durable Object storage and alarm composition, including owner-local handles.     |
-| `/extensions`, `/client-entry`        | Host authoring and the independent `shiitake.client/v1` presentation contract.   |
-| `/agent-control`, `/model-preference` | Authorized Agent operations and model selection contracts.                       |
+| Entry                                 | Use                                                                            |
+| ------------------------------------- | ------------------------------------------------------------------------------ |
+| Root and `/effect`                    | Promise and Effect host construction.                                          |
+| `/cloudflare`                         | Durable Object storage and alarm composition, including owner-local handles.   |
+| `/extensions`, `/client-entry`        | Host authoring and the independent `shiitake.client/v1` presentation contract. |
+| `/agent-control`, `/model-preference` | Authorized Agent operations and model selection contracts.                     |
+
+Session clients and HTTP route composition live in
+`@fungi.computer/session-wire` and `@fungi.computer/session-wire/http`. The host
+authorizes ingress.
 
 [Bound transport tests](test/bound-fetch-client.test.ts) exercise a client with
 a host-supplied fetch.

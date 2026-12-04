@@ -17,7 +17,7 @@ import {
   type StoredSessionEntry,
 } from "../src/internal/woodstock/session-entry.js";
 import type { SqliteOwner } from "../src/internal/contracts.js";
-import type { ClientReadOptions } from "../src/internal/client-boundary.js";
+import type { ClientReadOptions } from "@fungi.computer/session-wire/client-boundary";
 import { compactionEntryFixture } from "./fixtures/compaction-entry.fixture.js";
 import { writeLargeSession } from "./fixtures/large-session.fixture.js";
 import { createNativeSqliteOwnerFixture } from "./fixtures/native-sqlite-owner.fixture.js";

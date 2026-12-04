@@ -9,11 +9,9 @@ import { expect, it } from "vitest";
 
 import type { ShiitakeEffectOptions } from "../src/effect.js";
 import { Shiitake } from "../src/index.js";
-import {
-  AttentionRecipientSchema,
-  defineExtension,
-  ExtensionId,
-} from "../src/extensions.js";
+import { defineExtension } from "../src/extensions.js";
+import { AttentionRecipientSchema } from "@fungi.computer/session-wire/session-attention";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
 import { openRuntimeCore } from "../src/internal/runtime-core.js";
 import { readSessionInboxPage } from "../src/internal/woodstock/index.js";
 import { grantAll } from "./fixtures/fixture-extensions.js";

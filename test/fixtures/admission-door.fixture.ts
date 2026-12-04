@@ -1,4 +1,5 @@
-import type { Json } from "../../src/extensions.js";
+import { type Json } from "@fungi.computer/session-wire/extensions";
+
 import * as Effect from "effect/Effect";
 
 import type { SqliteOwner } from "../../src/effect.js";

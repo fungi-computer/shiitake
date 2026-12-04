@@ -1,4 +1,6 @@
-import type { HostMetaOptions } from "./host-meta.js";
+import type { SessionAgentEffect } from "@fungi.computer/session-wire/effect";
+
+import type { HostMetaOptions } from "@fungi.computer/session-wire/host-meta";
 import type { ExtensionRosterV0 } from "../extensions.js";
 import type {
   Api,
@@ -14,44 +16,21 @@ import type {
   ModuleRegistration,
 } from "@fungi.computer/mycelium";
 import type {
-  CommandSettlement,
   GrantsDelivery,
   GrantsDeliveryResult,
   ToolAccess,
 } from "./contracts.js";
 import type { Sandbox } from "@fungi.computer/mycelium/effect";
 import * as Effect from "effect/Effect";
-import * as Stream from "effect/Stream";
+
 import type * as Scope from "effect/Scope";
 import type {
   EffectWatchdogExecutor,
   ConcurrentWatchdogRuntimeEffect,
 } from "@fungi.computer/watchdog/effect";
 
-import type {
-  AbortCommand,
-  Accepted,
-  BranchCommand,
-  OperatorCommand,
-  TitleCommand,
-  CancelCommand,
-  CancelResult,
-  ForkCommand,
-  ForkedSession,
-  CompactCommand,
-  PromptCommand,
-  PromptDelivery,
-  ReadOptions,
-  SessionCommand,
-  SessionFrame,
-  SessionSnapshot,
-  SessionPendingPrompt,
-  SessionSummaryPage,
-  SubscribeOptions,
-  WatchOptions,
-} from "../client.js";
-import type { ShiitakeError } from "../errors.js";
-import type { ExtensionStatusV0, Json } from "../extensions.js";
+import type { ShiitakeError } from "@fungi.computer/session-wire/errors";
+import { type Json } from "@fungi.computer/session-wire/extensions";
 import type {
   InstructionSnapshot,
   ModelDescription,
@@ -61,7 +40,7 @@ import type {
   CompactionOptions,
 } from "./contracts.js";
 
-import type { ModelPreference } from "./model-preference.js";
+import type { ModelPreference } from "@fungi.computer/session-wire/model-preference";
 
 /** Effect-native acquired Pi model and finalizer. */
 export type ModelAcquisitionEffect = Readonly<{
@@ -211,13 +190,16 @@ export type ShiitakeEffectOptions = Readonly<{
   extensions: ExtensionRosterV0;
   /** Host presence check for routed attention. Omission means unknown. */
   recipientStatus?: (
-    recipient: import("../session-attention.js").AttentionRecipient,
-  ) => Effect.Effect<import("../session-attention.js").RecipientStatus>;
+    recipient: import("@fungi.computer/session-wire/session-attention").AttentionRecipient,
+  ) => Effect.Effect<
+    import("@fungi.computer/session-wire/session-attention").RecipientStatus
+  >;
   /** Read the recipient's first delegator; null proves root, failure never does. */
   recipientParent?: (
-    recipient: import("../session-attention.js").AttentionRecipient,
+    recipient: import("@fungi.computer/session-wire/session-attention").AttentionRecipient,
   ) => Effect.Effect<
-    import("../session-attention.js").AttentionRecipient | null,
+    | import("@fungi.computer/session-wire/session-attention").AttentionRecipient
+    | null,
     import("../extensions.js").ExtensionStateError
   >;
   /**
@@ -248,147 +230,12 @@ export type ShiitakeEffectOptions = Readonly<{
   }>;
 }>;
 
-/** Effect-native race-safe watch result. */
-export type ShiitakeEffectWatch = Readonly<{
-  /** Race-safe durable baseline. */
-  snapshot: SessionSnapshot;
-  /** Live frames after the baseline boundary. */
-  changes: Stream.Stream<SessionFrame, ShiitakeError>;
-  /** Effect finalizer for the live observation. */
-  close: Effect.Effect<void, ShiitakeError>;
-}>;
-
-/** Effect-native addressable Session handle. */
-export type ShiitakeEffectCommandHandler = {
-  /** Accept one durable prompt command. */
-  (
-    input: PromptCommand | CompactCommand,
-  ): Effect.Effect<Accepted, ShiitakeError>;
-  /** Cancel one accepted command, or report that it is too late. */
-  (input: CancelCommand): Effect.Effect<CancelResult, ShiitakeError>;
-  /** Abort the active run, select a lineage leaf, or record an operator line. */
-  (
-    input: AbortCommand | BranchCommand | OperatorCommand | TitleCommand,
-  ): Effect.Effect<undefined, ShiitakeError>;
-  /** Fork one complete entry lineage into a new Session. */
-  (input: ForkCommand): Effect.Effect<ForkedSession, ShiitakeError>;
-  /** Execute an already-decoded command union. */
-  (
-    input: SessionCommand,
-  ): Effect.Effect<
-    Accepted | CancelResult | ForkedSession | undefined,
-    ShiitakeError
-  >;
-};
-
-/** Delivery intent and an optional private retry key for Effect-native sending. */
-export type ShiitakeEffectSendOptions = Readonly<{
-  /** Images retained alongside text in the accepted user message. */
-  images?: PromptCommand["images"];
-  delivery?: PromptDelivery;
-  requestId?: string;
-}>;
-
-/** Effect-native addressable Session handle. */
-export type ShiitakeEffectSession = Readonly<{
-  /** Execute one retained type-discriminated Session command. */
-  command: ShiitakeEffectCommandHandler;
-  /** Resolve admission or durably fence a request that has not been admitted. */
-  withdraw: (
-    requestId: string,
-  ) => Effect.Effect<import("../client.js").WithdrawResult, ShiitakeError>;
-  /** Cancel the running turn and all queued prompts, retaining their text. */
-  abort: Effect.Effect<void, ShiitakeError>;
-  /** Send text with one generated or explicitly supplied request identity. */
-  send: (
-    text: string,
-    options?: ShiitakeEffectSendOptions,
-  ) => Effect.Effect<Accepted, ShiitakeError>;
-  /** Cancel exactly the accepted work named by its owner-issued identity. */
-  cancel: (input: {
-    commandId: string;
-    onlyIfPending?: boolean;
-  }) => Effect.Effect<CancelResult, ShiitakeError>;
-  /** Newest pending prompt scoped by the host's bound identity. */
-  latestPending: Effect.Effect<SessionPendingPrompt | null, ShiitakeError>;
-  /** Address one rostered extension's Session-scope commands. */
-  extension: (extensionId: string) => ShiitakeEffectSessionExtension;
-  /** Lineage-local selection used when the next run acquires its model. */
-  modelPreference: Readonly<{
-    /** Read the saved override; null selects the Agent default. */
-    read: Effect.Effect<ModelPreference | null, ShiitakeError>;
-    /** Save an override without starting a provider call. */
-    set: (
-      preference: ModelPreference | null,
-    ) => Effect.Effect<void, ShiitakeError>;
-  }>;
-  /** Read a bounded durable baseline. */
-  read: (input?: ReadOptions) => Effect.Effect<SessionSnapshot, ShiitakeError>;
-  /** Exact command facts; timeout releases observation without cancelling work. */
-  readSettlement: (
-    commandId: string,
-    timeoutMs?: number,
-  ) => Effect.Effect<CommandSettlement | undefined, ShiitakeError>;
-  /** Subscribe to strict-after replay and live frames. */
-  subscribe: (
-    input: SubscribeOptions,
-  ) => Stream.Stream<SessionFrame, ShiitakeError>;
-  /** Open a race-safe baseline plus live changes resource. */
-  watch: (
-    input?: WatchOptions,
-  ) => Effect.Effect<ShiitakeEffectWatch, ShiitakeError>;
-}>;
-
-/** Effect-native Session-scope extension commands. */
-export type ShiitakeEffectSessionExtension = Readonly<{
-  /** Run one command with its encoded input; succeeds with the encoded output. */
-  call: (
-    command: string,
-    input: Json,
-    caller?: import("../extensions.js").ExtensionCommandCallerV0,
-  ) => Effect.Effect<Json, ShiitakeError>;
-}>;
-
-/** Effect-native Agent-scope extension controls. */
-export type ShiitakeEffectAgentExtensions = Readonly<{
-  /** Every rostered extension and whether it is running. */
-  list: Effect.Effect<readonly ExtensionStatusV0[], ShiitakeError>;
-  /** Resume a stopped extension; it replays its settled backlog once. */
-  resume: (
-    extensionId: string,
-  ) => Effect.Effect<ExtensionStatusV0, ShiitakeError>;
-  /** Run one Agent-scope command with its encoded input. */
-  call: (
-    extensionId: string,
-    command: string,
-    input: Json,
-  ) => Effect.Effect<Json, ShiitakeError>;
-}>;
-
-/** Effect-native durable harness. */
-export type ShiitakeEffectAgent = Readonly<{
-  /** Return the Session identity reserved for this request ID. */
-  createSession: (requestId: string) => Effect.Effect<string, ShiitakeError>;
-  /** Permanently delete one idle Session; false when it does not exist. */
-  deleteSession: (sessionId: string) => Effect.Effect<boolean, ShiitakeError>;
-  /** Read one bounded page of existing conversations through the store owner. */
-  listSessions: (
-    after?: string,
-  ) => Effect.Effect<SessionSummaryPage, ShiitakeError>;
-  /** List, resume and call rostered extensions. */
-  extensions: ShiitakeEffectAgentExtensions;
-  /** Address a session without performing I/O. */
-  session: (sessionId: string) => ShiitakeEffectSession;
-  /** Effect finalizer for the owned harness. */
-  close: Effect.Effect<void, ShiitakeError>;
-}>;
-
 /**
  * The in-process owner of a durable harness. Only the host holds it, so only
  * the host can write a Session's grants or attach metadata; no HTTP or
  * remote client can.
  */
-export type ShiitakeEffectOwner = ShiitakeEffectAgent &
+export type ShiitakeEffectOwner = SessionAgentEffect &
   Readonly<{
     /** Stage a configuration without disturbing an in-flight turn. */
     prepareConfiguration: (
@@ -416,7 +263,7 @@ export type ShiitakeEffectOwner = ShiitakeEffectAgent &
      * The same Agent whose prompts and operator lines carry `meta`, checked
      * against the host's metadata schema and stored beside each message.
      */
-    withMeta: (meta: Json) => ShiitakeEffectAgent;
+    withMeta: (meta: Json) => SessionAgentEffect;
   }>;
 
 /** The tool call a restart interrupted, as Mule names it. */

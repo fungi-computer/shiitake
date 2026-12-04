@@ -1,12 +1,14 @@
 import { expect, it } from "vitest";
 
 import {
-  ModelPreferenceSchema,
   modelPreferenceJsonSchema,
-  parseModelPreference,
   resolveModelPreference,
   parseModelAddress,
 } from "../src/model-preference.js";
+import {
+  ModelPreferenceSchema,
+  parseModelPreference,
+} from "@fungi.computer/session-wire/model-preference";
 
 it("publishes the maintained model preference parser and generated JSON Schema", () => {
   const preference = {

@@ -1,6 +1,8 @@
 import { expect, it } from "vitest";
 
-import type { SessionWatch, SqliteOwner } from "../src/index.js";
+import type { SqliteOwner } from "../src/index.js";
+import { type SessionWatch } from "@fungi.computer/session-wire";
+
 import {
   appendSessionEntry,
   readSelectedPath,

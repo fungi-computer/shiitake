@@ -10,104 +10,14 @@
 
 ## Variables
 
-### modelReasoningLevels
-
-```ts
-const modelReasoningLevels: readonly [
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-];
-```
-
-The thinking levels a model choice may name, shared by every model path.
-
----
-
-### ModelPreferenceSchema
-
-```ts
-const ModelPreferenceSchema: Struct<{
-  providerId: String;
-  modelId: String;
-  reasoning: optional<
-    Literals<readonly ["minimal", "low", "medium", "high", "xhigh", "max"]>
-  >;
-}>;
-```
-
-Secret-free request to the host's maintained model catalogue.
-
----
-
-### parseModelPreference
-
-```ts
-const parseModelPreference: (
-  input,
-  options?,
-) => {
-  providerId: string;
-  modelId: string;
-  reasoning?: "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
-} | null;
-```
-
-Decode the bounded client preference; availability remains model-owner policy.
-
-#### Parameters
-
-| Parameter  | Type           |
-| ---------- | -------------- |
-| `input`    | `unknown`      |
-| `options?` | `ParseOptions` |
-
-#### Returns
-
-\| \{ `providerId`: `string`; `modelId`: `string`; `reasoning?`: `"minimal"` \|
-`"low"` \| `"medium"` \| `"high"` \| `"xhigh"` \| `"max"`; \} \| `null`
-
----
-
-### parseModelPreferenceJson
-
-```ts
-const parseModelPreferenceJson: (
-  input,
-  options?,
-) => {
-  providerId: string;
-  modelId: string;
-  reasoning?: "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
-} | null;
-```
-
-Decode the serialized preference with the same maintained schema.
-
-#### Parameters
-
-| Parameter  | Type           |
-| ---------- | -------------- |
-| `input`    | `unknown`      |
-| `options?` | `ParseOptions` |
-
-#### Returns
-
-\| \{ `providerId`: `string`; `modelId`: `string`; `reasoning?`: `"minimal"` \|
-`"low"` \| `"medium"` \| `"high"` \| `"xhigh"` \| `"max"`; \} \| `null`
-
----
-
 ### modelPreferenceJsonSchema
 
 ```ts
 const modelPreferenceJsonSchema: JsonSchema;
 ```
 
-JSON Schema generated from Shiitake's maintained model preference schema.
+JSON Schema generated from the Session wire's maintained model preference
+schema.
 
 ## Functions
 
@@ -129,11 +39,11 @@ Parse the footer's provider/model spelling; model ids may contain slashes.
 
 `object`
 
-| Name         | Type                                                                     | Default value |
-| ------------ | ------------------------------------------------------------------------ | ------------- |
-| `providerId` | `string`                                                                 | `identifier`  |
-| `modelId`    | `string`                                                                 | `identifier`  |
-| `reasoning?` | `"minimal"` \| `"low"` \| `"medium"` \| `"high"` \| `"xhigh"` \| `"max"` | -             |
+| Name         | Type                                                                     |
+| ------------ | ------------------------------------------------------------------------ |
+| `providerId` | `string`                                                                 |
+| `modelId`    | `string`                                                                 |
+| `reasoning?` | `"minimal"` \| `"low"` \| `"medium"` \| `"high"` \| `"xhigh"` \| `"max"` |
 
 ---
 
@@ -152,17 +62,11 @@ availability; an explicit choice never silently falls through on auth failure.
 
 #### Parameters
 
-| Parameter | Type                                                                                                                                                                                                                                                                                                                                                                     |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `layers`  | `Readonly`\<\{ `session?`: [`ModelPreference`](index.md#modelpreference) \| `null`; `agent?`: [`ModelPreference`](index.md#modelpreference) \| `null`; `manual?`: [`ModelPreference`](index.md#modelpreference) \| `null`; `team?`: [`ModelPreference`](index.md#modelpreference) \| `null`; `available?`: [`ModelPreference`](index.md#modelpreference) \| `null`; \}\> |
+| Parameter | Type                                                                                                                                                                                                                         |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `layers`  | `Readonly`\<\{ `session?`: `ModelPreference` \| `null`; `agent?`: `ModelPreference` \| `null`; `manual?`: `ModelPreference` \| `null`; `team?`: `ModelPreference` \| `null`; `available?`: `ModelPreference` \| `null`; \}\> |
 
 #### Returns
 
 \| \{ `providerId`: `string`; `modelId`: `string`; `reasoning?`: `"minimal"` \|
 `"low"` \| `"medium"` \| `"high"` \| `"xhigh"` \| `"max"`; \} \| `null`
-
-## References
-
-### ModelPreference
-
-Re-exports [ModelPreference](index.md#modelpreference)

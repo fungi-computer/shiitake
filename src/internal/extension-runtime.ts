@@ -6,7 +6,7 @@ import type {
 import {
   AttentionItemSchema,
   maximumExtensionAttention,
-} from "../session-attention.js";
+} from "@fungi.computer/session-wire/session-attention";
 import type { ExtensionRuntimePortV0 } from "./extension-context.js";
 import type { DocumentSpecV0, DocumentHandleV0 } from "../session-documents.js";
 import { encodeDocument } from "./document-codec.js";
@@ -21,7 +21,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
-import { ShiitakeError } from "../errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import {
   AdmissionError,
   ExtensionCommandError,
@@ -35,13 +35,8 @@ import {
   type CollectionSpecV0,
   type CollectionV0,
   type CompactionHandoffV0,
-  type ExtensionCapabilityV0,
   type ExtensionFingerprint,
-  type ExtensionId,
   type ExtensionTransactionV0,
-  type ExtensionSlotV0,
-  type ExtensionStatusV0,
-  type Json,
   type PromptSectionV0,
   type RunIdentityV0,
   type SettledRunV0,
@@ -50,12 +45,22 @@ import {
   type AttentionV0,
   type UpdateCollectionV0,
 } from "../extensions.js";
+import {
+  type ExtensionCapabilityV0,
+  type ExtensionId,
+} from "@fungi.computer/session-wire/extension-contract";
+import {
+  type ExtensionSlotV0,
+  type ExtensionStatusV0,
+  type Json,
+} from "@fungi.computer/session-wire/extensions";
+
 import type {
   AdmissionBoundary,
   AdmissionDoor,
   AdmitWithin,
 } from "./admission-door.js";
-import { decodeClientSessionId } from "./client-boundary.js";
+import { decodeClientSessionId } from "@fungi.computer/session-wire/client-boundary";
 import type { SqliteOwner } from "./contracts.js";
 import type { AdmittedExtensionV0 } from "./extension-roster.js";
 import {
@@ -82,6 +87,8 @@ import {
   readSessionDocument,
   writeSessionDocument,
   deleteAllRecords,
+  deleteExtensionActivationMetadata,
+  hasExtensionNamespace,
   deleteRecord,
   deleteTimer,
   deleteExtensionTimers,
@@ -100,7 +107,7 @@ import {
   writeStatus,
   writeTimer,
 } from "./woodstock/index.js";
-import { JsonValueSchema } from "./json-value.js";
+import { JsonValueSchema } from "@fungi.computer/session-wire/json-value";
 import {
   hasOwnerObservers,
   publishOwnerObservation,
@@ -211,7 +218,7 @@ export type ExtensionRuntime = Readonly<{
     extensionId: string,
     command: string,
     input: Json,
-    caller?: import("../extensions.js").ExtensionCommandCallerV0,
+    caller?: import("@fungi.computer/session-wire/extensions").ExtensionCommandCallerV0,
   ) => Effect.Effect<Json, ShiitakeError>;
   list: () => readonly ExtensionStatusV0[];
   resume: (id: string) => Effect.Effect<ExtensionStatusV0, ShiitakeError>;
@@ -1172,7 +1179,7 @@ export function openExtensionRuntime(
             ),
           ),
         recipientStatus: (
-          recipient: import("../session-attention.js").AttentionRecipient,
+          recipient: import("@fungi.computer/session-wire/session-attention").AttentionRecipient,
         ) =>
           requireRead(member.admitted.id).pipe(
             Effect.andThen(grantGuard(member, "run_tools")),
@@ -1182,7 +1189,7 @@ export function openExtensionRuntime(
             ),
           ),
         recipientParent: (
-          recipient: import("../session-attention.js").AttentionRecipient,
+          recipient: import("@fungi.computer/session-wire/session-attention").AttentionRecipient,
         ) =>
           requireRead(member.admitted.id).pipe(
             Effect.andThen(grantGuard(member, "run_tools")),
@@ -1485,7 +1492,11 @@ export function openExtensionRuntime(
 
   return Effect.gen(function* () {
     const scope = yield* Scope.make();
-    function startMember(admitted: AdmittedExtensionV0, strict: boolean) {
+    function startMember(
+      admitted: AdmittedExtensionV0,
+      strict: boolean,
+      onStart?: (member: Member) => void,
+    ) {
       return Effect.gen(function* () {
         const stored = readStatus(owner, admitted.id);
         const keepStopped =
@@ -1497,6 +1508,7 @@ export function openExtensionRuntime(
           reason: keepStopped ? stored.reason : null,
           stoppedAt: keepStopped ? stored.stoppedAt : null,
         };
+        onStart?.(member);
         // Every settled consumer has a cursor from its first roster on, so a
         // later resume replays only what it missed.
         yield* Effect.try({
@@ -1599,7 +1611,22 @@ export function openExtensionRuntime(
                 `Extensions ${changed.map(({ id }) => id).join(", ")}: this change needs a restart: run fungi stop, then reopen fungi`,
               ),
             );
-          const additions = new Map<string, Member>();
+          // Roster absence does not imply empty storage: removed extensions
+          // and previous Agent sessions can leave healthy records and timers.
+          // Capture all eligible IDs before any preparation or startup writes.
+          const emptyNamespaces = owner.transactionSync(
+            () =>
+              new Set(
+                admitted
+                  .filter(
+                    (next) =>
+                      !members.has(next.id) &&
+                      !hasExtensionNamespace(owner, next.id),
+                  )
+                  .map(({ id }) => id),
+              ),
+          );
+          const additions = new Map<ExtensionId, Member>();
           const discard = Effect.suspend(() =>
             Effect.forEach(
               [...additions.values()].reverse(),
@@ -1613,6 +1640,18 @@ export function openExtensionRuntime(
             ).pipe(
               Effect.tap(() =>
                 Effect.sync(() => {
+                  // Include failed preparation: its cursor and stopped status
+                  // are written outside the core preparation transaction.
+                  // Finalizers may write state, so clear namespaces only after
+                  // all candidate scopes have closed, including the failure.
+                  owner.transactionSync(() => {
+                    for (const id of additions.keys()) {
+                      if (!emptyNamespaces.has(id)) continue;
+                      deleteAllRecords(owner, id);
+                      deleteExtensionTimers(owner, input.watchdog, id);
+                      deleteExtensionActivationMetadata(owner, id);
+                    }
+                  });
                   for (const next of admitted)
                     if (!members.has(next.id))
                       incompatibleMigrations.delete(next.id);
@@ -1624,7 +1663,9 @@ export function openExtensionRuntime(
           yield* Effect.gen(function* () {
             for (const next of admitted)
               if (!members.has(next.id))
-                additions.set(next.id, yield* startMember(next, true));
+                yield* startMember(next, true, (member) => {
+                  additions.set(next.id, member);
+                });
           }).pipe(Effect.onError(() => discard));
           const target = new Set(admitted.map(({ id }) => id));
           let settled = false;

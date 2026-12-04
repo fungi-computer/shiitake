@@ -6,7 +6,9 @@ import * as Fiber from "effect/Fiber";
 import { expect, it } from "vitest";
 
 import { make as makeShiitake } from "../src/effect.js";
-import type { RuntimeHostEffect, ShiitakeError } from "../src/effect.js";
+import type { RuntimeHostEffect } from "../src/effect.js";
+import { type ShiitakeError } from "@fungi.computer/session-wire/errors";
+
 import {
   createNativeSqliteOwnerFixture,
   noExtensions,

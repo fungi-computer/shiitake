@@ -1,7 +1,7 @@
 import type { Api, Model } from "@fungi.computer/mule/effect";
 import * as Schema from "effect/Schema";
 
-import { ShiitakeError } from "../../errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import type { CompactionOptions } from "../contracts.js";
 import {
   DEFAULT_COMPACTION_SETTINGS,

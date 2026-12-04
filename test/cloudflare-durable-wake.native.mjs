@@ -9,7 +9,10 @@ import { fileURLToPath, URL } from "node:url";
 import process from "node:process";
 import console from "node:console";
 import { setTimeout as delay } from "node:timers/promises";
-import { parseAccepted, parseSessionSnapshot } from "../dist/client.js";
+import {
+  parseAccepted,
+  parseSessionSnapshot,
+} from "@fungi.computer/session-wire";
 
 const { fetch, AbortSignal, Headers, DOMException } = globalThis;
 

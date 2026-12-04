@@ -8,7 +8,9 @@ import {
 import { expect, it } from "vitest";
 import { z } from "zod";
 
-import { defineExtension, ExtensionId } from "../src/extensions.js";
+import { defineExtension } from "../src/extensions.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
+
 import { agentExtensionMethodNames } from "@fungi.computer/agar/backend-definition";
 import {
   hostAgentExtension,

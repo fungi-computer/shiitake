@@ -1,4 +1,4 @@
-import { ShiitakeError } from "../../errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import type { StoragePressureCheck } from "../contracts.js";
 
 /** The admission check for writes that start new work. */

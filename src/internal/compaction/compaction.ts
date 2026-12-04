@@ -28,7 +28,7 @@ import type { MuleStreamFunction } from "@fungi.computer/mule/effect";
 import * as Effect from "effect/Effect";
 
 import type { BorrowedCompactionViewV0 } from "../../extensions.js";
-import { ShiitakeError } from "../../errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import {
   computeFileLists,
   createFileOps,

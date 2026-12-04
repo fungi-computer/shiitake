@@ -161,8 +161,8 @@ The door refused an extension admission.
 
 #### Extends
 
-- `YieldableError`\<`this`\> & `object` & `Readonly`\<\{ `reason`: `"archived"`
-  \| `"closed"` \| `"conflict"` \| `"invalid"`; `message`: `string`; \}\>
+- `YieldableError`\<`this`\> & `object` & `Readonly`\<\{ `reason`: `"closed"` \|
+  `"conflict"` \| `"invalid"` \| `"archived"`; `message`: `string`; \}\>
 
 #### Constructors
 
@@ -176,8 +176,8 @@ new AdmissionError(args): AdmissionError;
 
 | Parameter      | Type                                                                                            |
 | -------------- | ----------------------------------------------------------------------------------------------- |
-| `args`         | \{ `reason`: `"archived"` \| `"closed"` \| `"conflict"` \| `"invalid"`; `message`: `string`; \} |
-| `args.reason`  | `"archived"` \| `"closed"` \| `"conflict"` \| `"invalid"`                                       |
+| `args`         | \{ `reason`: `"closed"` \| `"conflict"` \| `"invalid"` \| `"archived"`; `message`: `string`; \} |
+| `args.reason`  | `"closed"` \| `"conflict"` \| `"invalid"` \| `"archived"`                                       |
 | `args.message` | `string`                                                                                        |
 
 ###### Returns
@@ -198,7 +198,7 @@ Data.TaggedError("AdmissionError")<{
 ##### reason
 
 ```ts
-readonly reason: "archived" | "closed" | "conflict" | "invalid";
+readonly reason: "closed" | "conflict" | "invalid" | "archived";
 ```
 
 ###### Inherited from
@@ -402,7 +402,7 @@ Configure typed metadata, then register callbacks against its actual values.
 | Type Parameter                                      |
 | --------------------------------------------------- |
 | `S` _extends_ [`CollectionsV0`](#collectionsv0)     |
-| `Config` _extends_ [`Json`](#json)                  |
+| `Config` _extends_ `Json`                           |
 | `D` _extends_ [`DocumentsV0`](index.md#documentsv0) |
 
 #### Methods
@@ -417,9 +417,9 @@ Begin with concrete empty metadata and no requested capability.
 
 ###### Parameters
 
-| Parameter  | Type                                                                            |
-| ---------- | ------------------------------------------------------------------------------- |
-| `identity` | `Readonly`\<\{ `id`: [`ExtensionId`](#extensionid-1); `version`: `string`; \}\> |
+| Parameter  | Type                                                          |
+| ---------- | ------------------------------------------------------------- |
+| `identity` | `Readonly`\<\{ `id`: `ExtensionId`; `version`: `string`; \}\> |
 
 ###### Returns
 
@@ -437,9 +437,9 @@ Hash this explicit JSON configuration with the extension revision.
 
 ###### Type Parameters
 
-| Type Parameter                   |
-| -------------------------------- |
-| `Next` _extends_ [`Json`](#json) |
+| Type Parameter          |
+| ----------------------- |
+| `Next` _extends_ `Json` |
 
 ###### Parameters
 
@@ -469,9 +469,9 @@ declaration.
 
 ###### Parameters
 
-| Parameter | Type                                                                                                                                                                                                                                           |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `value`   | \| `Next` \| `Readonly`\<\{ `version?`: `number`; `collections`: `Next`; `migrations?`: `Readonly`\<`Record`\<`number`, (`row`) => readonly `Readonly`\<\{ `collection`: `string`; `key`: `string`; `value`: [`Json`](#json); \}\>[]\>\>; \}\> |
+| Parameter | Type                                                                                                                                                                                                                                  |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `value`   | \| `Next` \| `Readonly`\<\{ `version?`: `number`; `collections`: `Next`; `migrations?`: `Readonly`\<`Record`\<`number`, (`row`) => readonly `Readonly`\<\{ `collection`: `string`; `key`: `string`; `value`: `Json`; \}\>[]\>\>; \}\> |
 
 ###### Returns
 
@@ -515,17 +515,17 @@ Register commands without a client entry.
 
 | Type Parameter                                                                                                                                                          |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `C` _extends_ `Readonly`\<`Record`\<`string`, `Readonly`\<\{ `scope`: `"session"` \| `"agent"`; `input`: `Codec`\<`unknown`\>; `output`: `Codec`\<`unknown`\>; \}\>\>\> |
+| `C` _extends_ `Readonly`\<`Record`\<`string`, `Readonly`\<\{ `scope`: `"agent"` \| `"session"`; `input`: `Codec`\<`unknown`\>; `output`: `Codec`\<`unknown`\>; \}\>\>\> |
 | `P`                                                                                                                                                                     |
 | `PI`                                                                                                                                                                    |
 | `Author`                                                                                                                                                                |
 
 ###### Parameters
 
-| Parameter       | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `definition`    | `Omit`\<`Readonly`\<\{ `catalog?`: [`Json`](#json); `commands?`: `Readonly`\<\{ `specs`: `C`; `handlers`: (`context`) => [`CommandHandlersV0`](#commandhandlersv0)\<`C`\>; \}\>; `projection?`: `Readonly`\<\{ `schema`: `Codec`\<`P`, `PI`\>; `catalog?`: (`value`) => [`Json`](#json); `read`: (`context`, `sessionId`) => `P` \| `Option`\<`P`\> \| `undefined`; \}\>; `prompt?`: (`context`, `run`) => \| readonly `Readonly`\<\{ `name`: `string`; `text`: `string`; \}\>[] \| `Promise`\<readonly `Readonly`\<\{ `name`: ...; `text`: ...; \}\>[]\> \| `Effect`\<readonly `Readonly`\<\{ `name`: ...; `text`: ...; \}\>[], [`HookError`](#hookerror), [`ExtensionRead`](#extensionread)\>; `tools?`: (`context`, `run`, `commands`) => \| `Readonly`\<\{ `[moduleBrand]`: `true`; \}\> \| `Promise`\< \| `Readonly`\<\{ `[moduleBrand]`: ...; \}\> \| `null`\> \| `Effect`\< \| `Readonly`\<\{ `[moduleBrand]`: ...; \}\> \| `Option`\<`Readonly`\<...\>\> \| `null`, [`HookError`](#hookerror), [`ExtensionRead`](#extensionread)\> \| `null`; `files?`: (`context`, `run`) => \| readonly `FileTool`[] \| `Promise`\<readonly `FileTool`[] \| `null`\> \| `Effect`\<readonly `FileTool`[] \| `Option`\<readonly ...[]\> \| `null`, [`HookError`](#hookerror), [`ExtensionRead`](#extensionread)\> \| `null`; `hooks?`: `Readonly`\<\{ `start?`: (`context`) => `void` \| `Promise`\<...\> \| `Effect`\<..., ..., ...\>; `onSettled?`: (`context`, `page`) => `void` \| `Effect`\<..., ..., ...\>; `onTimer?`: \| `Readonly`\<\{ `prepare`: (`context`, `timer`) => ...; \}\> \| ((`context`, `timer`) => `void` \| `Effect`\<..., ..., ...\>); \}\>; `timers?`: `true`; `attention?`: `true`; `compaction?`: (`context`) => `Readonly`\<\{ `consume`: (`view`) => \| [`CompactionHandoffResultV0`](#compactionhandoffresultv0) \| `Promise`\<...\> \| `Effect.Effect`\<..., ...\>; \}\>; \}\>, `"commands"`\> & `Readonly`\<\{ `commands?`: `Readonly`\<\{ `specs`: `C`; `handlers`: (`context`) => [`CommandHandlersV0`](#commandhandlersv0)\<`NoInfer`\<`C`\>\>; \}\>; \}\> & `Author` & `object` |
-| ...`validation` | `Author` _extends_ `Readonly`\<\{ `commands`: `Readonly`\<\{ `handlers`: (...`args`) => infer H; \}\>; \}\> ? `H` _extends_ [`CheckedCommandHandlers`](#checkedcommandhandlers)\<`H`\> ? \[\] : \[`never`\] : \[\]                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Parameter       | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `definition`    | `Omit`\<`Readonly`\<\{ `catalog?`: `Json`; `commands?`: `Readonly`\<\{ `specs`: `C`; `handlers`: (`context`) => [`CommandHandlersV0`](#commandhandlersv0)\<`C`\>; \}\>; `projection?`: `Readonly`\<\{ `schema`: `Codec`\<`P`, `PI`\>; `catalog?`: (`value`) => `Json`; `read`: (`context`, `sessionId`) => `P` \| `Option`\<`P`\> \| `undefined`; \}\>; `prompt?`: (`context`, `run`) => \| readonly `Readonly`\<\{ `name`: `string`; `text`: `string`; \}\>[] \| `Promise`\<readonly `Readonly`\<\{ `name`: ...; `text`: ...; \}\>[]\> \| `Effect`\<readonly `Readonly`\<\{ `name`: ...; `text`: ...; \}\>[], [`HookError`](#hookerror), [`ExtensionRead`](#extensionread)\>; `tools?`: (`context`, `run`, `commands`) => \| `Readonly`\<\{ `[moduleBrand]`: `true`; \}\> \| `Promise`\< \| `Readonly`\<\{ `[moduleBrand]`: ...; \}\> \| `null`\> \| `Effect`\< \| `Readonly`\<\{ `[moduleBrand]`: ...; \}\> \| `Option`\<`Readonly`\<...\>\> \| `null`, [`HookError`](#hookerror), [`ExtensionRead`](#extensionread)\> \| `null`; `files?`: (`context`, `run`) => \| readonly `FileTool`[] \| `Promise`\<readonly `FileTool`[] \| `null`\> \| `Effect`\<readonly `FileTool`[] \| `Option`\<readonly ...[]\> \| `null`, [`HookError`](#hookerror), [`ExtensionRead`](#extensionread)\> \| `null`; `hooks?`: `Readonly`\<\{ `start?`: (`context`) => `void` \| `Promise`\<...\> \| `Effect`\<..., ..., ...\>; `onSettled?`: (`context`, `page`) => `void` \| `Effect`\<..., ..., ...\>; `onTimer?`: \| `Readonly`\<\{ `prepare`: (`context`, `timer`) => ...; \}\> \| ((`context`, `timer`) => `void` \| `Effect`\<..., ..., ...\>); \}\>; `timers?`: `true`; `attention?`: `true`; `compaction?`: (`context`) => `Readonly`\<\{ `consume`: (`view`) => \| [`CompactionHandoffResultV0`](#compactionhandoffresultv0) \| `Promise`\<...\> \| `Effect.Effect`\<..., ...\>; \}\>; \}\>, `"commands"`\> & `Readonly`\<\{ `commands?`: `Readonly`\<\{ `specs`: `C`; `handlers`: (`context`) => [`CommandHandlersV0`](#commandhandlersv0)\<`NoInfer`\<`C`\>\>; \}\>; \}\> & `Author` & `object` |
+| ...`validation` | `Author` _extends_ `Readonly`\<\{ `commands`: `Readonly`\<\{ `handlers`: (...`args`) => infer H; \}\>; \}\> ? `H` _extends_ [`CheckedCommandHandlers`](#checkedcommandhandlers)\<`H`\> ? \[\] : \[`never`\] : \[\]                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 ###### Returns
 
@@ -548,9 +548,9 @@ Register contributions without commands or a client entry.
 
 ###### Parameters
 
-| Parameter    | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `definition` | `Omit`\<`Readonly`\<\{ `catalog?`: [`Json`](#json); `commands?`: `Readonly`\<\{ `specs`: `C`; `handlers`: (`context`) => [`CommandHandlersV0`](#commandhandlersv0)\<`C`\>; \}\>; `projection?`: `Readonly`\<\{ `schema`: `Codec`\<`P`, `PI`\>; `catalog?`: (`value`) => [`Json`](#json); `read`: (`context`, `sessionId`) => `P` \| `Option`\<`P`\> \| `undefined`; \}\>; `prompt?`: (`context`, `run`) => \| readonly `Readonly`\<\{ `name`: `string`; `text`: `string`; \}\>[] \| `Promise`\<readonly `Readonly`\<\{ `name`: ...; `text`: ...; \}\>[]\> \| `Effect`\<readonly `Readonly`\<\{ `name`: ...; `text`: ...; \}\>[], [`HookError`](#hookerror), [`ExtensionRead`](#extensionread)\>; `tools?`: (`context`, `run`, `commands`) => \| `Readonly`\<\{ `[moduleBrand]`: `true`; \}\> \| `Promise`\< \| `Readonly`\<\{ `[moduleBrand]`: ...; \}\> \| `null`\> \| `Effect`\< \| `Readonly`\<\{ `[moduleBrand]`: ...; \}\> \| `Option`\<`Readonly`\<...\>\> \| `null`, [`HookError`](#hookerror), [`ExtensionRead`](#extensionread)\> \| `null`; `files?`: (`context`, `run`) => \| readonly `FileTool`[] \| `Promise`\<readonly `FileTool`[] \| `null`\> \| `Effect`\<readonly `FileTool`[] \| `Option`\<readonly ...[]\> \| `null`, [`HookError`](#hookerror), [`ExtensionRead`](#extensionread)\> \| `null`; `hooks?`: `Readonly`\<\{ `start?`: (`context`) => `void` \| `Promise`\<...\> \| `Effect`\<..., ..., ...\>; `onSettled?`: (`context`, `page`) => `void` \| `Effect`\<..., ..., ...\>; `onTimer?`: \| `Readonly`\<\{ `prepare`: (`context`, `timer`) => ...; \}\> \| ((`context`, `timer`) => `void` \| `Effect`\<..., ..., ...\>); \}\>; `timers?`: `true`; `attention?`: `true`; `compaction?`: (`context`) => `Readonly`\<\{ `consume`: (`view`) => \| [`CompactionHandoffResultV0`](#compactionhandoffresultv0) \| `Promise`\<...\> \| `Effect.Effect`\<..., ...\>; \}\>; \}\>, `"commands"`\> & `Readonly`\<\{ `commands?`: `Readonly`\<\{ `specs`: `C`; `handlers`: (`context`) => [`CommandHandlersV0`](#commandhandlersv0)\<`NoInfer`\<`C`\>\>; \}\>; \}\> & `object` |
+| Parameter    | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `definition` | `Omit`\<`Readonly`\<\{ `catalog?`: `Json`; `commands?`: `Readonly`\<\{ `specs`: `C`; `handlers`: (`context`) => [`CommandHandlersV0`](#commandhandlersv0)\<`C`\>; \}\>; `projection?`: `Readonly`\<\{ `schema`: `Codec`\<`P`, `PI`\>; `catalog?`: (`value`) => `Json`; `read`: (`context`, `sessionId`) => `P` \| `Option`\<`P`\> \| `undefined`; \}\>; `prompt?`: (`context`, `run`) => \| readonly `Readonly`\<\{ `name`: `string`; `text`: `string`; \}\>[] \| `Promise`\<readonly `Readonly`\<\{ `name`: ...; `text`: ...; \}\>[]\> \| `Effect`\<readonly `Readonly`\<\{ `name`: ...; `text`: ...; \}\>[], [`HookError`](#hookerror), [`ExtensionRead`](#extensionread)\>; `tools?`: (`context`, `run`, `commands`) => \| `Readonly`\<\{ `[moduleBrand]`: `true`; \}\> \| `Promise`\< \| `Readonly`\<\{ `[moduleBrand]`: ...; \}\> \| `null`\> \| `Effect`\< \| `Readonly`\<\{ `[moduleBrand]`: ...; \}\> \| `Option`\<`Readonly`\<...\>\> \| `null`, [`HookError`](#hookerror), [`ExtensionRead`](#extensionread)\> \| `null`; `files?`: (`context`, `run`) => \| readonly `FileTool`[] \| `Promise`\<readonly `FileTool`[] \| `null`\> \| `Effect`\<readonly `FileTool`[] \| `Option`\<readonly ...[]\> \| `null`, [`HookError`](#hookerror), [`ExtensionRead`](#extensionread)\> \| `null`; `hooks?`: `Readonly`\<\{ `start?`: (`context`) => `void` \| `Promise`\<...\> \| `Effect`\<..., ..., ...\>; `onSettled?`: (`context`, `page`) => `void` \| `Effect`\<..., ..., ...\>; `onTimer?`: \| `Readonly`\<\{ `prepare`: (`context`, `timer`) => ...; \}\> \| ((`context`, `timer`) => `void` \| `Effect`\<..., ..., ...\>); \}\>; `timers?`: `true`; `attention?`: `true`; `compaction?`: (`context`) => `Readonly`\<\{ `consume`: (`view`) => \| [`CompactionHandoffResultV0`](#compactionhandoffresultv0) \| `Promise`\<...\> \| `Effect.Effect`\<..., ...\>; \}\>; \}\>, `"commands"`\> & `Readonly`\<\{ `commands?`: `Readonly`\<\{ `specs`: `C`; `handlers`: (`context`) => [`CommandHandlersV0`](#commandhandlersv0)\<`NoInfer`\<`C`\>\>; \}\>; \}\> & `object` |
 
 ###### Returns
 
@@ -611,130 +611,6 @@ Data.TaggedError("ExtensionHookError").cause;
 
 ## Type Aliases
 
-### ShiitakeExtensionProtocolV0
-
-```ts
-type ShiitakeExtensionProtocolV0 = "shiitake.extension/v0";
-```
-
-Host extension protocol; client-entry protocol is versioned independently.
-
----
-
-### ExtensionId
-
-```ts
-type ExtensionId = Schema.Schema.Type<typeof ExtensionId>;
-```
-
-ASCII extension identity shared by the server definition and its clients.
-
----
-
-### ExtensionManifestV0
-
-```ts
-type ExtensionManifestV0 = Readonly<{
-  protocol: ShiitakeExtensionProtocolV0;
-  id: ExtensionId;
-  version: string;
-  requests: readonly ExtensionCapabilityV0[];
-}>;
-```
-
-Static identity and requested capabilities of one v0 extension.
-
----
-
-### CommandSpecV0
-
-```ts
-type CommandSpecV0<S, I, II, O, OI> = Readonly<{
-  scope: S;
-  input: Schema.Codec<I, II>;
-  output: Schema.Codec<O, OI>;
-}>;
-```
-
-One command's scope and its encoded input and output schemas.
-
-#### Type Parameters
-
-| Type Parameter                         |
-| -------------------------------------- |
-| `S` _extends_ `"session"` \| `"agent"` |
-| `I`                                    |
-| `II`                                   |
-| `O`                                    |
-| `OI`                                   |
-
----
-
-### AnyCommandSpecV0
-
-```ts
-type AnyCommandSpecV0 = Readonly<{
-  scope: "session" | "agent";
-  input: Schema.Codec<unknown>;
-  output: Schema.Codec<unknown>;
-}>;
-```
-
-Existential command spec.
-
----
-
-### CommandsV0
-
-```ts
-type CommandsV0 = Readonly<Record<string, AnyCommandSpecV0>>;
-```
-
-Commands declared by one extension contract.
-
----
-
-### ProjectionSpecV0
-
-```ts
-type ProjectionSpecV0<P, PI> = Readonly<{
-  schema: Schema.Codec<P, PI>;
-}>;
-```
-
-The encoded Session projection slot.
-
-#### Type Parameters
-
-| Type Parameter |
-| -------------- |
-| `P`            |
-| `PI`           |
-
----
-
-### ExtensionContractV0
-
-```ts
-type ExtensionContractV0<C, P, PI> = Readonly<{
-  id: ExtensionId;
-  commands: C;
-  projection: ProjectionSpecV0<P, PI> | null;
-}>;
-```
-
-Shared by the host definition and the client binding: one schema set.
-
-#### Type Parameters
-
-| Type Parameter                            |
-| ----------------------------------------- |
-| `C` _extends_ [`CommandsV0`](#commandsv0) |
-| `P`                                       |
-| `PI`                                      |
-
----
-
 ### ExtensionRevision
 
 ```ts
@@ -752,24 +628,6 @@ type ExtensionFingerprint = typeof extensionFingerprintSchema.Type;
 ```
 
 `sha256:<64 hex>` over one revision and its sorted granted capabilities.
-
----
-
-### Json
-
-```ts
-type Json =
-  | null
-  | boolean
-  | number
-  | string
-  | readonly Json[]
-  | Readonly<{
-      [key: string]: Json;
-    }>;
-```
-
-JSON value accepted as hashed extension configuration.
 
 ---
 
@@ -1162,19 +1020,6 @@ session: string;
 
 ---
 
-### ExtensionCommandCallerV0
-
-```ts
-type ExtensionCommandCallerV0 = Readonly<{
-  agentId: string;
-  sessionId: string;
-}>;
-```
-
-Host-authenticated caller context; never decoded from command JSON or HTTP.
-
----
-
 ### ExtensionPreparationV0
 
 ```ts
@@ -1254,9 +1099,9 @@ Every handler commits once; prepared handlers may read outside that transaction.
 
 #### Type Parameters
 
-| Type Parameter                            |
-| ----------------------------------------- |
-| `C` _extends_ [`CommandsV0`](#commandsv0) |
+| Type Parameter             |
+| -------------------------- |
+| `C` _extends_ `CommandsV0` |
 
 ---
 
@@ -1353,7 +1198,7 @@ Everything core hands one activated extension.
 | Type Parameter                                      | Default type                          |
 | --------------------------------------------------- | ------------------------------------- |
 | `S` _extends_ [`CollectionsV0`](#collectionsv0)     | -                                     |
-| `Config` _extends_ [`Json`](#json)                  | -                                     |
+| `Config` _extends_ `Json`                           | -                                     |
 | `D` _extends_ [`DocumentsV0`](index.md#documentsv0) | [`DocumentsV0`](index.md#documentsv0) |
 
 ---
@@ -1423,10 +1268,10 @@ Hooks returned by one activation; each runs in its own isolation boundary.
 
 #### Type Parameters
 
-| Type Parameter                            |
-| ----------------------------------------- |
-| `C` _extends_ [`CommandsV0`](#commandsv0) |
-| `P`                                       |
+| Type Parameter             |
+| -------------------------- |
+| `C` _extends_ `CommandsV0` |
+| `P`                        |
 
 ---
 
@@ -1457,11 +1302,11 @@ A defined extension: its roster entry and the client contract it declares.
 
 #### Type Parameters
 
-| Type Parameter                            |
-| ----------------------------------------- |
-| `C` _extends_ [`CommandsV0`](#commandsv0) |
-| `P`                                       |
-| `PI`                                      |
+| Type Parameter             |
+| -------------------------- |
+| `C` _extends_ `CommandsV0` |
+| `P`                        |
+| `PI`                       |
 
 ---
 
@@ -1554,10 +1399,10 @@ Contributions registered against the builder's captured metadata.
 | Type Parameter                                      | Default type                          |
 | --------------------------------------------------- | ------------------------------------- |
 | `S` _extends_ [`CollectionsV0`](#collectionsv0)     | -                                     |
-| `C` _extends_ [`CommandsV0`](#commandsv0)           | -                                     |
+| `C` _extends_ `CommandsV0`                          | -                                     |
 | `P`                                                 | -                                     |
 | `PI`                                                | -                                     |
-| `Config` _extends_ [`Json`](#json)                  | -                                     |
+| `Config` _extends_ `Json`                           | -                                     |
 | `D` _extends_ [`DocumentsV0`](index.md#documentsv0) | [`DocumentsV0`](index.md#documentsv0) |
 
 ---
@@ -1614,10 +1459,10 @@ Caller-owned extension metadata and handlers accepted by the v0 builder.
 | Type Parameter                                      |
 | --------------------------------------------------- |
 | `S` _extends_ [`CollectionsV0`](#collectionsv0)     |
-| `C` _extends_ [`CommandsV0`](#commandsv0)           |
+| `C` _extends_ `CommandsV0`                          |
 | `P`                                                 |
 | `PI`                                                |
-| `Config` _extends_ [`Json`](#json)                  |
+| `Config` _extends_ `Json`                           |
 | `D` _extends_ [`DocumentsV0`](index.md#documentsv0) |
 
 ---
@@ -1707,44 +1552,6 @@ type ExtensionRosterV0 = Readonly<{
 ```
 
 A host's explicit roster and grants.
-
----
-
-### ExtensionStatusV0
-
-```ts
-type ExtensionStatusV0 = Readonly<{
-  id: string;
-  version: string;
-  revision: string;
-  status: "running" | "stopped";
-  reason: string | null;
-  stoppedAt: number | null;
-}>;
-```
-
-Visible lifecycle of one rostered extension (wire representation).
-
----
-
-### ExtensionSlotV0
-
-```ts
-type ExtensionSlotV0 =
-  | Readonly<{
-      status: "running";
-      revision: string;
-      value: Json;
-      catalog?: Json;
-    }>
-  | Readonly<{
-      status: "stopped";
-      revision: string;
-      reason: string;
-    }>;
-```
-
-One extension's encoded slot in a Session snapshot or frame.
 
 ---
 
@@ -1838,14 +1645,14 @@ Parsed input retains its typed preparation and atomic body.
 
 #### Parameters
 
-| Parameter | Type                                                                                                                                               |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `frame`   | `Readonly`\<\{ `sessionId`: `string` \| `null`; `input`: [`Json`](#json); `caller?`: [`ExtensionCommandCallerV0`](#extensioncommandcallerv0); \}\> |
+| Parameter | Type                                                                                                         |
+| --------- | ------------------------------------------------------------------------------------------------------------ |
+| `frame`   | `Readonly`\<\{ `sessionId`: `string` \| `null`; `input`: `Json`; `caller?`: `ExtensionCommandCallerV0`; \}\> |
 
 #### Returns
 
-`Result.Result`\<[`ExtensionPreparationV0`](#extensionpreparationv0)\<[`Json`](#json),
-\| [`ExtensionCommandError`](#extensioncommanderror) \|
+`Result.Result`\<[`ExtensionPreparationV0`](#extensionpreparationv0)\<`Json`, \|
+[`ExtensionCommandError`](#extensioncommanderror) \|
 [`ExtensionStateError`](#extensionstateerror) \|
 [`AdmissionError`](#admissionerror)\>, `Schema.SchemaError`\>
 
@@ -1875,9 +1682,9 @@ Expose declared commands as model tools, bound to the current run's Session.
 
 #### Type Parameters
 
-| Type Parameter                            |
-| ----------------------------------------- |
-| `C` _extends_ [`CommandsV0`](#commandsv0) |
+| Type Parameter             |
+| -------------------------- |
+| `C` _extends_ `CommandsV0` |
 
 ---
 
@@ -1967,150 +1774,6 @@ Public state-update shape: infer the return _before_ rejecting async results.
 
 `A`
 
----
-
-### AttentionRecipient
-
-```ts
-type AttentionRecipient = typeof AttentionRecipientSchema.Type;
-```
-
-Decoded Agent Session an attention item waits on.
-
----
-
-### AttentionEscalation
-
-```ts
-type AttentionEscalation = typeof AttentionEscalationSchema.Type;
-```
-
-Authenticated actor and reason retained when an attention item moves upward.
-
----
-
-### RecipientStatus
-
-```ts
-type RecipientStatus = "present" | "archived" | "absent" | "unknown";
-```
-
-Positive presence or absence evidence, or unknown without escalation.
-
----
-
-### AttentionItem
-
-```ts
-type AttentionItem = typeof AttentionItemSchema.Type;
-```
-
-Input to the granted attention door, scoped to the calling extension.
-
-## Variables
-
-### extensionIdentifier
-
-```ts
-const extensionIdentifier: String;
-```
-
-ASCII extension identity shared by the host definition and its clients.
-
----
-
-### extensionVersion
-
-```ts
-const extensionVersion: String;
-```
-
-SemVer spelling used by host admission.
-
----
-
-### ExtensionId
-
-```ts
-const ExtensionId: brand<String, "ExtensionId">;
-```
-
-ASCII extension identity shared by the host definition and its clients.
-
----
-
-### AttentionRecipientSchema
-
-```ts
-const AttentionRecipientSchema: Struct<{
-  agentId: NonEmptyString;
-  sessionId: NonEmptyString;
-  name: NonEmptyString;
-}>;
-```
-
-The Agent Session that sent the work an item belongs to. The host derives it
-from the accepted mail; it is the only party the item waits on until it is
-escalated.
-
----
-
-### AttentionEscalationSchema
-
-```ts
-const AttentionEscalationSchema: Struct<{
-  by: Struct<{
-    agentId: NonEmptyString;
-    sessionId: NonEmptyString;
-    name: NonEmptyString;
-  }>;
-  reason: Literals<readonly ["escalated", "sender_archived", "sender_absent"]>;
-  note: optionalKey<String>;
-}>;
-```
-
-The latest handoff, retained even when an item continues up the Agent chain.
-
----
-
-### AttentionItemSchema
-
-```ts
-const AttentionItemSchema: Struct<{
-  id: NonEmptyString;
-  kind: NonEmptyString;
-  summary: NonEmptyString;
-  since: Int;
-  expiresAt: optional<Int>;
-  inbox: optional<Literal<false>>;
-  waitingOn: optional<
-    Struct<{
-      agentId: NonEmptyString;
-      sessionId: NonEmptyString;
-      name: NonEmptyString;
-    }>
-  >;
-  escalated: optional<
-    Struct<{
-      by: Struct<{
-        agentId: NonEmptyString;
-        sessionId: NonEmptyString;
-        name: NonEmptyString;
-      }>;
-      reason: Literals<
-        readonly ["escalated", "sender_archived", "sender_absent"]
-      >;
-      note: optionalKey<String>;
-    }>
-  >;
-}>;
-```
-
-An extension-owned request for human attention; expiry is owned by its timer.
-Items marked `inbox: false` remain visible without changing the inbox state. An
-item with `waitingOn` waits on that Agent first and is never a person's inbox
-item until it is escalated past every Agent.
-
 ## Functions
 
 ### parseExtensionJson()
@@ -2129,7 +1792,7 @@ Parse a serialized extension value into the finite JSON contract.
 
 #### Returns
 
-[`Json`](#json)
+`Json`
 
 ---
 
@@ -2190,27 +1853,3 @@ Declare one collection with its key inferred from the row schema.
 #### Returns
 
 [`CollectionSpecV0`](#collectionspecv0)\<`A`, `I`\>
-
-## References
-
-### SessionAttention
-
-Re-exports [SessionAttention](client.md#sessionattention)
-
----
-
-### ClientActivityStateV0
-
-Re-exports [ClientActivityStateV0](client-entry.md#clientactivitystatev0)
-
----
-
-### ClientActivityV0
-
-Re-exports [ClientActivityV0](client-entry.md#clientactivityv0)
-
----
-
-### ExtensionCapabilityV0
-
-Re-exports [ExtensionCapabilityV0](index.md#extensioncapabilityv0)

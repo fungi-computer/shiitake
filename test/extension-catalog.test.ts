@@ -3,11 +3,9 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { expect, it } from "vitest";
 
-import {
-  defineExtension,
-  ExtensionId,
-  parseExtensionJson,
-} from "../src/extensions.js";
+import { defineExtension, parseExtensionJson } from "../src/extensions.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
+
 import { admitExtensionRosterV0 } from "../src/internal/extension-roster.js";
 import { openCore } from "./fixtures/extension-host.fixture.js";
 import { grantAll } from "./fixtures/fixture-extensions.js";

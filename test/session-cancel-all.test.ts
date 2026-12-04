@@ -6,8 +6,8 @@ import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { expect, it } from "vitest";
 
 import { Shiitake } from "../src/index.js";
-import { createShiitakeHttpRoutes } from "../src/http.js";
-import { createShiitakeClient } from "../src/remote-client.js";
+import { createSessionHttpRoutes } from "@fungi.computer/session-wire/http";
+import { createSessionClient } from "@fungi.computer/session-wire/remote-client";
 import {
   compatibilityRunDependencies,
   createCompatibilityRuntimeHost,
@@ -50,7 +50,7 @@ it("a fresh client can see then cancel the running turn and every queued prompt"
     },
   });
   let running: Promise<void> | undefined;
-  let client: ReturnType<typeof createShiitakeClient> | undefined;
+  let client: ReturnType<typeof createSessionClient> | undefined;
   try {
     const session = agent.session("cancel-all");
     const active = await session.send("active instruction");
@@ -60,14 +60,15 @@ it("a fresh client can see then cancel the running turn and every queued prompt"
       delivery: "followUp",
     });
     const steer = await session.send("queued steer", { delivery: "steer" });
-    const routes = createShiitakeHttpRoutes(
+    const routes = createSessionHttpRoutes(
       (id) => agent.session(id),
       agent.listSessions,
       agent.createSession,
       agent.deleteSession,
       () => agent.extensions,
+      () => agent.capabilities(),
     );
-    client = createShiitakeClient({
+    client = createSessionClient({
       baseUrl: "http://fixture.test",
       fetch: (input, init) =>
         Promise.resolve(routes.fetch(new Request(input, init))),

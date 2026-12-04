@@ -3,12 +3,15 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { expect, expectTypeOf, it } from "vitest";
 import {
-  type CommandsV0,
   type EmptyExtensionFieldsV0,
   defineCollection,
   defineExtension,
-  ExtensionId,
 } from "../src/extensions.js";
+import {
+  type CommandsV0,
+  ExtensionId,
+} from "@fungi.computer/session-wire/extension-contract";
+
 import { readDefinition } from "../src/internal/extension-definitions.js";
 import { openCore } from "./fixtures/extension-host.fixture.js";
 import { grantAll } from "./fixtures/fixture-extensions.js";

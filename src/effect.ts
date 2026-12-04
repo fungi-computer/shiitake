@@ -1,12 +1,12 @@
-import type { CommandSettlement } from "./internal/contracts.js";
-import type { Json as HostJson } from "./extensions.js";
+import { type CommandSettlement } from "@fungi.computer/session-wire";
+import { type Json as HostJson } from "@fungi.computer/session-wire/extensions";
 import * as Effect from "effect/Effect";
 import type { BirdDogMail } from "@fungi.computer/bird-dog";
 import type { VerifiedAgentReply } from "./internal/woodstock/index.js";
 import type { BirdDogEffect } from "@fungi.computer/bird-dog/effect";
 
-import type { Accepted } from "./client.js";
-import type { ShiitakeError } from "./errors.js";
+import type { Accepted } from "@fungi.computer/session-wire";
+import type { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import type {
   ShiitakeEffectOptions,
   ShiitakeEffectOwner,
@@ -19,32 +19,6 @@ import {
   readStoredSessionParent as readParentFromStore,
 } from "./internal/woodstock/index.js";
 
-export type {
-  AbortCommand,
-  BranchCommand,
-  CompactCommand,
-  CancelCommand,
-  CancelResult,
-  Accepted,
-  ForkCommand,
-  ForkedSession,
-  PromptCommand,
-  PromptDelivery,
-  ReadOptions,
-  SessionCommand,
-  SessionCommandHandler,
-  SessionFrame,
-  SessionMessage,
-  SessionProgress,
-  SessionProgressDelta,
-  SessionToolOutput,
-  SessionSnapshot,
-  SessionActivity,
-  AgentRunningWork,
-  SubscribeOptions,
-  TooLate,
-  WatchOptions,
-} from "./client.js";
 export type {
   InstructionSnapshot,
   InstructionSource,
@@ -61,9 +35,6 @@ export type {
   GrantsDeliveryResult,
   ShiitakeOptions,
   ToolAccess,
-  HostMetaOptions,
-  StandardHostMetaResult,
-  StandardHostMetaSchema,
   ToolSource,
 } from "./internal/contracts.js";
 export type {
@@ -71,32 +42,21 @@ export type {
   ModelAcquisitionEffect,
   ModelSourceEffect,
   RuntimeHostEffect,
-  ShiitakeEffectAgent,
-  ShiitakeEffectAgentExtensions,
-  ShiitakeEffectCommandHandler,
   ShiitakeEffectOptions,
   ShiitakeEffectOwner,
-  ShiitakeEffectSession,
-  ShiitakeEffectSessionExtension,
-  ShiitakeEffectSendOptions,
-  ShiitakeEffectWatch,
   ToolSourceEffect,
   InterruptedToolCall,
 } from "./internal/effect-contracts.js";
-export type { SessionSummary } from "./client.js";
+
 export type {
   BorrowedCompactionViewV0,
   CompactionHandoffErrorV0,
   CompactionHandoffResultV0,
   CompactionHandoffV0,
-  ExtensionCapabilityV0,
   ExtensionGrantV0,
   ExtensionRosterV0,
-  ExtensionSlotV0,
-  ExtensionStatusV0,
   RosteredExtensionV0,
 } from "./extensions.js";
-export { ShiitakeError } from "./errors.js";
 
 /** Construct the canonical Effect-native Shiitake scaffold. */
 export function make(
@@ -135,9 +95,6 @@ export function openHost(
   );
 }
 
-export type { ModelPreference } from "./internal/model-preference.js";
-
-export type { SessionSummaryPage, SessionSummaryRow } from "./client.js";
 export type {
   StoredSessionSummary,
   StoredSessionSummaryPage,
@@ -178,5 +135,3 @@ export {
   readWoodstockStoreProtocol,
   upgradeWoodstockStore,
 } from "./internal/woodstock/index.js";
-
-export type { CommandSettlement } from "./internal/contracts.js";

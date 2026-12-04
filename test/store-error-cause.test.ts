@@ -1,7 +1,10 @@
 import * as Effect from "effect/Effect";
 import { expect, it } from "vitest";
 
-import { ShiitakeError, toShiitakeErrorWire } from "../src/errors.js";
+import {
+  ShiitakeError,
+  toShiitakeErrorWire,
+} from "@fungi.computer/session-wire/errors";
 import type { SqliteOwner } from "../src/effect.js";
 import { prepareWoodstockSchema } from "../src/internal/woodstock/index.js";
 

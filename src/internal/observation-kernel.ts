@@ -1,36 +1,16 @@
+import { encodeSessionFrame } from "@fungi.computer/session-wire/frames";
 import * as Effect from "effect/Effect";
 import type * as Cause from "effect/Cause";
 import * as Pull from "effect/Pull";
 import * as Queue from "effect/Queue";
 
-import type { SessionFrame } from "../client.js";
-import { ShiitakeError } from "../errors.js";
+import type { SessionFrame } from "@fungi.computer/session-wire";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import type { SqliteOwner } from "./contracts.js";
-import { reportCatchFailure } from "./failure.js";
+import { reportCatchFailure } from "@fungi.computer/session-wire/failure";
 
 const MAX_OBSERVATIONS = 64;
 const MAX_PENDING_HINTS = 256;
-
-const encodedFrames = new WeakMap<
-  SessionFrame,
-  Readonly<{ data: string; bytes: number }>
->();
-const frameEncoder = new TextEncoder();
-
-/** The feed shares one frame's JSON and byte accounting across its watchers. */
-export function encodeSessionFrame(
-  frame: SessionFrame,
-): Readonly<{ data: string; bytes: number }> {
-  const cached = encodedFrames.get(frame);
-  if (cached !== undefined) return cached;
-  const data = JSON.stringify(frame);
-  const encoded = Object.freeze({
-    data,
-    bytes: frameEncoder.encode(data).byteLength,
-  });
-  encodedFrames.set(frame, encoded);
-  return encoded;
-}
 
 /** One watcher has its own bounded backlog, not its own projection producer. */
 export type SessionFrameQueue = Readonly<{

@@ -3,9 +3,9 @@
 import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vitest";
 
-import { createShiitakeClient } from "../src/client.js";
-import { ShiitakeError } from "../src/errors.js";
-import { createShiitakeHttpRoutes } from "../src/http-routes.js";
+import { createSessionClient } from "@fungi.computer/session-wire";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
+import { createSessionHttpRoutes } from "@fungi.computer/session-wire/http-routes";
 import { Shiitake } from "../src/index.js";
 import {
   openStorageAdmission,
@@ -77,14 +77,15 @@ describe("storage pressure backpressure (Node, node:sqlite)", () => {
       runtime: runtime.runtime,
       storagePressure: { underPressure: () => used >= 800 },
     });
-    const routes = createShiitakeHttpRoutes(
+    const routes = createSessionHttpRoutes(
       (id) => agent.session(id),
       agent.listSessions,
       agent.createSession,
       agent.deleteSession,
       () => agent.extensions,
+      () => agent.capabilities(),
     );
-    const client = createShiitakeClient({
+    const client = createSessionClient({
       baseUrl: "http://shiitake.test",
       fetch: (input, init) =>
         Promise.resolve(routes.request(new Request(input, init))),
@@ -159,14 +160,15 @@ describe("host archive admission (Node, node:sqlite)", () => {
         },
       },
     });
-    const routes = createShiitakeHttpRoutes(
+    const routes = createSessionHttpRoutes(
       (id) => agent.session(id),
       agent.listSessions,
       agent.createSession,
       agent.deleteSession,
       () => agent.extensions,
+      () => agent.capabilities(),
     );
-    const client = createShiitakeClient({
+    const client = createSessionClient({
       baseUrl: "http://shiitake.test",
       fetch: (input, init) =>
         Promise.resolve(routes.request(new Request(input, init))),

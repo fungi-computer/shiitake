@@ -7,7 +7,9 @@ import { fauxModel } from "@fungi.computer/mule/testing";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { expect, it } from "vitest";
 
-import { defineExtension, ExtensionId } from "../src/extensions.js";
+import { defineExtension } from "../src/extensions.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
+
 import { Shiitake, type BorrowedCompactionViewV0 } from "../src/index.js";
 import { readProcessCompaction } from "../src/internal/woodstock/compaction-activity.js";
 import {

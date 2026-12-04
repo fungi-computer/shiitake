@@ -5,7 +5,7 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import { expect, it } from "vitest";
 
-import { ShiitakeError } from "../src/errors.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import { composeAgentClose } from "../src/internal/agent-close.js";
 
 it("finalizes extensions once when coordinator close fails and does not retry close", async () => {

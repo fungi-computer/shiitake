@@ -12,19 +12,17 @@ import type {
   SessionSnapshot,
   SubscribeOptions,
   WatchOptions,
-} from "../client.js";
-import { ShiitakeError } from "../errors.js";
+} from "@fungi.computer/session-wire";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import {
   decodeClientReadOptions,
   decodeClientSessionId,
   decodeClientSubscribeOptions,
   type ClientReadOptions,
   type ClientSubscribeOptions,
-} from "./client-boundary.js";
-import type {
-  ShiitakeEffectOptions,
-  ShiitakeEffectWatch,
-} from "./effect-contracts.js";
+} from "@fungi.computer/session-wire/client-boundary";
+import type { ShiitakeEffectOptions } from "./effect-contracts.js";
+import { type SessionEffectWatch } from "@fungi.computer/session-wire/effect";
 import {
   mergeObservationSignals,
   openSessionFrameFeed,
@@ -38,9 +36,15 @@ import {
   readSessionActivity,
   type ObservedActivity,
 } from "./session-status.js";
-import { prepareSessionContext } from "./session-context.js";
+import {
+  prepareSessionContext,
+  releaseSessionContext,
+} from "./session-context.js";
 import { loadSessionRedaction, redactOwned } from "./redaction.js";
-import { parseSessionFrame, parseSessionSnapshot } from "../client-wire.js";
+import {
+  parseSessionFrame,
+  parseSessionSnapshot,
+} from "@fungi.computer/session-wire/client-wire";
 import {
   compactionEntrySequence,
   decodeWoodstockCursor,
@@ -50,7 +54,7 @@ import {
   readSession,
   readSessionReplayPage,
 } from "./woodstock/index.js";
-import { sessionHeartbeatIntervalMs } from "../session-liveness.js";
+import { sessionHeartbeatIntervalMs } from "@fungi.computer/session-wire/session-liveness";
 
 function currentSessionWork(runtime: RuntimeCoordinator, sessionId: string) {
   return runtime
@@ -69,10 +73,17 @@ function currentSessionActivity(
   options: ShiitakeEffectOptions,
   runtime: RuntimeCoordinator,
   sessionId: string,
+  previous?: ObservedActivity["facts"],
 ) {
   return currentSessionWork(runtime, sessionId).pipe(
     Effect.map(({ head, runningWork }) =>
-      readSessionActivity(options.store, sessionId, head, runningWork),
+      readSessionActivity(
+        options.store,
+        sessionId,
+        head,
+        runningWork,
+        previous,
+      ),
     ),
   );
 }
@@ -224,6 +235,7 @@ function subscriptionFrames(
   let position: ProgressPosition | null =
     source.kind === "live" ? progressPosition(source.progress) : null;
   let toolOutput: ObservedActivity["toolOutput"] = [];
+  let previousActivity: ObservedActivity["facts"] | undefined;
   const reset = () =>
     resetFrame(
       options,
@@ -235,6 +247,7 @@ function subscriptionFrames(
         : { afterRead: source.stamp },
     ).pipe(
       Effect.map((frame) => {
+        previousActivity = undefined;
         position = progressPosition(frame.baseline.progress);
         toolOutput = frame.baseline.toolOutput;
         return source.kind === "replay"
@@ -297,6 +310,11 @@ function subscriptionFrames(
         ? Effect.succeed(undefined)
         : state.awaitSignal
           ? registration.awaitSignal.pipe(
+              // Project a burst once after yielding to other streams. Pending
+              // hints are still merged before the atomic durable read below.
+              Effect.tap((signal) =>
+                signal === "closed" ? Effect.void : Effect.yieldNow,
+              ),
               Effect.flatMap((signal) =>
                 registration.pollSignal.pipe(
                   Effect.map((pending) =>
@@ -319,9 +337,17 @@ function subscriptionFrames(
 
             return runtime.assertOpen.pipe(
               Effect.andThen(
-                currentSessionActivity(options, runtime, sessionId),
+                currentSessionActivity(
+                  options,
+                  runtime,
+                  sessionId,
+                  signal === "progress" && state.delivery === "live"
+                    ? previousActivity
+                    : undefined,
+                ),
               ),
               Effect.flatMap((activity) => {
+                previousActivity = activity.facts;
                 if (source.kind === "replay") source.checkpoint();
                 registration?.setQueued(
                   activity.facts.queue.state === "queued",
@@ -820,7 +846,7 @@ function watchSession(
   feeds: LiveSessionFeeds,
   sessionId: string,
   input: WatchOptions | undefined,
-): Effect.Effect<ShiitakeEffectWatch, ShiitakeError> {
+): Effect.Effect<SessionEffectWatch, ShiitakeError> {
   return runtime.assertOpen.pipe(
     Effect.andThen(decodeWatchInput(sessionId, input)),
     Effect.flatMap((decoded) =>
@@ -844,7 +870,7 @@ function watchSession(
                   { beforeRead: checkpoint },
                 ),
               ),
-              Effect.map((snapshot): ShiitakeEffectWatch => {
+              Effect.map((snapshot): SessionEffectWatch => {
                 return Object.freeze({
                   snapshot,
                   changes: reconcileSessionFrames(
@@ -930,7 +956,7 @@ export function openSessionObservation(
         Effect.andThen(watchSession(options, runtime, feeds, sessionId, input)),
         Effect.flatMap((watch) =>
           redactedOutput(store, watch.snapshot, parseSessionSnapshot).pipe(
-            Effect.map((snapshot): ShiitakeEffectWatch =>
+            Effect.map((snapshot): SessionEffectWatch =>
               Object.freeze({
                 ...watch,
                 snapshot,
@@ -945,6 +971,12 @@ export function openSessionObservation(
           ),
         ),
       ),
-    close: feeds.close,
+    close: feeds.close.pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          releaseSessionContext(options);
+        }),
+      ),
+    ),
   });
 }

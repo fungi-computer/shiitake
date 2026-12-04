@@ -1,7 +1,7 @@
 import { expect, expectTypeOf, it } from "vitest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { ExtensionId } from "../src/extension-contract.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
 import {
   clientContributionSchemaV1,
   defineClientEntry,
