@@ -69,13 +69,20 @@ export function readSessionMaker(
   createdBy: string | undefined,
 ): AttentionRecipient | undefined {
   if (createdBy === undefined) return undefined;
-  const raw = owner.sql
-    .exec(
-      "SELECT agent_id, sender_session_id, name FROM session_work_senders WHERE agent_id = ? ORDER BY session_id = ? DESC, rowid DESC LIMIT 1",
-      createdBy,
-      sessionId,
-    )
-    .toArray()[0];
+  const raw =
+    owner.sql
+      .exec(
+        "SELECT agent_id, sender_session_id, name FROM session_work_senders WHERE agent_id = ? AND session_id = ? ORDER BY rowid DESC LIMIT 1",
+        createdBy,
+        sessionId,
+      )
+      .toArray()[0] ??
+    owner.sql
+      .exec(
+        "SELECT agent_id, sender_session_id, name FROM session_work_senders WHERE agent_id = ? ORDER BY rowid DESC LIMIT 1",
+        createdBy,
+      )
+      .toArray()[0];
   if (raw === undefined) return undefined;
   const row = decodeRow(raw);
   return decodeRecipient({
@@ -117,6 +124,11 @@ export function prepareWorkSenders(owner: SqliteOwner): void {
     name TEXT NOT NULL,
     PRIMARY KEY (session_id, work_id)
   )`);
+  owner.sql.exec(`CREATE INDEX IF NOT EXISTS idx_session_work_senders_agent
+    ON session_work_senders(agent_id)`);
+  owner.sql
+    .exec(`CREATE INDEX IF NOT EXISTS idx_session_work_senders_agent_session
+    ON session_work_senders(agent_id, session_id)`);
 }
 
 /** Record the sender of one accepted run; a replay writes the same row. */

@@ -542,6 +542,20 @@ export function readCursor(
     ?.sequence;
 }
 
+/** Stopped consumers still own unread settlements until they resume or leave. */
+export function readMinimumSettledCursor(owner: SqliteOwner): number {
+  const rows = owner.sql
+    .exec("SELECT MIN(sequence) AS sequence FROM shiitake_settled_cursors")
+    .toArray();
+  return (
+    decodeRows(
+      Schema.Struct({ sequence: Schema.NullOr(Instant) }),
+      rows,
+      "Settled cursor is invalid",
+    )[0]?.sequence ?? 0
+  );
+}
+
 /** Advance one consumer's cursor; it never moves backwards. */
 export function advanceCursor(
   owner: SqliteOwner,

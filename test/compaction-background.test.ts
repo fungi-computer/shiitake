@@ -656,8 +656,14 @@ it("(c) cancelling the run settles its selection without a placed summary, notic
           "SELECT outcome FROM watchdog_jobs WHERE job_id = ?",
           requireAcceptedWorkId(scenario.owner, sessionId, "go"),
         )
-        .one(),
-    ).toEqual({ outcome: "cancelled" });
+        .toArray(),
+    ).toEqual([]);
+    expect((await session.read()).terminals).toContainEqual(
+      expect.objectContaining({
+        commandId: requireAcceptedWorkId(scenario.owner, sessionId, "go"),
+        outcome: "cancelled",
+      }),
+    );
     // The cancelled run left the owner's slot free: the next run starts a
     // background compaction of its own and places it.
     scenario.run.release();

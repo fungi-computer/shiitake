@@ -37,7 +37,9 @@ it(
       ]);
       // The first process asked the model once; the restart must not ask again.
       expect(result.requests).toBe(1);
-      expect(result.settled.map(({ state }) => state)).toEqual(["settled"]);
+      // Consumed scheduler rows may be pruned; durable request replay still
+      // prevents another model call and another reply after process loss.
+      expect(result.settled).toEqual([]);
     }),
   30_000,
 );

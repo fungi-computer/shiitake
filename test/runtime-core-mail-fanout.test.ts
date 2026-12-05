@@ -841,8 +841,8 @@ it("replies once to cancelled queued addressed work after reopening without runn
           "SELECT outcome, state FROM watchdog_jobs WHERE job_id = ?",
           workId,
         )
-        .one(),
-    ).toEqual({ outcome: "cancelled", state: "settled" });
+        .toArray(),
+    ).toEqual([]);
   } finally {
     await Effect.runPromise(core.agent.close);
     fixture.close();
@@ -1231,8 +1231,6 @@ it("gives no reply from a refused Session's damaged history", async () => {
       ),
     );
     await reopenedRuntime.reconcile();
-    await reopenedRuntime.reconcile();
-
     // The second work settles failed and its sender gets no reply built
     // from the damaged history.
     expect(posted).toHaveLength(1);
@@ -1244,6 +1242,12 @@ it("gives no reply from a refused Session's damaged history", async () => {
         )
         .one(),
     ).toEqual({ outcome: "failed", state: "settled" });
+    await reopenedRuntime.reconcile();
+    expect(
+      fixture.owner.sql
+        .exec("SELECT job_id FROM watchdog_jobs WHERE job_id=?", workId)
+        .toArray(),
+    ).toEqual([{ job_id: workId }]);
   } finally {
     await Effect.runPromise(core.agent.close);
     fixture.close();
@@ -1544,6 +1548,55 @@ it("a made-by Agent's continuation, which no mail sent, reports to its maker", a
       content: "Continued",
       reply: { commandId: continued, outcome: "completed" },
     });
+    const retained = fixture.owner.sql
+      .exec("SELECT payload_json FROM watchdog_jobs WHERE state='settled'")
+      .toArray();
+    expect(retained).toHaveLength(2);
+    expect(JSON.stringify(retained)).toContain("made-continued-1");
+  } finally {
+    await Effect.runPromise(core.agent.close);
+    fixture.close();
+  }
+});
+
+it("retains only the maker's last sixteen works per Session and can still reply after pruning", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const faux = fauxModel(
+    Array.from({ length: 22 }, () => fauxAssistantMessage("Done")),
+  );
+  const posted: BirdDogMail[] = [];
+  const { room } = mailRoom(posted);
+  const runtime = manualRuntime();
+  const core = await Effect.runPromise(
+    openRuntimeCore(madeByOptions(fixture.owner, runtime.runtime, faux), room),
+  );
+  try {
+    for (let i = 0; i < 18; i++) {
+      await Effect.runPromise(
+        core.acceptMail(addressedMail(`retained-maker-${String(i)}`, "Work")),
+      );
+      for (let tick = 0; tick < 6; tick++) await runtime.reconcile();
+    }
+    const rows = fixture.owner.sql
+      .exec("SELECT payload_json FROM watchdog_jobs WHERE state='settled'")
+      .toArray();
+    expect(rows).toHaveLength(16);
+    expect(JSON.stringify(rows)).not.toContain('"key":"retained-maker-0"');
+    const before = reportsOn(posted, "retained-maker-17").length;
+    await Effect.runPromise(
+      core.agent
+        .session(child.sessionId)
+        .send("Continue after pruning", { requestId: "after-prune" }),
+    );
+    for (let tick = 0; tick < 6; tick++) await runtime.reconcile();
+    expect(reportsOn(posted, "retained-maker-17").length).toBeGreaterThan(
+      before,
+    );
+    expect(
+      fixture.owner.sql
+        .exec("SELECT job_id FROM watchdog_jobs WHERE state='settled'")
+        .toArray(),
+    ).toHaveLength(16);
   } finally {
     await Effect.runPromise(core.agent.close);
     fixture.close();

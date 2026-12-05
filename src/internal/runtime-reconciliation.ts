@@ -8,6 +8,7 @@ import type {
   BirdDogSettlement,
 } from "@fungi.computer/bird-dog";
 import type { WatchdogSettledJob } from "@fungi.computer/watchdog";
+import { pruneSettledJobs } from "@fungi.computer/watchdog";
 import type {
   WatchdogRuntimeEffect,
   WatchdogSettledRecord,
@@ -30,6 +31,7 @@ import { publishOwnerObservation } from "./observation-kernel.js";
 import {
   advanceCursor,
   readCursor,
+  readMinimumSettledCursor,
   readExtensionAdmissionOrigin,
   readSettledRunFacts,
   readSettlementContent,
@@ -463,16 +465,60 @@ export function reconcileRuntime(
       try: () => readCursor(input.store, coreConsumer) ?? 0,
       catch: () => runtimeFailure("Settled cursor is unavailable"),
     });
-    const reportCursor = yield* Effect.try({
-      try: () => readCursor(input.store, reportConsumer) ?? coreCursor,
+    const storedReportCursor = yield* Effect.try({
+      try: () => readCursor(input.store, reportConsumer),
       catch: () => runtimeFailure("Settled cursor is unavailable"),
     });
+    // Keep reporting's existing bootstrap semantics separate from retention.
+    // An absent report cursor cannot authorize deletion of historical rows.
+    const reportCursor = storedReportCursor ?? coreCursor;
     const consumers = input.extensions.settledConsumers();
     const after = Math.min(
       coreCursor,
       reportCursor,
       ...consumers.map(({ cursor }) => cursor),
     );
+    const retentionThrough = yield* Effect.try({
+      try: () =>
+        Math.min(
+          after,
+          storedReportCursor ?? 0,
+          readMinimumSettledCursor(input.store),
+        ),
+      catch: () => runtimeFailure("Settled cursor is unavailable"),
+    });
+    if (retentionThrough > 0) {
+      const deleted = yield* Effect.try({
+        try: () => {
+          const cutoff = {
+            lane: "default",
+            throughSequence: retentionThrough,
+          };
+          // A refused Session cannot append its terminal. Keep its failure
+          // diagnostic until its owner deletes that broken Session.
+          const refused = `SELECT watchdog_jobs.job_id FROM session_lineage_damage
+            WHERE session_id=watchdog_jobs.queue_name`;
+          if (input.createdBy === undefined)
+            return pruneSettledJobs(input.store, {
+              ...cutoff,
+              retainFromSelect: { text: refused, values: [] },
+            });
+          // makerDelegator still reads its bounded readWorksSentBy window.
+          return pruneSettledJobs(input.store, {
+            ...cutoff,
+            retainFromSelect: {
+              text: `${refused} UNION ALL SELECT work_id FROM (
+                SELECT work_id FROM session_work_senders
+              WHERE session_id=watchdog_jobs.queue_name AND agent_id=?
+              ORDER BY rowid DESC LIMIT ?)`,
+              values: [input.createdBy, makerMailSearch],
+            },
+          });
+        },
+        catch: () => runtimeFailure("Settled retention is unavailable"),
+      });
+      if (deleted === 500) yield* input.requestWake;
+    }
     const page = yield* input.watchdog.readSettled(pageSize, after, "default");
     const core = yield* Effect.exit(
       settleCore(
