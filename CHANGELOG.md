@@ -1,5 +1,18 @@
 # @fungi.computer/shiitake
 
+## 0.25.1
+
+### Patch Changes
+
+- Changes since 0.25.0:
+
+  - fix(shiitake): attest person input at the host door
+  - fix(shiitake): preserve extension steering during questions
+  - fix(shiitake): release question waits for typed follow-ups
+
+- Updated dependencies
+  - @fungi.computer/session-wire@0.0.2
+
 ## 0.25.0
 
 ### Minor Changes

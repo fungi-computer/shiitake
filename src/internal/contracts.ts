@@ -1,3 +1,4 @@
+import type { InputSource } from "../input-source.js";
 import type { HostMetaOptions } from "@fungi.computer/session-wire/host-meta";
 import type { SessionAgent } from "@fungi.computer/session-wire";
 import type {
@@ -411,8 +412,13 @@ export type ShiitakeOwnerAgent = SessionAgent &
     /**
      * The same Agent whose prompts and operator lines carry `meta`, checked
      * against the host's metadata schema and stored beside each message.
+     * inputSource is a separate host attestation, defaulting to host. Only
+     * person-typed follow-ups release a live question; metadata cannot attest it.
      */
-    withMeta: (meta: Json) => SessionAgent;
+    withMeta: (
+      meta: Json | undefined,
+      inputSource?: InputSource,
+    ) => SessionAgent;
   }>;
 
 export type {

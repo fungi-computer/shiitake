@@ -163,7 +163,9 @@ it("lets only the accepted-command door write accepted commands", () => {
 it("records who admitted each command: a user or an extension with its correlation", async () => {
   const opened = await openAgent();
   try {
-    const session = opened.agent.session("origin-session");
+    const session = opened.agent
+      .withMeta(undefined, "person")
+      .session("origin-session");
     const human = await session.command({
       type: "prompt",
       requestId: "origin-human",
@@ -176,7 +178,7 @@ it("records who admitted each command: a user or an extension with its correlati
         "origin-session",
         human.commandId,
       )?.origin,
-    ).toEqual({ kind: "user" });
+    ).toEqual({ kind: "user", via: "person" });
 
     const produced = await opened.send({
       sessionId: "origin-session",

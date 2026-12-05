@@ -1,3 +1,4 @@
+import type { InputSource } from "./input-source.js";
 import { runSessionPromise } from "@fungi.computer/session-wire/effect-client";
 import { liftHostJobs } from "./internal/promise-facade.js";
 import { liftRecovery } from "./internal/effect-client.js";
@@ -691,11 +692,11 @@ export abstract class ShiitakeOwner<
   /** Consecutive native alarm failures; reset on the next successful alarm. */
   private alarmFailures = 0;
   private readonly routes = createSessionHttpRoutes(
-    async (sessionId, meta) => {
+    async (sessionId, meta, request) => {
       const agent = await this.shiitake();
-      return (meta === undefined ? agent : agent.withMeta(meta)).session(
-        sessionId,
-      );
+      return agent
+        .withMeta(meta, this.inputSourceForRequest(request))
+        .session(sessionId);
     },
     async (after) => (await this.shiitake()).listSessions(after),
     async (requestId) => (await this.shiitake()).createSession(requestId),
@@ -703,6 +704,12 @@ export abstract class ShiitakeOwner<
     async () => (await this.shiitake()).extensions,
     async () => (await this.shiitake()).capabilities(),
   );
+
+  /** The host attests who submitted this transport input; request bodies cannot set it. */
+  protected inputSourceForRequest(request: Request): InputSource {
+    void request;
+    return "host";
+  }
 
   /** Supply this agent's model, instructions, and optional capabilities. */
   protected abstract shiitakeOptions():

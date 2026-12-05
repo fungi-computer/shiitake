@@ -1,3 +1,4 @@
+import { InputSourceSchema } from "../../input-source.js";
 import {
   jsonValue,
   textContent,
@@ -151,6 +152,7 @@ const StoredSessionEntrySchema = Schema.Union([
   Schema.Struct({
     ...common,
     kind: Schema.Literal("command"),
+    inputSource: Schema.optionalKey(InputSourceSchema),
     meta: Schema.optionalKey(HostMetaSchema),
     /** Present only when the host admitted this line as a verified Agent reply. */
     reply: Schema.optionalKey(VerifiedAgentReplySchema),
@@ -166,6 +168,7 @@ const StoredSessionEntrySchema = Schema.Union([
   Schema.Struct({
     ...common,
     kind: Schema.Literal("command"),
+    inputSource: Schema.optionalKey(InputSourceSchema),
     work: Schema.Literal("compact"),
     /** The user's focus for the summary, as Pi's `/compact <instructions>`. */
     instructions: Schema.optionalKey(CompactionInstructionsSchema),

@@ -80,6 +80,16 @@ Promise-facing host composition with addressed mail kept off Session.
 
 ---
 
+### InputSource
+
+```ts
+type InputSource = Schema.Schema.Type<typeof InputSourceSchema>;
+```
+
+One host-attested input source; unclassified inputs are not person-typed.
+
+---
+
 ### SqliteValue
 
 ```ts
@@ -401,7 +411,7 @@ type ShiitakeOwnerAgent = SessionAgent &
       deliver: (sessionId, delivery) => GrantsDeliveryResult;
       read: (sessionId) => GrantsDelivery | null;
     }>;
-    withMeta: (meta) => SessionAgent;
+    withMeta: (meta, inputSource?) => SessionAgent;
   }>;
 ```
 
@@ -552,6 +562,17 @@ const Shiitake: ShiitakeApi;
 ```
 
 Construct the Promise facade over the canonical Effect program.
+
+---
+
+### InputSourceSchema
+
+```ts
+const InputSourceSchema: Literals<readonly ["person", "app", "agent", "host"]>;
+```
+
+Host-attested source of a non-extension input; never inferred from author
+metadata.
 
 ---
 

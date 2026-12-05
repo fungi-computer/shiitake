@@ -77,7 +77,7 @@ import {
   replaceAttentionGrants,
   hasStoredSession,
   readSessionLineage,
-  hasPendingSessionSteer,
+  hasPendingSessionInput,
   readWorkSender,
   readSessionParent,
   readSessionMaker,
@@ -1123,12 +1123,12 @@ export function openExtensionRuntime(
               }),
             ),
           ),
-        hasPendingSteer: (run: Pick<RunIdentityV0, "sessionId" | "workId">) =>
+        hasPendingInput: (run: Pick<RunIdentityV0, "sessionId" | "workId">) =>
           requireRead(member.admitted.id).pipe(
             Effect.andThen(grantGuard(member, "run_tools")),
             Effect.andThen(
               storeStep(() =>
-                hasPendingSessionSteer(
+                hasPendingSessionInput(
                   owner,
                   decodeClientSessionId(run.sessionId),
                   run.workId,

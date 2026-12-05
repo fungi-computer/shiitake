@@ -249,7 +249,7 @@ function hostedPort(
         awaitsDecision: () => Effect.fail(unavailable("Attention")),
         clear: () => Effect.fail(unavailable("Attention")),
       }),
-      hasPendingSteer: () => Effect.fail(unavailable("Steering")),
+      hasPendingInput: () => Effect.fail(unavailable("Session input")),
       workSender: () => Effect.fail(unavailable("Run sender")),
       sessionParent: () => Effect.fail(unavailable("Session parent")),
       sessionMaker: () => Effect.fail(unavailable("Session maker")),

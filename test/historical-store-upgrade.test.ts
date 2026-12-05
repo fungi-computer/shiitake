@@ -278,7 +278,7 @@ describe.each(markers)(
 
       expect(upgradeWoodstockStore(owner)).toBe("upgraded");
 
-      expect(marker(owner)).toBe(7);
+      expect(marker(owner)).toBe(8);
       expect(readWoodstockStoreProtocol(owner)).toBe("v0");
       const after = readStore(owner);
       expect(after.identity).toEqual(before.identity);
@@ -319,7 +319,7 @@ describe.each(markers)(
           ]),
         );
       expect(definitions(upgraded.owner)).toEqual(definitions(fresh.owner));
-      expect(marker(upgraded.owner)).toBe(7);
+      expect(marker(upgraded.owner)).toBe(8);
     });
 
     it("lists its Sessions through the current reader once opened", async () => {
@@ -391,7 +391,7 @@ describe("an upgrade that cannot complete", () => {
     }).toEqual(before);
   });
 
-  it.each([0, 8])(
+  it.each([0, 9])(
     "refuses a store marked %s, untouched: no build wrote it",
     (version) => {
       // A real marker-3 store re-marked: no published or development build wrote these.
@@ -399,7 +399,7 @@ describe("an upgrade that cannot complete", () => {
       owner.sql.exec("UPDATE woodstock_schema SET version = ?", version);
       const before = readStore(owner);
       expect(readWoodstockStoreProtocol(owner)).toBe(
-        version === 8 ? "newer" : "unmarked",
+        version === 9 ? "newer" : "unmarked",
       );
       expect(upgradeWoodstockStore(owner)).toBe("unchanged");
       expect(
@@ -512,7 +512,7 @@ describe("a real marker 6 store with the conversation roster", () => {
 
     expect(upgradeWoodstockStore(owner)).toBe("upgraded");
 
-    expect(marker(owner)).toBe(7);
+    expect(marker(owner)).toBe(8);
     expect(
       rowsOf(
         owner,
@@ -551,4 +551,19 @@ describe("an extension stopped before the upgrade", () => {
       state: "queued",
     });
   });
+});
+
+it("retains every record when marker7 gains optional input-source attribution", () => {
+  const { owner } = copyOf(6);
+  upgradeWoodstockStore(owner);
+  // Marker8 changes the entry grammar only, so this is the same physical
+  // marker7 store with its original, unattributed historical entries.
+  owner.sql.exec("UPDATE woodstock_schema SET version = 7");
+  const before = readStore(owner);
+  const tables = untouchedTables(owner);
+  expect(readWoodstockStoreProtocol(owner)).toBe("upgradable");
+  expect(upgradeWoodstockStore(owner)).toBe("upgraded");
+  expect(marker(owner)).toBe(8);
+  expect(readStore(owner)).toEqual(before);
+  expect(untouchedTables(owner)).toEqual(tables);
 });

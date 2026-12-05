@@ -172,7 +172,7 @@ type ShiitakeEffectOwner = SessionAgentEffect &
       ) => Effect.Effect<GrantsDeliveryResult, ShiitakeError>;
       read: (sessionId) => Effect.Effect<GrantsDelivery | null, ShiitakeError>;
     }>;
-    withMeta: (meta) => SessionAgentEffect;
+    withMeta: (meta, inputSource?) => SessionAgentEffect;
   }>;
 ```
 

@@ -1147,7 +1147,7 @@ type ExtensionContextV0<S, Config, D> = Readonly<{
     extensionId,
     sessionId,
   ) => Effect.Effect<Option.Option<Json>, ExtensionStateError, ExtensionRead>;
-  hasPendingSteer: (
+  hasPendingInput: (
     run,
   ) => Effect.Effect<boolean, ExtensionStateError, ExtensionRead>;
   workSender: (

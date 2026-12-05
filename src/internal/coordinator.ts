@@ -1,3 +1,4 @@
+import type { InputSource } from "../input-source.js";
 import { nanoid } from "@fungi.computer/cairn";
 import { parseModelPreference } from "@fungi.computer/session-wire/model-preference";
 import type { BirdDogMail } from "@fungi.computer/bird-dog";
@@ -161,6 +162,7 @@ function admitUserWork(
   sessionId: string,
   input: PromptCommand | CompactCommand,
   meta: Json | undefined,
+  inputSource: InputSource = "host",
   mail?: BirdDogMail,
   reply?: VerifiedAgentReply,
 ): Effect.Effect<Accepted, ShiitakeError> {
@@ -168,7 +170,7 @@ function admitUserWork(
     sessionId,
     command: input,
     when: "now",
-    origin: { kind: "user" },
+    origin: { kind: "user", via: inputSource },
   };
   if (meta !== undefined) request = { ...request, meta };
   if (mail !== undefined) request = { ...request, mail };
@@ -320,6 +322,7 @@ function executeSessionCommand(
   sessionId: string,
   meta: Json | undefined,
   input: PromptCommand | CompactCommand,
+  inputSource?: InputSource,
 ): Effect.Effect<Accepted, ShiitakeError>;
 function executeSessionCommand(
   options: ShiitakeEffectOptions,
@@ -327,6 +330,7 @@ function executeSessionCommand(
   sessionId: string,
   meta: Json | undefined,
   input: CancelCommand,
+  inputSource?: InputSource,
 ): Effect.Effect<CancelResult, ShiitakeError>;
 function executeSessionCommand(
   options: ShiitakeEffectOptions,
@@ -334,6 +338,7 @@ function executeSessionCommand(
   sessionId: string,
   meta: Json | undefined,
   input: AbortCommand | BranchCommand | OperatorCommand | TitleCommand,
+  inputSource?: InputSource,
 ): Effect.Effect<undefined, ShiitakeError>;
 function executeSessionCommand(
   options: ShiitakeEffectOptions,
@@ -341,6 +346,7 @@ function executeSessionCommand(
   sessionId: string,
   meta: Json | undefined,
   input: ForkCommand,
+  inputSource?: InputSource,
 ): Effect.Effect<ForkedSession, ShiitakeError>;
 function executeSessionCommand(
   options: ShiitakeEffectOptions,
@@ -348,6 +354,7 @@ function executeSessionCommand(
   sessionId: string,
   meta: Json | undefined,
   input: SessionCommand,
+  inputSource?: InputSource,
 ): Effect.Effect<
   Accepted | CancelResult | ForkedSession | undefined,
   ShiitakeError
@@ -358,6 +365,7 @@ function executeSessionCommand(
   sessionId: string,
   meta: Json | undefined,
   input: SessionCommand,
+  inputSource?: InputSource,
 ): Effect.Effect<
   Accepted | CancelResult | ForkedSession | undefined,
   ShiitakeError
@@ -391,13 +399,25 @@ function executeSessionCommand(
             // refusal admits and stores nothing.
             return refuseSecret(command.text).pipe(
               Effect.andThen(
-                admitUserWork(runtime, decodedSessionId, command, checked),
+                admitUserWork(
+                  runtime,
+                  decodedSessionId,
+                  command,
+                  checked,
+                  inputSource,
+                ),
               ),
             );
           case "compact":
             return refuseSecret(command.instructions).pipe(
               Effect.andThen(
-                admitUserWork(runtime, decodedSessionId, command, checked),
+                admitUserWork(
+                  runtime,
+                  decodedSessionId,
+                  command,
+                  checked,
+                  inputSource,
+                ),
               ),
             );
           case "abort":
@@ -489,6 +509,7 @@ export function openCoordinator(
   const sessionFor = (
     sessionId: string,
     meta: Json | undefined,
+    inputSource: InputSource = "host",
   ): SessionEffect => {
     function command(
       input: PromptCommand | CompactCommand,
@@ -509,7 +530,14 @@ export function openCoordinator(
       ShiitakeError
     >;
     function command(input: SessionCommand) {
-      return executeSessionCommand(options, runtime, sessionId, meta, input);
+      return executeSessionCommand(
+        options,
+        runtime,
+        sessionId,
+        meta,
+        input,
+        inputSource,
+      );
     }
     return Object.freeze({
       command,
@@ -740,10 +768,14 @@ export function openCoordinator(
           readSessionGrants(options.store, decoded),
         ),
     }),
-    withMeta: (meta: Json): SessionAgentEffect =>
+    withMeta: (
+      meta: Json | undefined,
+      inputSource?: InputSource,
+    ): SessionAgentEffect =>
       Object.freeze({
         ...agent,
-        session: (sessionId: string) => sessionFor(sessionId, meta),
+        session: (sessionId: string) =>
+          sessionFor(sessionId, meta, inputSource),
       }),
   });
 }
@@ -789,7 +821,7 @@ export function acceptAddressedMail(
           text: mail.content,
         },
         when: "now",
-        origin: { kind: "user" },
+        origin: { kind: "user", via: "agent" },
         mail: addressed,
         onAccepted: (_acceptedSessionId, commandId) => {
           if (stageMail === undefined)
@@ -822,6 +854,7 @@ export function acceptAddressedMail(
       text: mail.content,
     },
     meta,
+    "agent",
     mail,
     reply,
   );

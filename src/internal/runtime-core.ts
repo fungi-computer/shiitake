@@ -76,10 +76,10 @@ export function openRuntimeCore(
       ...agent,
       prepareConfiguration: runtime.prepareConfiguration,
       grants: coordinator.grants,
-      withMeta: (meta) =>
+      withMeta: (meta, inputSource) =>
         Object.freeze({
           ...agent,
-          session: coordinator.withMeta(meta).session,
+          session: coordinator.withMeta(meta, inputSource).session,
         }),
     });
     return Object.freeze({

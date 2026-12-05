@@ -492,8 +492,8 @@ export type ExtensionContextV0<
     extensionId: string,
     sessionId: string,
   ) => Effect.Effect<Option.Option<Json>, ExtensionStateError, ExtensionRead>;
-  /** Observe accepted steering without consuming Mule's next control delivery. Requires run_tools. */
-  hasPendingSteer: (
+  /** Observe pending steers or person follow-ups without consuming them. Requires run_tools. */
+  hasPendingInput: (
     run: Pick<RunIdentityV0, "sessionId" | "workId">,
   ) => Effect.Effect<boolean, ExtensionStateError, ExtensionRead>;
   /**

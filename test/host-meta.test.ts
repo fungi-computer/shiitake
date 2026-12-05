@@ -106,6 +106,28 @@ it("selects the newest own pending prompt beyond the oldest-first page, includin
   }
 });
 
+it("keeps input-source attribution immutable on replay, independent of display authorship", async () => {
+  const { agent, close } = await openAgent({ schema: HostMeta });
+  try {
+    const app = agent.withMeta(ada, "app").session("source-replay");
+    const accepted = await app.send("Report", {
+      requestId: "same",
+      delivery: "followUp",
+    });
+    expect(
+      await app.send("Report", { requestId: "same", delivery: "followUp" }),
+    ).toEqual(accepted);
+    await expect(
+      agent
+        .withMeta(ada, "person")
+        .session("source-replay")
+        .send("Report", { requestId: "same", delivery: "followUp" }),
+    ).rejects.toMatchObject({ cause: "conflict" });
+  } finally {
+    await close();
+  }
+});
+
 it("stores the host's metadata beside a prompt and returns it on read", async () => {
   const { agent, drain, close } = await openAgent({ schema: HostMeta });
   try {

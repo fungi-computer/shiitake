@@ -1,3 +1,4 @@
+export { InputSourceSchema, type InputSource } from "./input-source.js";
 import { type CommandSettlement } from "@fungi.computer/session-wire";
 import { type Json as HostJson } from "@fungi.computer/session-wire/extensions";
 import type { BirdDogMail } from "@fungi.computer/bird-dog";

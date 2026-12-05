@@ -1,3 +1,4 @@
+import type { InputSource } from "../input-source.js";
 import type { SessionAgentEffect } from "@fungi.computer/session-wire/effect";
 
 import type { HostMetaOptions } from "@fungi.computer/session-wire/host-meta";
@@ -262,8 +263,13 @@ export type ShiitakeEffectOwner = SessionAgentEffect &
     /**
      * The same Agent whose prompts and operator lines carry `meta`, checked
      * against the host's metadata schema and stored beside each message.
+     * inputSource is a separate host attestation, defaulting to host. Only
+     * person-typed follow-ups release a live question; metadata cannot attest it.
      */
-    withMeta: (meta: Json) => SessionAgentEffect;
+    withMeta: (
+      meta: Json | undefined,
+      inputSource?: InputSource,
+    ) => SessionAgentEffect;
   }>;
 
 /** The tool call a restart interrupted, as Mule names it. */

@@ -1,3 +1,4 @@
+import { InputSourceSchema } from "../../input-source.js";
 import { ExtensionAdmissionOriginSchema } from "@fungi.computer/session-wire/origin";
 import { prepareExtensionStoreInTransaction } from "./extension-store.js";
 import {
@@ -136,7 +137,10 @@ const CommandAdmissionRowSchema = Schema.Struct({
  * (`user`), or one rostered extension with its correlation.
  */
 export const AdmissionOriginSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("user") }),
+  Schema.Struct({
+    kind: Schema.Literal("user"),
+    via: Schema.optionalKey(InputSourceSchema),
+  }),
   ExtensionAdmissionOriginSchema,
 ]);
 /** Durable producer tag stored with every accepted command. */
@@ -792,9 +796,13 @@ function parseCommandAdmissionRow(raw: RawRow): StoredCommandAdmission {
       "Stored command admission columns disagree with its data",
     );
 
+  const userOrigin: AdmissionOrigin =
+    entry.inputSource === undefined
+      ? { kind: "user" }
+      : { kind: "user", via: entry.inputSource };
   const origin = decodeAdmissionOrigin(
     row.origin_kind === "user"
-      ? { kind: "user" }
+      ? userOrigin
       : {
           kind: "extension",
           extensionId: row.origin_id,
@@ -1116,14 +1124,32 @@ function readPendingSessionControls(
     .map(parseCommandAdmissionRow);
 }
 
-/** Observe one pending steer without materializing or consuming its admission. */
-export function hasPendingSessionSteer(
+/** Observe steers and person follow-ups without consuming their admissions. */
+export function hasPendingSessionInput(
   owner: SqliteOwner,
   sessionId: string,
   workId: string,
 ): boolean {
   return (
-    readPendingSessionControls(owner, sessionId, "steer", workId, 1).length > 0
+    owner.sql
+      .exec(
+        `SELECT 1 FROM session_command_admissions AS a
+      WHERE a.session_id = ?
+        AND ((a.origin_kind = 'user'
+          AND json_extract(a.data_json, '$.inputSource') = 'person'
+          AND json_extract(a.data_json, '$.delivery') = 'followUp')
+          OR (json_extract(a.data_json, '$.delivery') = 'steer'
+            AND json_extract(a.data_json, '$.targetWorkId') = ?))
+        AND NOT EXISTS (
+          SELECT 1 FROM session_entries AS e
+           WHERE e.session_id = a.session_id AND e.work_id = a.work_id
+             AND e.type IN ('command', 'run_terminal', 'work_terminal')
+        )
+      LIMIT 1`,
+        sessionId,
+        workId,
+      )
+      .toArray().length > 0
   );
 }
 
@@ -1530,11 +1556,11 @@ export function deleteStoredSession(
 
 /**
  * The current marker covers Woodstock's application data and lifecycle tables.
- * A store marked 1 to 6 is upgraded in place by `store-migration.ts`, in the
+ * A store marked 1 to 7 is upgraded in place by `store-migration.ts`, in the
  * transaction that opens it; a store outside that range, or one this build
  * cannot read at all, needs explicit host custody and is never rewritten.
  */
-const currentWoodstockSchemaVersion = 7;
+const currentWoodstockSchemaVersion = 8;
 const oldestUpgradableWoodstockSchemaVersion = 1;
 const currentWoodstockProtocol = "shiitake.extension/v0";
 
@@ -4547,7 +4573,14 @@ export function acceptSessionCommandOwned(
     nextAdmissionSequence(owner, sessionId),
     input.requestId,
     commandFactId,
-    encodeStoredSessionEntry(withHostMeta(entry, meta)),
+    encodeStoredSessionEntry(
+      withHostMeta(
+        origin.kind === "user" && origin.via !== undefined
+          ? { ...entry, inputSource: origin.via }
+          : entry,
+        meta,
+      ),
+    ),
     now,
     origin.kind,
     origin.kind === "user" ? null : origin.extensionId,

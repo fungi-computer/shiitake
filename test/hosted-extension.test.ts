@@ -146,7 +146,7 @@ it("fails a prompt hook that reaches for Agent-only doors", async () => {
   }).define({
     prompt: (context, identity) =>
       context
-        .hasPendingSteer(identity)
+        .hasPendingInput(identity)
         .pipe(Effect.map(() => [{ name: "never", text: "never" }])),
   });
   await expect(hostAgentExtension(sender).prompt({ run })).rejects.toThrow(

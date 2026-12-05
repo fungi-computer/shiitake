@@ -1,3 +1,4 @@
+import type { InputSource } from "../input-source.js";
 import {
   runSessionPromise,
   toPromiseAgent,
@@ -105,6 +106,7 @@ export function toPromiseOwner(owner: ShiitakeEffectOwner): ShiitakeOwnerAgent {
       read: (sessionId: string) =>
         runShiitakeSync(owner.grants.read(sessionId)),
     }),
-    withMeta: (meta: Json) => toPromiseAgent(owner.withMeta(meta), address),
+    withMeta: (meta: Json | undefined, inputSource?: InputSource) =>
+      toPromiseAgent(owner.withMeta(meta, inputSource), address),
   });
 }

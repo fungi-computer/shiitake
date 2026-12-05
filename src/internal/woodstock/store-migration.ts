@@ -11,7 +11,7 @@ import {
 import { decodeStoredSessionEntry } from "./session-entry.js";
 
 /**
- * In-place upgrade of a Woodstock store from schema marker 1 to 6 to the
+ * In-place upgrade of a Woodstock store from schema marker 1 to 7 to the
  * current one. Every step keeps the person's Agents, Sessions and history; the
  * whole upgrade runs in the caller's transaction, so a store that cannot be
  * upgraded is left exactly as it was found.
@@ -27,6 +27,8 @@ import { decodeStoredSessionEntry } from "./session-entry.js";
  *   two Local tables nothing reads any more are dropped.
  * - 7: the Session-keyed conversation roster is dropped; a child's parent is
  *   the `createdBy` on its own Agent record.
+ * - 8: command entries may carry host-attested inputSource. Old records remain
+ *   unattributed, not person-typed; only the marker changes.
  *
  * The structural steps also look at the store's real shape, so they are
  * no-ops where they already hold.
