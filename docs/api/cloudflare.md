@@ -370,6 +370,7 @@ type CloudflareShiitakeTools = Readonly<{
   execution?: ExecutionOptions;
   access?: ToolAccess;
   recoverInterruptedTool?: ToolSource["recoverInterruptedTool"];
+  onToolSettled?: ToolSource["onToolSettled"];
 }>;
 ```
 

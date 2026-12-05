@@ -50,11 +50,15 @@ export function liftTools(
     sandbox: fromTypedSandbox(toolSource.sandbox),
     access: toolSource.access ?? {},
   };
+  const withSettlement =
+    toolSource.onToolSettled === undefined
+      ? tools
+      : { ...tools, onToolSettled: toolSource.onToolSettled };
   const recovering =
     toolSource.recoverInterruptedTool === undefined
-      ? tools
+      ? withSettlement
       : {
-          ...tools,
+          ...withSettlement,
           recoverInterruptedTool: liftRecovery(
             toolSource.recoverInterruptedTool,
           ),

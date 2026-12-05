@@ -137,6 +137,7 @@ export type CloudflareShiitakeTools = Readonly<{
    */
   access?: ToolAccess;
   recoverInterruptedTool?: ToolSource["recoverInterruptedTool"];
+  onToolSettled?: ToolSource["onToolSettled"];
 }>;
 
 /**
@@ -477,11 +478,15 @@ function configuredTools(
     sandbox: fromTypedSandbox(tools.sandbox),
     access: tools.access ?? {},
   };
+  const withSettlement =
+    tools.onToolSettled === undefined
+      ? configured
+      : { ...configured, onToolSettled: tools.onToolSettled };
   const withRecovery =
     tools.recoverInterruptedTool === undefined
-      ? configured
+      ? withSettlement
       : {
-          ...configured,
+          ...withSettlement,
           recoverInterruptedTool: liftRecovery(tools.recoverInterruptedTool),
         };
   return tools.execution === undefined

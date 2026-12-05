@@ -1,5 +1,17 @@
 # @fungi.computer/shiitake
 
+## 0.25.3
+
+### Patch Changes
+
+- Changes since 0.25.2:
+
+  - fix(hub): bound durable queues and history reads
+
+- Updated dependencies
+  - @fungi.computer/carrier@0.2.9
+  - @fungi.computer/seam@0.2.10
+
 ## 0.25.2
 
 ### Patch Changes

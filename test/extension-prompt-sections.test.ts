@@ -38,6 +38,7 @@ it("rebuilds named prompt sections for each model request and retains the exact 
   const faux = fauxModel([]);
   let rendered = 0;
   const submitted: string[] = [];
+  const settled: string[] = [];
   const extension = defineExtension({ id, version: "1.0.0" }).define({
     prompt: () =>
       Promise.resolve([
@@ -92,6 +93,21 @@ it("rebuilds named prompt sections for each model request and retains the exact 
         }),
     },
     tools: {
+      onToolSettled: ({ sessionId, toolCallId }) => {
+        const outcomes = fixture.owner.sql
+          .exec(
+            "SELECT data_json FROM session_entries WHERE session_id=? AND type='tool_outcome'",
+            sessionId,
+          )
+          .toArray();
+        expect(outcomes).toHaveLength(1);
+        expect(
+          JSON.parse(z.string().parse(outcomes[0]?.data_json)),
+        ).toMatchObject({
+          call: { id: toolCallId },
+        });
+        settled.push(toolCallId);
+      },
       sandbox: directSandbox(
         async (bindings) => (await bindings.note?.ping?.({})) ?? { ok: false },
       ),
@@ -105,6 +121,7 @@ it("rebuilds named prompt sections for each model request and retains the exact 
       text: "Ask note.",
     });
     await runtime.runNext();
+    expect(settled).toHaveLength(1);
     expect(submitted).toEqual([
       "Host policy.\n\n[extension:test-prompt-builder.guide]\nSection 1",
       "Host policy.\n\n[extension:test-prompt-builder.guide]\nSection 2",

@@ -123,6 +123,10 @@ export type ToolSourceEffect = Readonly<{
       call: InterruptedToolCall;
     }>,
   ) => Effect.Effect<string | undefined, ShiitakeError>;
+  /** Synchronous host cleanup after the tool outcome is durably recorded. */
+  onToolSettled?: (
+    input: Readonly<{ sessionId: string; toolCallId: string }>,
+  ) => void;
 }>;
 
 /** Effect-native owner for scheduling the opaque durable reconciler. */

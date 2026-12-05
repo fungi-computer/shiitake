@@ -90,6 +90,7 @@ type ToolSourceEffect = Readonly<{
   recoverInterruptedTool?: (
     input,
   ) => Effect.Effect<string | undefined, ShiitakeError>;
+  onToolSettled?: (input) => void;
 }>;
 ```
 

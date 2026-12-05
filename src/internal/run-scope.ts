@@ -426,7 +426,18 @@ export function runAcceptedCommand(
                 },
               });
             }
-            return recorder(event);
+            return recorder(event).pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  if (event.type === "tool_execution_end") {
+                    options.tools?.onToolSettled?.({
+                      sessionId: accepted.sessionId,
+                      toolCallId: event.call.id,
+                    });
+                  }
+                }),
+              ),
+            );
           };
           const input: MuleRunInput = {
             onUndrained: Effect.sync(() => {

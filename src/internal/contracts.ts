@@ -174,6 +174,10 @@ export type ToolSource = Readonly<{
       signal: AbortSignal;
     }>,
   ) => Promise<string | undefined>;
+  /** Synchronous host cleanup after the tool outcome is durably recorded. */
+  onToolSettled?: (
+    input: Readonly<{ sessionId: string; toolCallId: string }>,
+  ) => void;
 }>;
 
 /** Promise host for scheduling the opaque durable reconciler. */

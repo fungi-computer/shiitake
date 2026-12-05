@@ -220,6 +220,7 @@ type ToolSource = Readonly<{
   sandbox: Sandbox;
   access?: ToolAccess;
   recoverInterruptedTool?: (input) => Promise<string | undefined>;
+  onToolSettled?: (input) => void;
 }>;
 ```
 
