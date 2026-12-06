@@ -54,7 +54,10 @@ import type {
   ShiitakeEffectOptions,
   ToolSourceEffect,
 } from "./internal/effect-contracts.js";
-import { acquireInstructionPromise } from "./internal/instruction-acquisition.js";
+import {
+  acquireInstructionPromise,
+  rejectInstructions,
+} from "./internal/instruction-acquisition.js";
 import { adaptModelSource } from "./internal/model-acquisition.js";
 import { liftRedaction } from "./internal/redaction.js";
 import { decodeClientSessionId } from "@fungi.computer/session-wire/client-boundary";
@@ -509,12 +512,8 @@ function effectOptions(
         acquireInstructionPromise(
           (signal) =>
             options.instructions.load({ sessionId, commandId, signal }),
-          () =>
-            new ShiitakeError(
-              "instructions",
-              "rejected",
-              "Instruction acquisition failed",
-            ),
+          (cause) =>
+            rejectInstructions("Instruction acquisition failed", cause),
           track,
         ),
     },

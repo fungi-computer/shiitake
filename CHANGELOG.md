@@ -1,5 +1,13 @@
 # @fungi.computer/shiitake
 
+## 0.25.7
+
+### Patch Changes
+
+- Changes since 0.25.6:
+
+  - fix(hub): name the cause when agent instructions are rejected
+
 ## 0.25.6
 
 ### Patch Changes

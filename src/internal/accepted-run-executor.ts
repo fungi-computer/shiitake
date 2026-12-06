@@ -23,6 +23,7 @@ import {
   type RunCustody,
 } from "./run-scope.js";
 import { CompactionCommitError } from "./compaction/session-compaction.js";
+import { InstructionAcquisitionError } from "./instruction-acquisition.js";
 import { RedactionUnavailableError } from "./redaction.js";
 import type { ExtensionRuntime } from "./extension-runtime.js";
 import {
@@ -54,6 +55,7 @@ function failedDecision(error: ShiitakeError): WatchdogExecutionDecision {
   const diagnostic =
     error instanceof ToolSetupError ||
     error instanceof RunRejectedError ||
+    error instanceof InstructionAcquisitionError ||
     error instanceof CompactionCommitError ||
     error instanceof BrokenSessionError ||
     error instanceof RedactionUnavailableError

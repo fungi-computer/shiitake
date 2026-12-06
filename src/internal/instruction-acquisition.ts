@@ -16,6 +16,46 @@ function releaseLate(snapshot: ReleasableSnapshot): void {
   }
 }
 
+const safeDetail = /^[A-Za-z0-9 ,.:;()'_-]{1,120}$/;
+const tokenLike = /[A-Za-z0-9_-]{24,}/;
+
+/**
+ * One safe line naming why the host could not supply instructions. A host
+ * that throws a typed ShiitakeError names its own step in a fixed message;
+ * anything else is reduced to its error class. Messages that look like they
+ * carry a URL, token or payload are dropped.
+ */
+function instructionFailureDetail(cause: unknown): string {
+  if (
+    cause instanceof ShiitakeError &&
+    safeDetail.test(cause.message) &&
+    !tokenLike.test(cause.message)
+  )
+    return cause.message;
+  if (cause instanceof Error && /^[A-Za-z]{1,40}$/.test(cause.name))
+    return `host threw ${cause.name}`;
+  return "host threw a non-error value";
+}
+
+/** A rejected instruction load; `diagnostic` is safe to store with the run. */
+export class InstructionAcquisitionError extends ShiitakeError {
+  public readonly diagnostic: string;
+
+  constructor(message: string, cause?: unknown) {
+    super("instructions", "rejected", message, undefined, cause);
+    this.diagnostic = instructionFailureDetail(cause);
+  }
+}
+
+/** Build the rejection and keep the real cause in the redacted server log. */
+export function rejectInstructions(
+  message: string,
+  cause: unknown,
+): InstructionAcquisitionError {
+  reportCatchFailure("instruction-acquisition", cause);
+  return new InstructionAcquisitionError(message, cause);
+}
+
 /**
  * Adapt a host Promise while keeping an interrupted late result owned.
  *
@@ -28,7 +68,7 @@ function releaseLate(snapshot: ReleasableSnapshot): void {
  */
 export function acquireInstructionPromise<A extends ReleasableSnapshot>(
   load: (signal: AbortSignal) => Promise<A>,
-  failure: () => ShiitakeError,
+  failure: (cause: unknown) => ShiitakeError,
   track?: (pending: Promise<void>) => void,
 ): Effect.Effect<A, ShiitakeError> {
   return Effect.callback((resume, signal) => {
@@ -37,8 +77,8 @@ export function acquireInstructionPromise<A extends ReleasableSnapshot>(
     let loading: Promise<A>;
     try {
       loading = Promise.resolve(load(signal));
-    } catch {
-      resume(Effect.fail(failure()));
+    } catch (cause) {
+      resume(Effect.fail(failure(cause)));
       return;
     }
 
@@ -48,7 +88,7 @@ export function acquireInstructionPromise<A extends ReleasableSnapshot>(
         else resume(Effect.succeed(value));
       },
       (cause: unknown) => {
-        if (!signal.aborted) resume(Effect.fail(failure()));
+        if (!signal.aborted) resume(Effect.fail(failure(cause)));
         else reportCatchFailure("late-instruction-acquisition", cause);
       },
     );

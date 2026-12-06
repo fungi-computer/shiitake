@@ -26,16 +26,12 @@ import type {
   ShiitakeEffectOwner,
   ShiitakeEffectOptions,
 } from "./effect-contracts.js";
-import { acquireInstructionPromise } from "./instruction-acquisition.js";
+import {
+  acquireInstructionPromise,
+  rejectInstructions,
+} from "./instruction-acquisition.js";
 import { adaptModelSource } from "./model-acquisition.js";
 import { liftRedaction } from "./redaction.js";
-
-function boundary(
-  boundaryName: ConstructorParameters<typeof ShiitakeError>[0],
-  message: string,
-): ShiitakeError {
-  return new ShiitakeError(boundaryName, "rejected", message);
-}
 
 const identifier = Schema.String.pipe(
   Schema.check(Schema.isMinLength(1)),
@@ -270,7 +266,8 @@ function liftOptions(
         acquireInstructionPromise(
           (signal) =>
             options.instructions.load({ sessionId, commandId, signal }),
-          () => boundary("instructions", "Instruction acquisition failed"),
+          (cause) =>
+            rejectInstructions("Instruction acquisition failed", cause),
           track,
         ).pipe(
           Effect.flatMap((value) => {
