@@ -1,5 +1,14 @@
 # @fungi.computer/shiitake
 
+## 0.25.8
+
+### Patch Changes
+
+- Changes since 0.25.7:
+
+  - fix(hub): say the App list is unavailable and store only fixed failure
+    details
+
 ## 0.25.7
 
 ### Patch Changes

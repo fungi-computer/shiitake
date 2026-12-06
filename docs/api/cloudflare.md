@@ -340,6 +340,138 @@ Route an authenticated client request through the host's routes, then the owner.
 DurableObject.fetch;
 ```
 
+---
+
+### InstructionStepError
+
+A fixed instruction failure a host names itself. `diagnostic` is the only text
+of a host failure that reaches the stored run reason, so only code that writes
+the message as a fixed string may build one.
+
+#### Extends
+
+- `ShiitakeError`
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new InstructionStepError(diagnostic, cause?): InstructionStepError;
+```
+
+###### Parameters
+
+| Parameter    | Type                                                      |
+| ------------ | --------------------------------------------------------- |
+| `diagnostic` | [`InstructionStepDiagnostic`](#instructionstepdiagnostic) |
+| `cause?`     | `unknown`                                                 |
+
+###### Returns
+
+[`InstructionStepError`](#instructionsteperror)
+
+###### Overrides
+
+```ts
+ShiitakeError.constructor;
+```
+
+#### Properties
+
+##### boundary
+
+```ts
+readonly boundary:
+  | "contract"
+  | "extensions"
+  | "instructions"
+  | "model"
+  | "runtime"
+  | "store"
+  | "tools";
+```
+
+Boundary that rejected the operation.
+
+###### Inherited from
+
+```ts
+ShiitakeError.boundary;
+```
+
+##### requestId?
+
+```ts
+readonly optional requestId?: string;
+```
+
+Request identity recoverable when a send may have reached the owner.
+
+###### Inherited from
+
+```ts
+ShiitakeError.requestId;
+```
+
+##### \_tag
+
+```ts
+readonly _tag: "ShiitakeError";
+```
+
+Stable runtime tag for typed Shiitake failures.
+
+###### Inherited from
+
+```ts
+ShiitakeError._tag;
+```
+
+##### cause
+
+```ts
+readonly cause:
+  | "closed"
+  | "conflict"
+  | "incompatible"
+  | "invalid"
+  | "rejected"
+  | "unavailable"
+  | "state_reset_required"
+  | "storage_pressure"
+  | "archived"
+  | "secret_in_prompt";
+```
+
+Safe category describing why it was rejected.
+
+###### Inherited from
+
+```ts
+ShiitakeError.cause;
+```
+
+##### underlying?
+
+```ts
+readonly optional underlying?: unknown;
+```
+
+Original cause retained only for server-side diagnosis.
+
+###### Inherited from
+
+```ts
+ShiitakeError.underlying;
+```
+
+##### diagnostic
+
+```ts
+readonly diagnostic: InstructionStepDiagnostic;
+```
+
 ## Type Aliases
 
 ### CloudflareShiitakeState
@@ -480,6 +612,17 @@ type CloudflareShiitake = ShiitakeOwnerAgent &
 ```
 
 Cloudflare host lifecycle; alarm forwarding stays outside the neutral client.
+
+---
+
+### InstructionStepDiagnostic
+
+```ts
+type InstructionStepDiagnostic =
+  "Channel binding is unavailable" | "Instruction step failed: channel binding";
+```
+
+The closed list of fixed failures a host may name for instruction loading.
 
 ---
 

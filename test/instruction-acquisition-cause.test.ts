@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import {
   acquireInstructionPromise,
   InstructionAcquisitionError,
+  InstructionStepError,
   rejectInstructions,
 } from "../src/internal/instruction-acquisition.js";
 
@@ -25,19 +26,15 @@ async function diagnosticFor(cause: Error | string): Promise<string> {
 
 const secret = "sk-live-abcdefghijklmnopqrstuvwxyz0123456789";
 
-it("keeps the host's named step as the stored diagnostic", async () => {
+it("stores the fixed diagnostic a host names with InstructionStepError", async () => {
   expect(
     await diagnosticFor(
-      new ShiitakeError(
-        "instructions",
-        "rejected",
-        "Channel binding is unavailable",
-      ),
+      new InstructionStepError("Channel binding is unavailable"),
     ),
   ).toBe("Channel binding is unavailable");
 });
 
-it("reduces an arbitrary host error to its class, never its message", async () => {
+it("never stores a host error's message, only its class", async () => {
   const diagnostic = await diagnosticFor(
     new TypeError(`bad value https://x.test/?token=${secret}`),
   );
@@ -45,10 +42,10 @@ it("reduces an arbitrary host error to its class, never its message", async () =
   expect(diagnostic).not.toContain(secret);
 });
 
-it("drops a typed message that looks like it carries a token or URL", async () => {
+it("does not trust a plain ShiitakeError's message either", async () => {
   expect(
     await diagnosticFor(
-      new ShiitakeError("instructions", "rejected", `failed ${secret}`),
+      new ShiitakeError("instructions", "rejected", "short plain remote text"),
     ),
   ).toBe("host threw ShiitakeError");
 });

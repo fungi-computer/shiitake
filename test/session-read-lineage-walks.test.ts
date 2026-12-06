@@ -142,7 +142,8 @@ it("a fixed public page and compacted context do not materialize the Session's g
   if (smallHistorical === undefined || largeHistorical === undefined)
     throw new Error("Missing historical materialization measurements");
   expect(largeHistorical).toBeLessThanOrEqual(smallHistorical + 16_384);
-});
+  // Writing 3,300 turns is CPU work that exceeds the 5s default on a loaded runner.
+}, 60_000);
 
 it("an older model preference stays readable below the shared compaction and page floor", () => {
   const fixture = createNativeSqliteOwnerFixture();

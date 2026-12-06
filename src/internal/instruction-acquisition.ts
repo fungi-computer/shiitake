@@ -16,22 +16,27 @@ function releaseLate(snapshot: ReleasableSnapshot): void {
   }
 }
 
-const safeDetail = /^[A-Za-z0-9 ,.:;()'_-]{1,120}$/;
-const tokenLike = /[A-Za-z0-9_-]{24,}/;
+/** The closed list of fixed failures a host may name for instruction loading. */
+export type InstructionStepDiagnostic =
+  "Channel binding is unavailable" | "Instruction step failed: channel binding";
 
 /**
- * One safe line naming why the host could not supply instructions. A host
- * that throws a typed ShiitakeError names its own step in a fixed message;
- * anything else is reduced to its error class. Messages that look like they
- * carry a URL, token or payload are dropped.
+ * A fixed instruction failure a host names itself. `diagnostic` is the only
+ * text of a host failure that reaches the stored run reason, so only code
+ * that writes the message as a fixed string may build one.
  */
+export class InstructionStepError extends ShiitakeError {
+  public readonly diagnostic: InstructionStepDiagnostic;
+
+  constructor(diagnostic: InstructionStepDiagnostic, cause?: unknown) {
+    super("instructions", "rejected", diagnostic, undefined, cause);
+    this.diagnostic = diagnostic;
+  }
+}
+
+/** The safe line stored for a host failure; a host error's message is never used. */
 function instructionFailureDetail(cause: unknown): string {
-  if (
-    cause instanceof ShiitakeError &&
-    safeDetail.test(cause.message) &&
-    !tokenLike.test(cause.message)
-  )
-    return cause.message;
+  if (cause instanceof InstructionStepError) return cause.diagnostic;
   if (cause instanceof Error && /^[A-Za-z]{1,40}$/.test(cause.name))
     return `host threw ${cause.name}`;
   return "host threw a non-error value";

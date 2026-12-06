@@ -73,6 +73,10 @@ import {
   type SessionInboxChanges,
 } from "./internal/woodstock/index.js";
 
+export {
+  InstructionStepError,
+  type InstructionStepDiagnostic,
+} from "./internal/instruction-acquisition.js";
 export type { SessionInboxChanges } from "./internal/woodstock/index.js";
 export type {
   ColdSessionPage,
