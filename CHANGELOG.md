@@ -1,5 +1,14 @@
 # @fungi.computer/shiitake
 
+## 0.25.11
+
+### Patch Changes
+
+- Changes since 0.25.10:
+
+  - fix(hub): migrate older connector receipts and keep readable Apps
+  - fix(shiitake): name why tool setup failed and keep readable connectors
+
 ## 0.25.10
 
 ### Patch Changes

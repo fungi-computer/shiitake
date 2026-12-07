@@ -8,9 +8,13 @@ import {
   type MuleRunInput,
   type MuleTool,
 } from "@fungi.computer/mule/effect";
-import type {
-  ModuleRegistration,
-  CapabilitySession,
+import {
+  MyceliumClosedError,
+  MyceliumDefinitionError,
+  MyceliumSourceError,
+  type MyceliumError,
+  type ModuleRegistration,
+  type CapabilitySession,
 } from "@fungi.computer/mycelium";
 import { make as makeMycelium } from "@fungi.computer/mycelium/effect";
 import * as Effect from "effect/Effect";
@@ -149,20 +153,58 @@ function acquireRunModel(
   });
 }
 
-const toolSetupMessages = {
-  missing: "Instruction capabilities have no tool runtime",
-  runtime: "Tool runtime failed",
-  lease: "Tool lease failed",
+/**
+ * Closed reasons tool setup can fail, each safe to store with the run. The
+ * Session's thread maps each to a plain sentence; foreign text never enters.
+ */
+const toolSetupReasons = {
+  missing: "no-tool-runtime",
+  runtime: "runtime-invalid",
+  connectorsUnavailable: "connectors-unavailable",
+  computerUnavailable: "computer-unavailable",
+  sourceUnavailable: "source-unavailable",
+  sourceChanging: "source-changing",
+  closed: "runtime-closed",
+  invalid: "tools-invalid",
+  other: "lease-failed",
 } as const;
 
-/** Closed setup phases owned here; foreign error messages never define them. */
+/** One closed tool-setup reason. */
+export type ToolSetupReason = keyof typeof toolSetupReasons;
+
+/** Name the closed reason for a Mycelium failure; its own text is never used. */
+function leaseReason(error: MyceliumError): ToolSetupReason {
+  if (error instanceof MyceliumSourceError) {
+    if (error.phase === "stale") return "sourceChanging";
+    // Closed map from the source's own id; foreign text is never read.
+    if (error.sourceId?.startsWith("hub-agent-connectors") === true)
+      return "connectorsUnavailable";
+    if (error.sourceId?.startsWith("agent-computers") === true)
+      return "computerUnavailable";
+    return "sourceUnavailable";
+  }
+  if (error instanceof MyceliumClosedError) return "closed";
+  if (error instanceof MyceliumDefinitionError) return "invalid";
+  return "other";
+}
+
+/** Closed setup reasons owned here; the foreign error stays as `underlying`. */
 export class ToolSetupError extends ShiitakeError {
-  constructor(private readonly phase: keyof typeof toolSetupMessages) {
-    super("runtime", "rejected", toolSetupMessages[phase]);
+  constructor(
+    private readonly reason: ToolSetupReason,
+    underlying?: MyceliumError,
+  ) {
+    super(
+      "tools",
+      "unavailable",
+      toolSetupReasons[reason],
+      undefined,
+      underlying,
+    );
   }
 
   get diagnostic(): string {
-    return toolSetupMessages[this.phase];
+    return toolSetupReasons[this.reason];
   }
 }
 
@@ -259,11 +301,11 @@ function acquiredTools(
         : { ...runtimeOptions, execution: toolSource.execution },
     ).pipe(
       Effect.provideService(Scope.Scope, toolScope),
-      Effect.mapError(() => new ToolSetupError("runtime")),
+      Effect.mapError((error) => new ToolSetupError("runtime", error)),
     );
     const lease = yield* runtime.acquire().pipe(
       Effect.provideService(Scope.Scope, toolScope),
-      Effect.mapError(() => new ToolSetupError("lease")),
+      Effect.mapError((error) => new ToolSetupError(leaseReason(error), error)),
     );
     return [lease.executeTool, ...lease.tools];
   });

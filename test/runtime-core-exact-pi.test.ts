@@ -207,11 +207,12 @@ it("acquires tool sources for the addressed Session of each run", async () => {
 });
 
 it.each([
-  {
-    phase: "missing",
-    message: "Instruction capabilities have no tool runtime",
-  },
-  { phase: "runtime", message: "Tool runtime failed" },
+  { phase: "missing", message: "no-tool-runtime" },
+  { phase: "runtime", message: "runtime-invalid" },
+  { phase: "source-unavailable", message: "source-unavailable" },
+  { phase: "connectors-unavailable", message: "connectors-unavailable" },
+  { phase: "computer-unavailable", message: "computer-unavailable" },
+  { phase: "source-changing", message: "source-changing" },
 ] as const)(
   "records a closed $phase tool-setup refusal before model dispatch",
   async ({ phase, message }) => {
@@ -256,7 +257,33 @@ it.each([
             ...options,
             tools: { ...tools, execution: { timeoutMs: -1 } },
           }
-        : options,
+        : phase !== "missing"
+          ? {
+              ...options,
+              tools: {
+                ...tools,
+                sources: [
+                  {
+                    id:
+                      phase === "connectors-unavailable"
+                        ? "hub-agent-connectors"
+                        : phase === "computer-unavailable"
+                          ? "agent-computers"
+                          : "fixture-source",
+                    acquire: ({ invalidate }) => {
+                      if (phase !== "source-changing")
+                        return Promise.reject(new Error("host-private detail"));
+                      invalidate();
+                      return Promise.resolve({
+                        snapshot: { version: "v", modules: [] },
+                        release: () => Promise.resolve(),
+                      });
+                    },
+                  },
+                ],
+              },
+            }
+          : options,
     );
     try {
       const session = agent.session("setup-failure");
@@ -266,7 +293,7 @@ it.each([
         expect.objectContaining({
           commandId: accepted.commandId,
           outcome: "failed",
-          diagnostic: `runtime:rejected: ${message}`,
+          diagnostic: `tools:unavailable: ${message}`,
         }),
       );
       expect(modelCalls).toBe(0);
@@ -276,6 +303,51 @@ it.each([
     }
   },
 );
+
+it("completes a resumed turn when a tool source changes once while acquiring", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const runtime = createCompatibilityRuntimeHost();
+  const { tools, ...dependencies } = compatibilityRunDependencies();
+  let acquisitions = 0;
+  const agent = await Shiitake.make({
+    ...dependencies,
+    store: fixture.owner,
+    runtime: runtime.runtime,
+    tools: {
+      ...tools,
+      sources: [
+        {
+          id: "changing-source",
+          acquire: ({ invalidate }) => {
+            acquisitions += 1;
+            if (acquisitions === 1) invalidate();
+            return Promise.resolve({
+              snapshot: { version: `v${String(acquisitions)}`, modules: [] },
+              release: () => Promise.resolve(),
+            });
+          },
+        },
+      ],
+    },
+  });
+  try {
+    const session = agent.session("resumed-goal");
+    const accepted = await session.send("Resume the goal", {
+      delivery: "followUp",
+    });
+    await runtime.runNext();
+    expect((await session.read()).terminals).toContainEqual(
+      expect.objectContaining({
+        commandId: accepted.commandId,
+        outcome: "completed",
+      }),
+    );
+    expect(acquisitions).toBe(2);
+  } finally {
+    await agent.close();
+    fixture.close();
+  }
+});
 
 it("projects failed capability acquisition through public watch and cold reopen", async () => {
   const directory = await mkdtemp(
@@ -347,7 +419,7 @@ it("projects failed capability acquisition through public watch and cold reopen"
         {
           commandId: accepted.commandId,
           outcome: "failed",
-          diagnostic: "runtime:rejected: Tool lease failed",
+          diagnostic: "tools:unavailable: source-unavailable",
         },
       ];
       await runtime.runNext();
