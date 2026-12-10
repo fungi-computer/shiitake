@@ -1,4 +1,9 @@
-import type { MuleRunOutcome } from "@fungi.computer/mule/effect";
+import {
+  supplierCause,
+  supplierCauseSentence,
+  type MuleRunOutcome,
+  type SupplierCause,
+} from "@fungi.computer/mule/effect";
 
 /** Observations, not a classification of arbitrary provider error text. */
 export type UnavailableRunReason = Readonly<{
@@ -25,8 +30,21 @@ export function unavailableRunReason(
   );
 }
 
+/** The classified supplier cause on a failed run, never an unclassified one. */
+export function runSupplierCause(
+  run: MuleRunOutcome,
+): SupplierCause | undefined {
+  const failure = run.message.modelFailure;
+  if (failure === undefined) return undefined;
+  const cause = supplierCause(failure.cause);
+  return cause.kind === "unknown" ? undefined : cause;
+}
+
 export function returnedFailureReason(run: MuleRunOutcome): string {
-  // Pi errorMessage can contain raw SDK messages and response bodies.
+  // The cause is a closed kind plus a numeric status. Pi errorMessage can
+  // contain raw SDK messages and response bodies, so it is never read.
+  const cause = runSupplierCause(run);
+  if (cause !== undefined) return supplierCauseSentence(cause);
   return unavailableRunReason({
     runId: run.run.value,
     provider: run.message.provider,

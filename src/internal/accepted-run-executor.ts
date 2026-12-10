@@ -13,7 +13,10 @@ import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
 import type { RunIdentityV0 } from "../extensions.js";
 import type { ShiitakeEffectOptions } from "./effect-contracts.js";
 import { publishOwnerObservation } from "./observation-kernel.js";
-import { returnedFailureReason } from "./run-failure-reason.js";
+import {
+  returnedFailureReason,
+  runSupplierCause,
+} from "./run-failure-reason.js";
 import { coreProtocolDigest } from "./extension-roster.js";
 import {
   runAcceptedCommand,
@@ -217,11 +220,24 @@ export function executeAcceptedRun(
         return { kind: "completed" as const };
       case "cancelled":
         return { kind: "cancelled" as const };
-      case "failed":
+      case "failed": {
+        const supplier = runSupplierCause(run);
+        if (supplier !== undefined)
+          yield* Effect.logError("shiitake_model_failed").pipe(
+            Effect.annotateLogs({
+              workId: job.jobId,
+              runId: run.run.value,
+              supplier: supplier.kind,
+              ...(supplier.status !== undefined && {
+                status: String(supplier.status),
+              }),
+            }),
+          );
         return {
           kind: "failed" as const,
           reason: failureReason ?? returnedFailureReason(run),
         };
+      }
     }
   }).pipe(
     Effect.catch((error) =>
