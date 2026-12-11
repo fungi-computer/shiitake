@@ -564,18 +564,18 @@ try {
       `${endpoint}/target/lost-wake/__witness/state`,
     );
     const state = await response.json();
-    return state.jobs.length === 2 &&
-      state.jobs.every((job) => job.state === "settled") &&
+    // Settled retention deletes a Job once every settled-record consumer has
+    // read it, so a drained owner holds no unsettled Job and no armed alarm.
+    return state.jobs.every((job) => job.state === "settled") &&
       state.alarm === null
       ? state
       : false;
   }, "settled owner disarms after request-free recovery");
+  // The two commands' completed outcomes are proved by the Session terminals
+  // below; any Job the retention pass has not yet deleted must agree.
   assert.deepEqual(
-    finalState.jobs.map(({ state, outcome }) => ({ state, outcome })),
-    [
-      { state: "settled", outcome: "completed" },
-      { state: "settled", outcome: "completed" },
-    ],
+    finalState.jobs.filter(({ outcome }) => outcome !== "completed"),
+    [],
   );
   assert.equal(finalState.cancellations, 0);
   const snapshotResponse = await fetchTarget(
