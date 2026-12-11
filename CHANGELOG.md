@@ -1,5 +1,13 @@
 # @fungi.computer/shiitake
 
+## 0.25.25
+
+### Patch Changes
+
+- Updated dependencies
+  - @fungi.computer/agar@0.40.5
+  - @fungi.computer/session-wire@0.0.22
+
 ## 0.25.24
 
 ### Patch Changes
