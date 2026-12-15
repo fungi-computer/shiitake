@@ -173,7 +173,10 @@ it("derives the selected lineage's first prompt by bounded reads, even across br
       sessionId,
       entryId: root.id,
     });
-    expect(title()).toBeUndefined();
+    expect(title()).toBe("");
+    expect(
+      woodstock.readStoredSessionSummary(fixture.owner, sessionId)?.hasContent,
+    ).toBe(true);
     prompt("second branch");
     expect(title()).toBe("second branch");
     woodstock.selectSessionBranch(fixture.owner, {

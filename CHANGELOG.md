@@ -1,5 +1,13 @@
 # @fungi.computer/shiitake
 
+## 0.25.39
+
+### Patch Changes
+
+- Changes since 0.25.38:
+
+  - fix(spore): preserve saved work and newer builds
+
 ## 0.25.38
 
 ### Patch Changes

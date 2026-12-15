@@ -80,7 +80,83 @@ it("replays Session creation by request ID after the SQLite owner reopens", () =
   }
 });
 
-it("pages saved conversations past empty summaries without writing to the store", () => {
+it("distinguishes authored content and accepted work from a newly opened Session", () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  try {
+    Effect.runSync(prepareWoodstockSchema(fixture.owner));
+    const empty = woodstock.createStoredSession(
+      fixture.owner,
+      "untouched-session",
+      admitWithoutCheck.admitNew,
+    );
+    expect(
+      woodstock.readStoredSessionSummary(fixture.owner, empty),
+    ).toMatchObject({
+      title: "",
+      hasContent: false,
+    });
+    woodstock.setSessionTitle(fixture.owner, empty, "Plan for later");
+    expect(
+      woodstock.readStoredSessionSummary(fixture.owner, empty),
+    ).toMatchObject({
+      title: "Plan for later",
+      hasContent: true,
+    });
+    woodstock.setSessionTitle(fixture.owner, empty, null);
+    expect(
+      woodstock.readStoredSessionSummary(fixture.owner, empty),
+    ).toMatchObject({ hasContent: false });
+    const used = "blank-title-conversation";
+    const root = woodstock.setSessionModelPreference(fixture.owner, used, null);
+    woodstock.appendSessionEntry(fixture.owner, {
+      sessionId: used,
+      id: sessionIds.fact.generate(),
+      entry: commandEntry("Retained prompt"),
+    });
+    woodstock.selectSessionBranch(fixture.owner, {
+      sessionId: used,
+      entryId: root.id,
+    });
+    expect(
+      woodstock.readStoredSessionSummary(fixture.owner, used),
+    ).toMatchObject({
+      title: "",
+      hasContent: true,
+    });
+    const queued = "accepted-before-first-run";
+    const admission = admitStoredCommand(fixture.owner, queued, {
+      type: "prompt",
+      requestId: "waiting-prompt",
+      text: "Keep queued work",
+      delivery: "followUp",
+    });
+    expect(
+      woodstock.readStoredSessionSummary(fixture.owner, queued),
+    ).toMatchObject({
+      title: "",
+      hasContent: true,
+    });
+    expect(
+      woodstock.acceptSessionCancellation(
+        fixture.owner,
+        queued,
+        admission.command.id,
+        () => ({ state: "idle" }),
+        () => ({ status: "recorded" }),
+        true,
+      ),
+    ).toMatchObject({ delivery: "new", active: false });
+    expect(
+      woodstock.readStoredSessionSummary(fixture.owner, queued),
+    ).toMatchObject({
+      hasContent: true,
+    });
+  } finally {
+    fixture.close();
+  }
+});
+
+it("pages saved Session facts including untouched rows without writing to the store", () => {
   const fixture = createNativeSqliteOwnerFixture();
   try {
     Effect.runSync(prepareWoodstockSchema(fixture.owner));
@@ -100,10 +176,17 @@ it("pages saved conversations past empty summaries without writing to the store"
       fixture.owner.sql.exec("SELECT total_changes() AS count").one().count;
     const before = changes();
     const first = woodstock.readStoredSessionFactPage(fixture.owner);
-    expect(first.sessions.map(({ sessionId }) => sessionId)).toEqual([
-      "conversation-000",
-    ]);
+    expect(first.sessions).toHaveLength(200);
+    expect(
+      first.sessions
+        .filter((row) => row.kind === "session" && row.hasContent)
+        .map(({ sessionId }) => sessionId),
+    ).toEqual(["conversation-000"]);
     expect(first.sessions[0]).toMatchObject({ kind: "session" });
+    expect(first.sessions[1]).toMatchObject({
+      kind: "session",
+      hasContent: false,
+    });
     expect(first.next).toBe("conversation-199");
     const second = woodstock.readStoredSessionFactPage(
       fixture.owner,

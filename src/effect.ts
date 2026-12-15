@@ -102,9 +102,11 @@ export type {
 } from "./internal/woodstock/index.js";
 
 /**
- * Enumerate saved conversations' stored facts in bounded pages, for readers
+ * Enumerate stored Sessions in bounded pages, including untouched rows, for readers
  * that hold only the store. Run status is not stored; use the Agent's
- * `listSessions` for it. An unreadable Session is its own `unavailable` row.
+ * `listSessions` for it. `hasContent` distinguishes saved user work from an
+ * untouched Session; hosts also consider their client drafts before hiding one.
+ * An unreadable Session is its own `unavailable` row.
  */
 export function readSessionSummaries(owner: SqliteOwner, after?: string) {
   return readSessionFactPage(owner, after);

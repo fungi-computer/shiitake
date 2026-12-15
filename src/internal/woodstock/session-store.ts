@@ -257,6 +257,8 @@ export type StoredSessionSummary = Readonly<{
   createdAt: number;
   updatedAt: number;
   title: string;
+  /** Authored conversation, a chosen title or accepted work exists; startup settings do not count. */
+  hasContent: boolean;
 }>;
 
 /** One persisted conversation's stored facts, or a row that could not be read. */
@@ -354,9 +356,9 @@ export function readStoredSessionSummary(
   if (user._tag === "Failure")
     throw unavailable("Stored Session title is invalid");
   return Object.freeze({
-    createdAt: decoded.success.created_at,
-    updatedAt: decoded.success.updated_at,
+    ...derived,
     title: user.success.title,
+    hasContent: derived.hasContent || user.success.title.length > 0,
   });
 }
 
@@ -484,11 +486,31 @@ function readDerivedSessionSummary(
   owner: SqliteOwner,
   sessionId: string,
   row: Schema.Schema.Type<typeof SessionSummaryRowSchema>,
-): StoredSessionSummary | undefined {
+): StoredSessionSummary {
+  const hasContent =
+    owner.sql
+      .exec(
+        `SELECT 1 FROM session_entries
+      WHERE session_id = ? AND
+        type IN ('command', 'message', 'cancellation', 'run_terminal', 'work_terminal')
+      LIMIT 1`,
+        sessionId,
+      )
+      .toArray().length > 0 ||
+    owner.sql
+      .exec(
+        "SELECT 1 FROM session_command_admissions WHERE session_id = ? LIMIT 1",
+        sessionId,
+      )
+      .toArray().length > 0;
+  const facts = {
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    hasContent,
+  };
   if (row.leaf_id === null)
     return Object.freeze({
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
+      ...facts,
       title: "",
     });
 
@@ -507,10 +529,9 @@ function readDerivedSessionSummary(
       : readEntryRow(owner, sessionId, candidateId)?.entry;
   const firstPrompt =
     candidate === undefined ? undefined : promptCommand(candidate);
-  if (firstPrompt === undefined) return undefined;
+  if (firstPrompt === undefined) return Object.freeze({ ...facts, title: "" });
   return Object.freeze({
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    ...facts,
     title: Array.from(
       !isPromptParts(firstPrompt.message.content)
         ? firstPrompt.message.content
