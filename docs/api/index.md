@@ -144,6 +144,8 @@ Synchronous SQL and transactions held by the surrounding runtime.
 ```ts
 type ModelAcquisition = Readonly<{
   model: Model<Api>;
+  preference?: ModelPreference;
+  refusal?: ShiitakeError;
   stream?: MuleStreamFunction;
   retryable: (message) => boolean;
   retryAfterMs?: (message) => number | undefined;

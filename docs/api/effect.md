@@ -37,6 +37,8 @@ Effect-native host composition with addressed mail kept off Session.
 ```ts
 type ModelAcquisitionEffect = Readonly<{
   model: Model<Api>;
+  preference?: ModelPreference;
+  refusal?: ShiitakeError;
   stream?: MuleStreamFunction;
   retryAfterMs?: (message) => number | undefined;
   retryable: (message) => boolean;

@@ -86,6 +86,8 @@ function asEffectAcquisition(
   let shared: Pick<
     ModelAcquisitionEffect,
     | "model"
+    | "preference"
+    | "refusal"
     | "release"
     | "failureReason"
     | "providerError"
@@ -96,6 +98,10 @@ function asEffectAcquisition(
     release,
     retryable: acquisition.retryable,
   };
+  if (acquisition.preference !== undefined)
+    shared = { ...shared, preference: acquisition.preference };
+  if (acquisition.refusal !== undefined)
+    shared = { ...shared, refusal: acquisition.refusal };
   if (acquisition.failureReason !== undefined)
     shared = { ...shared, failureReason: acquisition.failureReason };
   if (acquisition.providerError !== undefined)

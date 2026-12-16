@@ -1,3 +1,4 @@
+import { readEffectiveModel } from "./effective-model.js";
 import type { InputSource } from "../input-source.js";
 import { nanoid } from "@fungi.computer/cairn";
 import { parseModelPreference } from "@fungi.computer/session-wire/model-preference";
@@ -596,6 +597,12 @@ export function openCoordinator(
         ),
       ),
       modelPreference: Object.freeze({
+        effective: sessionOwnerOperation(runtime, sessionId, (decoded) => ({
+          sessionId: decoded,
+          preference: readSessionModelPreference(options.store, decoded),
+        })).pipe(
+          Effect.flatMap((input) => readEffectiveModel(options.model, input)),
+        ),
         read: sessionOwnerOperation(runtime, sessionId, (decoded) =>
           readSessionModelPreference(options.store, decoded),
         ),

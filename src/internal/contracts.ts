@@ -1,3 +1,4 @@
+import type { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import type { InputSource } from "../input-source.js";
 import type { HostMetaOptions } from "@fungi.computer/session-wire/host-meta";
 import type { SessionAgent } from "@fungi.computer/session-wire";
@@ -69,6 +70,10 @@ export type SqliteOwner = Omit<WatchdogSqliteOwner, "sql"> &
 export type ModelAcquisition = Readonly<{
   /** Exact Pi model selected for this run. */
   model: Model<Api>;
+  /** Effective public selection, including host-inherited effort when present. */
+  preference?: ModelPreference;
+  /** A host admission refusal, retained so metadata reads cannot expose its placeholder model. */
+  refusal?: ShiitakeError;
   /** Optional explicit Pi stream function for custom providers and tests. */
   stream?: MuleStreamFunction;
   /** Typed retry decision for this door's exact message; unknown means false. */

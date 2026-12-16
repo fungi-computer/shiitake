@@ -3,6 +3,30 @@ import * as Schema from "effect/Schema";
 
 import { ModelPreferenceSchema } from "@fungi.computer/session-wire/model-preference";
 import type { ModelPreference } from "@fungi.computer/session-wire/model-preference";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
+
+/** Project an acquired public identity and inherited effort through the wire contract. */
+export function selectedModelPreference(
+  identity: Pick<ModelPreference, "providerId" | "modelId">,
+  reasoning: ModelPreference["reasoning"],
+): ModelPreference {
+  try {
+    let preference: ModelPreference = {
+      providerId: identity.providerId,
+      modelId: identity.modelId,
+    };
+    if (reasoning !== undefined) preference = { ...preference, reasoning };
+    return Schema.decodeUnknownSync(ModelPreferenceSchema)(preference);
+  } catch (cause) {
+    throw new ShiitakeError(
+      "model",
+      "invalid",
+      "The selected model identity is invalid.",
+      undefined,
+      cause,
+    );
+  }
+}
 
 /** JSON Schema generated from the Session wire's maintained model preference schema. */
 export const modelPreferenceJsonSchema = JsonSchema.toDocumentDraft07(

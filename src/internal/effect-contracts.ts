@@ -47,6 +47,10 @@ import type { ModelPreference } from "@fungi.computer/session-wire/model-prefere
 export type ModelAcquisitionEffect = Readonly<{
   /** Exact Pi model selected for this run. */
   model: Model<Api>;
+  /** Effective public selection, including host-inherited effort when present. */
+  preference?: ModelPreference;
+  /** A host admission refusal, retained so metadata reads cannot expose its placeholder model. */
+  refusal?: ShiitakeError;
   /** Optional explicit Pi stream function for custom providers and tests. */
   stream?: MuleStreamFunction;
   /** Provider’s bounded Retry-After for a clean HTTP refusal, if reported. */

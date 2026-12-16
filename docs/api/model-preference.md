@@ -21,6 +21,34 @@ schema.
 
 ## Functions
 
+### selectedModelPreference()
+
+```ts
+function selectedModelPreference(identity, reasoning): object;
+```
+
+Project an acquired public identity and inherited effort through the wire
+contract.
+
+#### Parameters
+
+| Parameter   | Type                                                                                    |
+| ----------- | --------------------------------------------------------------------------------------- |
+| `identity`  | `Pick`\<`ModelPreference`, `"providerId"` \| `"modelId"`\>                              |
+| `reasoning` | `"minimal"` \| `"low"` \| `"medium"` \| `"high"` \| `"xhigh"` \| `"max"` \| `undefined` |
+
+#### Returns
+
+`object`
+
+| Name         | Type                                                                     |
+| ------------ | ------------------------------------------------------------------------ |
+| `providerId` | `string`                                                                 |
+| `modelId`    | `string`                                                                 |
+| `reasoning?` | `"minimal"` \| `"low"` \| `"medium"` \| `"high"` \| `"xhigh"` \| `"max"` |
+
+---
+
 ### parseModelAddress()
 
 ```ts

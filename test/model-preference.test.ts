@@ -4,11 +4,43 @@ import {
   modelPreferenceJsonSchema,
   resolveModelPreference,
   parseModelAddress,
+  selectedModelPreference,
 } from "../src/model-preference.js";
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import {
   ModelPreferenceSchema,
   parseModelPreference,
 } from "@fungi.computer/session-wire/model-preference";
+
+it.each([undefined, "low", "high"] as const)(
+  "projects an acquired identity with effort %s through the shared owner",
+  (reasoning) => {
+    const preference = selectedModelPreference(
+      { providerId: "provider", modelId: "default" },
+      reasoning,
+    );
+    expect(preference).toMatchObject({
+      providerId: "provider",
+      modelId: "default",
+    });
+    expect(preference.reasoning).toBe(reasoning);
+    expect(Object.hasOwn(preference, "reasoning")).toBe(
+      reasoning !== undefined,
+    );
+  },
+);
+
+it("keeps the parser cause when a host supplies an invalid acquired identity", () => {
+  expect.assertions(3);
+  try {
+    selectedModelPreference({ providerId: "", modelId: "model" }, undefined);
+  } catch (error) {
+    if (!(error instanceof ShiitakeError)) throw error;
+    expect(error.boundary).toBe("model");
+    expect(error.cause).toBe("invalid");
+    expect(error.underlying).not.toBeUndefined();
+  }
+});
 
 it("publishes the maintained model preference parser and generated JSON Schema", () => {
   const preference = {
