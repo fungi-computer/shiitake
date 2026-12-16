@@ -1,5 +1,32 @@
 # @fungi.computer/shiitake
 
+## 0.25.43
+
+### Patch Changes
+
+- Changes since 0.25.42:
+
+  - fix(shiitake): bound retries for pending work in occupied lanes
+  - fix(shiitake): keep queued turns runnable beside host work
+  - fix(shiitake): yield overdue wakes and exercise host alarms
+  - fix(shiitake): renew per-turn leases and fence abandoned commits
+  - fix(shiitake): retain alarm task failures through owned joins
+  - fix(shiitake): fence late delivery continuations after reclamation
+  - fix(shiitake): recover orphaned turn slots through durable alarm leases
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.44.0
+  - @fungi.computer/veil@0.13.2
+  - @fungi.computer/watchdog@0.2.2
+  - @fungi.computer/session-wire@0.0.39
+  - @fungi.computer/mycelium@0.6.12
+  - @fungi.computer/bird-dog@0.3.15
+  - @fungi.computer/carrier@0.3.3
+  - @fungi.computer/knapsack@0.4.63
+  - @fungi.computer/seam@0.2.16
+
 ## 0.25.42
 
 ### Patch Changes

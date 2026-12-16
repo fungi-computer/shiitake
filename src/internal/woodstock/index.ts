@@ -1383,3 +1383,13 @@ export function readCommandSettlement(
     ),
   );
 }
+
+export {
+  turnLeases,
+  TurnLeaseLost,
+  TurnSlotReclaimed,
+  cloudflareTurnLeaseMs,
+  cloudflareTurnHeartbeatMs,
+  type TurnSlot,
+  type TurnLease,
+} from "./turn-lease.js";

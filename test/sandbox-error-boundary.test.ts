@@ -1,3 +1,5 @@
+import { makeCloudflareShiitake as openCloudflareShiitake } from "../src/cloudflare.js";
+import { alarmDrivenShiitake } from "./fixtures/cloudflare-alarm.fixture.js";
 import { fauxModel } from "@fungi.computer/mule/testing";
 import { cloudflareStorageFixture } from "./fixtures/cloudflare-storage.fixture.js";
 import {
@@ -9,7 +11,6 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { Shiitake } from "../src/index.js";
 import { type SessionAgent } from "@fungi.computer/session-wire";
-import { makeCloudflareShiitake } from "../src/cloudflare.js";
 import { createSessionHttpRoutes } from "@fungi.computer/session-wire/http-routes";
 import { createSessionClient } from "@fungi.computer/session-wire/remote-client";
 import {
@@ -191,3 +192,5 @@ for (const transport of ["promise", "cloudflare"] as const) {
     },
   );
 }
+
+const makeCloudflareShiitake = alarmDrivenShiitake(openCloudflareShiitake);

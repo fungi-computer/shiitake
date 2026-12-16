@@ -1,3 +1,4 @@
+import type { CloudflareShiitakeState } from "./cloudflare.js";
 import { DatabaseSync } from "node:sqlite";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { fauxModel, type FauxResponseStep } from "@fungi.computer/mule/testing";
@@ -303,5 +304,59 @@ function openMemoryOwner() {
     close: () => {
       database.close();
     },
+  };
+}
+
+/**
+ * Deliver due native alarms in Node fixtures over the host's actual storage.
+ * `waitUntil` observes delivery for test settlement; it never owns product turns.
+ * Future alarms use unreferenced Node timers; restart laws use native hosts.
+ * Returns a disposer to stop delivery before the fixture closes its owner.
+ */
+export function deliverCloudflareAlarms(
+  state: CloudflareShiitakeState,
+  alarm: () => Promise<void>,
+): () => void {
+  const setAlarm = state.storage.setAlarm.bind(state.storage);
+  let closed = false;
+  let driving = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const schedule = (at: number | null) => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    if (closed || at === null) return;
+    if (at <= Date.now()) drive();
+    else {
+      timer = setTimeout(drive, Math.min(at - Date.now(), 2 ** 31 - 1));
+      timer.unref();
+    }
+  };
+  const drive = () => {
+    if (driving || closed) return;
+    driving = true;
+    const task = Promise.resolve().then(async () => {
+      try {
+        while (!closed) {
+          const due = await state.storage.getAlarm();
+          if (due === null || due > Date.now()) return;
+          await state.storage.deleteAlarm();
+          await alarm();
+        }
+      } finally {
+        driving = false;
+        if (!closed) schedule(await state.storage.getAlarm());
+      }
+    });
+    state.waitUntil(task);
+  };
+  state.storage.setAlarm = async (at, options) => {
+    await setAlarm(at, options);
+    schedule(at instanceof Date ? at.getTime() : at);
+  };
+  drive();
+  return () => {
+    closed = true;
+    if (timer !== undefined) clearTimeout(timer);
+    state.storage.setAlarm = setAlarm;
   };
 }

@@ -278,3 +278,27 @@ readonly `Readonly`\<\{ `requestId?`: ... \| ...; `meta?`: ... \| ...; `data?`:
 `SessionExtensionSlots`; `attention`: readonly `object`[]; `context?`:
 `Readonly`\<\{ `tokens`: `number`; `window`: ... \| ...; \}\>; \}\>\>; `close`:
 () => `Promise`\<`void`\>; \}\>\>
+
+---
+
+### deliverCloudflareAlarms()
+
+```ts
+function deliverCloudflareAlarms(state, alarm): () => void;
+```
+
+Deliver due native alarms in Node fixtures over the host's actual storage.
+`waitUntil` observes delivery for test settlement; it never owns product turns.
+Future alarms use unreferenced Node timers; restart laws use native hosts.
+Returns a disposer to stop delivery before the fixture closes its owner.
+
+#### Parameters
+
+| Parameter | Type                                                               |
+| --------- | ------------------------------------------------------------------ |
+| `state`   | [`CloudflareShiitakeState`](cloudflare.md#cloudflareshiitakestate) |
+| `alarm`   | () => `Promise`\<`void`\>                                          |
+
+#### Returns
+
+() => `void`

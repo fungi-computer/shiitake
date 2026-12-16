@@ -27,6 +27,15 @@ import { fromTypedSandbox } from "@fungi.computer/mycelium/typed-sandbox";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Redacted from "effect/Redacted";
+import { AsyncLocalStorage } from "node:async_hooks";
+import {
+  turnLeases,
+  cloudflareTurnHeartbeatMs,
+  TurnLeaseLost,
+  TurnSlotReclaimed,
+  type TurnLease,
+  type TurnSlot,
+} from "./internal/woodstock/index.js";
 
 import type { ExtensionRosterV0 } from "./extensions.js";
 import { type Json } from "@fungi.computer/session-wire/extensions";
@@ -120,7 +129,7 @@ export type CloudflareShiitakeState = Readonly<{
       /** Commit an asynchronous owner mutation through native storage. */
       transaction<A>(body: () => Promise<A>): Promise<A>;
     };
-  /** Extend the Durable Object event lifetime through runtime reconciliation. */
+  /** Native lifetime hook. Shiitake's turns are owned by alarms, not this hook. */
   waitUntil: (task: Promise<unknown>) => void;
   /** The Durable Object's identity, named when its store refuses a Session. */
   id?: Readonly<{
@@ -250,18 +259,27 @@ function runtimeHost(
   startup: Effect.Effect<boolean>,
 ) {
   let alarm: (() => Promise<void>) | undefined;
+  let wake: Effect.Effect<void, ShiitakeError> | undefined;
   const runtime: RuntimeHostEffect = {
     bind: ({ reconcile, reconcileHost, pendingWork }) =>
       Effect.sync(() => {
         let closed = false;
         const isClosed = () => closed;
         let mutationVersion = Symbol();
+        const leases = turnLeases(state.storage);
+        const turnContext = new AsyncLocalStorage<{
+          slot: TurnSlot;
+          lease: TurnLease;
+        }>();
+        let notifyAlarm: ((event: "wake" | "state") => void) | undefined;
+        let runningAlarm: { task: Promise<void> } | undefined;
 
-        const arm = async () => {
+        const arm = async (recoveryAt = Date.now() + 5_000) => {
           const existing = await state.storage.getAlarm();
-          const recoveryAt = Date.now() + 5_000;
           await state.storage.setAlarm(
-            existing === null ? recoveryAt : Math.min(existing, recoveryAt),
+            existing === null || existing <= Date.now()
+              ? recoveryAt
+              : Math.min(existing, recoveryAt),
           );
         };
         /** Arm at the earliest due time (host work included), or disarm. */
@@ -271,14 +289,19 @@ function runtimeHost(
         };
         const unavailable = () =>
           runtimeFailure("unavailable", "Shiitake durable wake is unavailable");
-        const persistWake = Effect.tryPromise({ try: arm, catch: unavailable });
+        const persistWake = Effect.tryPromise({
+          try: () => arm(Date.now()),
+          catch: unavailable,
+        });
 
-        const hostPass = async () => {
+        const hostPass = async (signal: AbortSignal) => {
           const failures: unknown[] = [];
           for (const [moduleIndex, work] of hostWork.entries()) {
+            signal.throwIfAborted();
             try {
               await work.run();
             } catch (error) {
+              if (signal.aborted) throw error;
               await runSessionPromise(
                 Effect.logError(
                   "shiitake_reconciliation_failed",
@@ -298,85 +321,132 @@ function runtimeHost(
           if (failures.length > 0)
             throw new AggregateError(failures, "Host work failed");
         };
-        function pass(run: () => Promise<void>) {
-          let active: Promise<void> | undefined;
-          let rerun = false;
+        function pass(
+          name: TurnSlot,
+          run: (signal: AbortSignal) => Promise<void>,
+        ) {
+          let active:
+            | {
+                lease: TurnLease;
+                controller: AbortController;
+                task: Promise<void>;
+              }
+            | undefined;
           let retry = false;
           const slot = {
+            name,
             get active() {
-              return active;
-            },
-            get rerun() {
-              return rerun;
+              return active?.task;
             },
             get retry() {
               return retry;
             },
             stop() {
-              rerun = false;
+              active?.controller.abort();
             },
             schedule,
           };
-          function schedule(): void {
+          async function schedule(): Promise<void> {
             if (closed) return;
-            if (active !== undefined) {
-              rerun = true;
-              return;
+            // Claim and arm together, before running anything outside storage.
+            const claimed = await state.storage.transaction(async () => {
+              if (closed) return undefined;
+              const claim = leases.claim(name, Date.now());
+              if (claim !== undefined) await arm(claim.lease.deadline);
+              else {
+                const held = leases.read(name);
+                if (held !== undefined) await arm(held.deadline);
+              }
+              return claim;
+            });
+            if (claimed === undefined) return;
+            const { lease, previous } = claimed;
+            active?.controller.abort();
+            if (previous !== undefined) {
+              const error = new TurnSlotReclaimed(
+                name,
+                previous.generation,
+                previous.deadline,
+              );
+              await runSessionPromise(
+                Effect.logWarning("shiitake_turn_slot_reclaimed", error).pipe(
+                  Effect.annotateLogs({
+                    code: error.code,
+                    slot: name,
+                    generation: previous.generation,
+                    deadline: previous.deadline,
+                  }),
+                ),
+              );
             }
+            const controller = new AbortController();
+            const current = () => leases.owns(name, lease);
+            let expire: ReturnType<typeof setTimeout> | undefined;
+            let heartbeat: ReturnType<typeof setTimeout> | undefined;
+            let stopped = false;
+            const isStopped = () => stopped;
+            const expired = new Promise<void>((resolve) => {
+              const inspect = () => {
+                const held = leases.read(name);
+                if (
+                  held?.generation !== lease.generation ||
+                  held.deadline <= Date.now()
+                ) {
+                  resolve();
+                  return;
+                }
+                expire = setTimeout(inspect, held.deadline - Date.now());
+              };
+              expire = setTimeout(inspect, lease.deadline - Date.now());
+            });
+            const pulse = async () => {
+              if (isStopped()) return;
+              try {
+                const held = await state.storage.transaction(async () => {
+                  const renewed = leases.renew(name, lease, Date.now());
+                  if (renewed !== undefined) await arm(renewed.deadline);
+                  return renewed;
+                });
+                if (held === undefined) {
+                  controller.abort();
+                  return;
+                }
+                if (isStopped()) return;
+                heartbeat = setTimeout(() => {
+                  void pulse();
+                }, cloudflareTurnHeartbeatMs);
+              } catch (error) {
+                controller.abort();
+                await runSessionPromise(
+                  Effect.logError(
+                    "shiitake_turn_heartbeat_failed",
+                    Redacted.make(error),
+                  ),
+                );
+              }
+            };
+            heartbeat = setTimeout(() => {
+              void pulse();
+            }, cloudflareTurnHeartbeatMs);
             const task = Promise.resolve().then(async () => {
               const reconciledVersion = mutationVersion;
               try {
-                // Recover only after owner startup commands have committed.
-                if (!(await runSessionPromise(startup)) || isClosed()) return;
-                await run();
-                if (closed) return;
+                if (
+                  !(await runSessionPromise(startup, {
+                    signal: controller.signal,
+                  })) ||
+                  isClosed() ||
+                  !current()
+                )
+                  return;
+                await turnContext.run({ slot: name, lease }, () =>
+                  run(controller.signal),
+                );
+                if (closed || !current()) return;
                 retry = false;
-                // Native transactions serialize this read/disarm with acceptance.
-                await state.storage.transaction(async () => {
-                  if (closed) return;
-                  const owned = await runSessionPromise(pendingWork);
-                  const host = hostWork.reduce<
-                    ReturnType<CloudflareHostWork["pending"]>
-                  >(
-                    (pending, work) => {
-                      const next = work.pending();
-                      return {
-                        due: pending.due || next.due,
-                        nextWakeAt: earliest(
-                          pending.nextWakeAt,
-                          next.nextWakeAt,
-                        ),
-                      };
-                    },
-                    { due: false, nextWakeAt: null },
-                  );
-                  const pending = {
-                    pending: owned.pending || host.due,
-                    nextWakeAt: earliest(owned.nextWakeAt, host.nextWakeAt),
-                  };
-                  // A mutation can need reconciliation before it creates a job
-                  // (for example an extension command that sets a timer). An older
-                  // run cannot disarm it.
-                  if (
-                    reconciledVersion !== mutationVersion ||
-                    passes.some(
-                      (other) =>
-                        other.retry ||
-                        other.rerun ||
-                        (other !== slot && other.active !== undefined),
-                    ) ||
-                    pending.pending
-                  )
-                    await arm();
-                  else await armAt(pending.nextWakeAt);
-                });
               } catch (error) {
+                if (!current()) return;
                 retry = true;
-                // Not an Effect here: this is a plain async callback driven by
-                // waitUntil. runSessionPromise is the same bridge the rest of
-                // this file uses to reach the host's configured Logger.
-                // Retain the original failure without printing provider or Session
-                // data: Effect's default Logger does not redact raw Error objects.
                 await runSessionPromise(
                   Effect.logError(
                     "shiitake_reconciliation_failed",
@@ -389,56 +459,214 @@ function runtimeHost(
                     }),
                   ),
                 );
-                // Keep recovery independent of another request, including failure
-                // after job settlement but before Session reconciliation finishes.
-                if (!closed) await arm();
-              } finally {
-                if (active === task) active = undefined;
-                if (rerun) {
-                  rerun = false;
-                  schedule();
-                }
               }
+              if (!current()) return;
+              await state.storage.transaction(async () => {
+                if (!current()) return;
+                const owned = await runSessionPromise(pendingWork);
+                if (!current()) return;
+                const host = hostWork.reduce<
+                  ReturnType<CloudflareHostWork["pending"]>
+                >(
+                  (pending, work) => {
+                    const next = work.pending();
+                    return {
+                      due: pending.due || next.due,
+                      nextWakeAt: earliest(pending.nextWakeAt, next.nextWakeAt),
+                    };
+                  },
+                  { due: false, nextWakeAt: null },
+                );
+                leases.release(name, lease);
+                if (closed) return;
+                const other = passes
+                  .map(({ name: otherName }) => leases.read(otherName))
+                  .reduce<number | null>(
+                    (due, held) => earliest(due, held?.deadline ?? null),
+                    null,
+                  );
+                // An overdue host deadline belongs to the pass already running.
+                // Repeatedly scheduling the idle slot at that past instant can
+                // starve the active slot's I/O and heartbeat timers.
+                const now = Date.now();
+                const future = (at: number | null) =>
+                  at !== null && at > now ? at : null;
+                if (other !== null)
+                  await armAt(
+                    earliest(
+                      other,
+                      earliest(
+                        earliest(
+                          future(owned.nextWakeAt),
+                          future(host.nextWakeAt),
+                        ),
+                        passes.some((other) => other.retry) ||
+                          host.due ||
+                          owned.pending
+                          ? now + 5_000
+                          : null,
+                      ),
+                    ),
+                  );
+                else if (passes.some((other) => other.retry) || host.due)
+                  await arm();
+                else if (reconciledVersion !== mutationVersion || owned.pending)
+                  await arm(Date.now());
+                else await armAt(earliest(owned.nextWakeAt, host.nextWakeAt));
+              });
             });
-            active = task;
-            state.waitUntil(task);
+            // Only the alarm awaits this bounded task. A never-settling turn
+            // leaves its durable stamp for the next alarm to reclaim and abort.
+            const bounded = Promise.race([task, expired]);
+            const running = { lease, controller, task: bounded };
+            active = running;
+            try {
+              await bounded;
+            } catch (error) {
+              // A known failed pass has ended; it need not wait for lease
+              // expiry. An unsettled pass keeps its stamp for alarm recovery.
+              if (current()) {
+                retry = true;
+                leases.release(name, lease);
+              }
+              throw error;
+            } finally {
+              if (expire !== undefined) clearTimeout(expire);
+              stopped = true;
+              clearTimeout(heartbeat);
+              if (!current() && active === running) active = undefined;
+            }
           }
           return slot;
         }
         const passes = [
-          pass(() => runSessionPromise(reconcile)),
-          pass(async () => {
+          pass("agent", (signal) => runSessionPromise(reconcile, { signal })),
+          pass("host", async (signal) => {
             if (reconcileHost !== undefined)
-              await runSessionPromise(reconcileHost);
-            await hostPass();
+              await runSessionPromise(reconcileHost, { signal });
+            signal.throwIfAborted();
+            await hostPass(signal);
           }),
         ];
-        function schedule(): void {
-          for (const slot of passes) slot.schedule();
-        }
-
         const requestWake = Effect.suspend(() =>
           closed
             ? Effect.fail(
                 runtimeFailure("closed", "Shiitake runtime is closed"),
               )
-            : persistWake.pipe(Effect.tap(() => Effect.sync(schedule))),
+            : persistWake.pipe(
+                Effect.tap(() => Effect.sync(() => notifyAlarm?.("wake"))),
+              ),
         );
-        alarm = () => runSessionPromise(requestWake);
+        wake = requestWake;
+        alarm = () => {
+          if (closed)
+            return Promise.reject(
+              runtimeFailure("closed", "Shiitake runtime is closed"),
+            );
+          if (
+            runningAlarm !== undefined &&
+            passes.some(
+              (slot) =>
+                slot.active !== undefined &&
+                (leases.read(slot.name)?.deadline ?? 0) > Date.now(),
+            )
+          ) {
+            notifyAlarm?.("wake");
+            return Promise.resolve();
+          }
+          const task = Promise.resolve().then(async () => {
+            let notify: ((event: "wake" | "state") => void) | undefined;
+            let dispatch = true;
+            const inFlight = new Set<Promise<void>>();
+            const failures: unknown[] = [];
+            try {
+              while (!closed) {
+                if (failures.length > 0) throw failures[0];
+                const requested = new Promise<"wake" | "state">((resolve) => {
+                  notify = resolve;
+                });
+                notifyAlarm = notify;
+                if (dispatch) {
+                  for (const slot of passes) {
+                    const scheduled = Promise.allSettled([
+                      slot.schedule(),
+                    ]).then((outcomes) => {
+                      for (const outcome of outcomes)
+                        if (outcome.status === "rejected")
+                          failures.push(outcome.reason);
+                      inFlight.delete(scheduled);
+                      notifyAlarm?.("state");
+                    });
+                    inFlight.add(scheduled);
+                  }
+                }
+                const settled = Promise.all(inFlight).then(
+                  () => "settled" as const,
+                );
+                // This continuation belongs to the alarm. A request only
+                // signals it, so delivery and Agent work remain independent.
+                const due = await state.storage.getAlarm();
+                let retryTimer: ReturnType<typeof setTimeout> | undefined;
+                const dueWake = new Promise<"wake">((resolve) => {
+                  if (due !== null)
+                    retryTimer = setTimeout(
+                      () => {
+                        resolve("wake");
+                      },
+                      Math.max(0, due - Date.now()),
+                    );
+                });
+                let next: "wake" | "state" | "settled";
+                try {
+                  next = await Promise.race([requested, settled, dueWake]);
+                } finally {
+                  if (retryTimer !== undefined) clearTimeout(retryTimer);
+                }
+                if (failures.length > 0) throw failures[0];
+                if (next === "settled") break;
+                dispatch = next === "wake";
+              }
+            } finally {
+              if (notifyAlarm === notify) notifyAlarm = undefined;
+              if (runningAlarm?.task === task) runningAlarm = undefined;
+            }
+          });
+          runningAlarm = { task };
+          return task;
+        };
         return Object.freeze({
           commit: <A>(mutation: Effect.Effect<A, ShiitakeError>) =>
-            Effect.tryPromise({
-              try: () =>
-                state.storage.transaction(async () => {
-                  const result = await runSessionPromise(mutation);
-                  // Invalidate before the transaction returns, including a lost
-                  // commit acknowledgement. Rollback may cause one extra wake.
-                  mutationVersion = Symbol();
-                  await arm();
-                  return result;
-                }),
-              catch: (error) =>
-                error instanceof ShiitakeError ? error : unavailable(),
+            Effect.suspend(() => {
+              const fence = turnContext.getStore();
+              return Effect.tryPromise({
+                try: () =>
+                  state.storage.transaction(async () => {
+                    if (fence !== undefined)
+                      leases.assertCurrent(fence.slot, fence.lease, Date.now());
+                    const result = await runSessionPromise(mutation);
+                    if (fence !== undefined)
+                      leases.assertCurrent(fence.slot, fence.lease, Date.now());
+                    // Invalidate before the transaction returns, including a lost
+                    // commit acknowledgement. Rollback may cause one extra wake.
+                    mutationVersion = Symbol();
+                    await arm(Date.now());
+                    return result;
+                  }),
+                catch: (error) =>
+                  error instanceof ShiitakeError ? error : unavailable(),
+              }).pipe(
+                Effect.tapError((error) =>
+                  error instanceof TurnLeaseLost
+                    ? Effect.logWarning("shiitake_turn_commit_refused").pipe(
+                        Effect.annotateLogs({
+                          code: error.code,
+                          slot: error.slot,
+                          generation: error.generation,
+                        }),
+                      )
+                    : Effect.void,
+                ),
+              );
             }),
           requestWake,
           close: Effect.suspend(() => {
@@ -466,6 +694,11 @@ function runtimeHost(
   };
   return {
     runtime,
+    wake: () =>
+      wake ??
+      Effect.fail(
+        runtimeFailure("unavailable", "Shiitake runtime is not bound"),
+      ),
     alarm: () =>
       alarm === undefined
         ? Promise.reject(
@@ -573,6 +806,8 @@ export type CloudflareShiitake = ShiitakeOwnerAgent &
     ) => Promise<Accepted>;
     /** Deliver the native owner alarm to the bound runtime. */
     alarm: () => Promise<void>;
+    /** Persist an immediate wake without executing a turn in the calling request. */
+    wake: () => Promise<void>;
     /** Snapshot actual live executors, independent of instruction leases. */
     activeSessions: () => Promise<readonly string[]>;
     /** Abort each currently executing Session through its ordinary cancellation door. */
@@ -665,6 +900,7 @@ export function makeCloudflareShiitake(
             );
           },
           alarm: host.alarm,
+          wake: () => runSessionPromise(host.wake()),
           activeSessions: () => runSessionPromise(activeSessions),
           busySync,
           abortActive: async () => {
@@ -805,9 +1041,9 @@ export abstract class ShiitakeOwner<
     pruneSessionInboxTombstones(this.named.storage, through);
   }
 
-  /** Persist a wake and run one reconciliation pass, including host work. */
+  /** Persist a wake; the native alarm owns Agent and host reconciliation. */
   public async wakeRuntime(): Promise<void> {
-    await (await this.shiitake()).alarm();
+    await (await this.shiitake()).wake();
   }
 
   /**

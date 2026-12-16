@@ -1,13 +1,14 @@
+import { makeCloudflareShiitake as openCloudflareShiitake } from "../src/cloudflare.js";
+import { alarmDrivenShiitake } from "./fixtures/cloudflare-alarm.fixture.js";
 import { expect, it } from "vitest";
-import {
-  makeCloudflareShiitake,
-  type CloudflareHostJobs,
-} from "../src/cloudflare.js";
+import { type CloudflareHostJobs } from "../src/cloudflare.js";
 import { cloudflareStorageFixture } from "./fixtures/cloudflare-storage.fixture.js";
 import {
   compatibilityRunDependencies,
   createNativeSqliteOwnerFixture,
 } from "./fixtures/native-sqlite-owner.fixture.js";
+
+const makeCloudflareShiitake = alarmDrivenShiitake(openCloudflareShiitake);
 
 function gate() {
   let resolve: () => void = () => undefined;
@@ -64,9 +65,10 @@ it("closes while a host job is running: the interrupted job is handed back queue
         payload: {},
       });
     });
-    await agent.alarm();
+    const alarm = agent.alarm();
     await started.promise;
     await expect(agent.close()).resolves.toBeUndefined();
+    await alarm;
     expect(
       fixture.owner.sql
         .exec("SELECT state FROM watchdog_jobs WHERE job_id = ?", "post-1")

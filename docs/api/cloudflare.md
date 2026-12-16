@@ -216,7 +216,7 @@ Prune deletion deltas after every current member inbox has acknowledged them.
 wakeRuntime(): Promise<void>;
 ```
 
-Persist a wake and run one reconciliation pass, including host work.
+Persist a wake; the native alarm owns Agent and host reconciliation.
 
 ###### Returns
 
@@ -606,6 +606,7 @@ type CloudflareShiitake = ShiitakeOwnerAgent &
       sessionGrantDelivery?,
     ) => Promise<Accepted>;
     alarm: () => Promise<void>;
+    wake: () => Promise<void>;
     activeSessions: () => Promise<readonly string[]>;
     abortActive: () => Promise<void>;
   }>;

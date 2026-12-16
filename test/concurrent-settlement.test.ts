@@ -1,9 +1,10 @@
+import { makeCloudflareShiitake as openCloudflareShiitake } from "../src/cloudflare.js";
+import { alarmDrivenShiitake } from "./fixtures/cloudflare-alarm.fixture.js";
 import { fauxModel } from "@fungi.computer/mule/testing";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import * as Effect from "effect/Effect";
 import { expect, it } from "vitest";
 import {
-  makeCloudflareShiitake,
   type CloudflareHostJobs,
   type CloudflareShiitakeOptions,
   type CloudflareShiitakeState,
@@ -15,6 +16,8 @@ import {
   compatibilityRunDependencies,
   createNativeSqliteOwnerFixture,
 } from "./fixtures/native-sqlite-owner.fixture.js";
+
+const makeCloudflareShiitake = alarmDrivenShiitake(openCloudflareShiitake);
 
 function gate() {
   let resolve: () => void = () => undefined;
@@ -113,7 +116,8 @@ it("fences a short settled page without spinning, then replays core repair after
         payload: {},
       });
     });
-    await agent.alarm();
+    const alarm = agent.alarm();
+    tasks.push(alarm);
     await held.promise;
     const heldTask = tasks.at(-1);
     await agent

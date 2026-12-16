@@ -287,8 +287,8 @@ async function readObserver(owner) {
   return events;
 }
 
-async function until(predicate, label) {
-  const deadline = Date.now() + 20_000;
+async function until(predicate, label, timeoutMs = 20_000) {
+  const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const result = await predicate();
     if (result) return result;
@@ -353,6 +353,14 @@ try {
     );
   }, "control durable assistant");
   receipt.checks.push("positive control completes through target request");
+  assert.equal(
+    (await readObserver("control")).find(
+      (event) => event.type === "model-entered",
+    )?.alarmOwned,
+    true,
+    "the native alarm owns execution, independently of the accepting request",
+  );
+  receipt.checks.push("model execution belongs to the native alarm");
 
   // The real native transaction must roll back the accepted SQL and its alarm
   // together if the storage-boundary write fails before commit.
@@ -415,11 +423,14 @@ try {
     "lost acceptance acknowledgement replays the exact command",
   );
   await fetchTarget(`${endpoint}/target/lost-wake/__witness/duplicate-alarm`);
+  // Cloudflare serializes native alarms. Exercise alarm-write retry on an
+  // independent idle owner, rather than expecting an alarm to overlap itself.
   await fetchTarget(
-    `${endpoint}/target/lost-wake/__witness/fail-alarm-delivery`,
+    `${endpoint}/target/alarm-retry/__witness/fail-alarm-delivery`,
   );
+  await command("alarm-retry", "alarm-retry-command");
   const retriedAlarm = await until(async () => {
-    const events = await readObserver("lost-wake");
+    const events = await readObserver("alarm-retry");
     const failedAt = events.findIndex(
       (event) => event.type === "alarm-write-failed",
     );
@@ -429,10 +440,10 @@ try {
         .slice(failedAt + 1)
         .find((event) => event.type === "alarm-returned")
     );
-  }, "native alarm rejection retries and rearms while execution is live");
+  }, "native alarm rejection retries and rearms without overlapping an alarm");
   assert.ok(Number.isFinite(retriedAlarm.alarm));
   assert.equal(
-    (await readObserver("lost-wake")).filter(
+    (await readObserver("alarm-retry")).filter(
       (event) => event.type === "alarm-write-failed",
     ).length,
     1,
@@ -445,7 +456,7 @@ try {
     1,
   );
   receipt.checks.push(
-    "duplicate alarm and native alarm retry preserve one live execution and rearm",
+    "duplicate wake preserves one live execution; independent native alarm rejection rearms",
   );
   firstIncarnation = entered.incarnation;
   accepted = { control, lostWake, queued, duplicate };
@@ -490,16 +501,20 @@ try {
 
   // /health is Worker-level readiness. From here on only the observer is read;
   // the target is never fetched, inspected, replayed, or warmed.
-  const observed = await until(async () => {
-    const events = await readObserver("lost-wake");
-    const returned = events.filter(
-      (event) =>
-        event.type === "model-returned" &&
-        event.incarnation !== firstIncarnation,
-    );
-    assert.ok(returned.length <= 2, "exactly two accepted turns recover");
-    return returned.length === 2 ? events : false;
-  }, "request-free native recovery");
+  const observed = await until(
+    async () => {
+      const events = await readObserver("lost-wake");
+      const returned = events.filter(
+        (event) =>
+          event.type === "model-returned" &&
+          event.incarnation !== firstIncarnation,
+      );
+      assert.ok(returned.length <= 2, "exactly two accepted turns recover");
+      return returned.length === 2 ? events : false;
+    },
+    "request-free native recovery",
+    6 * 60_000,
+  );
   const windowRecovered = await until(
     async () =>
       (await readObserver("commit-window")).find(

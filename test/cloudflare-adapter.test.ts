@@ -1,3 +1,4 @@
+import { alarmDrivenShiitake } from "./fixtures/cloudflare-alarm.fixture.js";
 import { fauxModel } from "@fungi.computer/mule/testing";
 import type { WatchdogTickResult } from "@fungi.computer/watchdog";
 import { flow } from "effect/Function";
@@ -7,6 +8,8 @@ import { damageOutsideWoodstock } from "./fixtures/lineage-damage.fixture.js";
 import { prepareWoodstockSchema } from "../src/internal/woodstock/index.js";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { expect, it, vi } from "vitest";
+import { z } from "zod";
+import { TurnLeaseLost, turnLeases } from "../src/internal/woodstock/index.js";
 
 import {
   makeCloudflareShiitake,
@@ -66,6 +69,8 @@ const parseAlarmFailureLog = flow(
   },
 );
 
+const automaticShiitake = alarmDrivenShiitake(makeCloudflareShiitake);
+
 function fixedModelSource(
   faux: ReturnType<typeof fauxModel>,
   observe?: (input: {
@@ -93,6 +98,324 @@ function fixedModelSource(
   };
 }
 
+function promiseGate() {
+  let resolve: () => void = () => undefined;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+it("keeps a live turn and its queued prompt across alarm cycles", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const storage = cloudflareStorageFixture(fixture.owner);
+  const held = promiseGate();
+  const release = promiseGate();
+  let signal: AbortSignal | undefined;
+  let loads = 0;
+  const faux = fauxModel([]);
+  faux.setResponses([
+    fauxAssistantMessage("first"),
+    fauxAssistantMessage("next"),
+  ]);
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  const agent = await makeCloudflareShiitake(
+    { storage, waitUntil: () => undefined },
+    {
+      extensions: noExtensions,
+      model: fixedModelSource(faux),
+      instructions: {
+        load: async (input) => {
+          loads += 1;
+          if (loads === 1) {
+            signal = input.signal;
+            held.resolve();
+            await release.promise;
+          }
+          return { revision: "live", text: "Reply." };
+        },
+      },
+    },
+  );
+  try {
+    const session = agent.session("live-turn");
+    const first = await session.send("hold", {
+      requestId: "live-first",
+      delivery: "followUp",
+    });
+    const alarm = agent.alarm();
+    await held.promise;
+    const queued = await session.send("next", {
+      requestId: "live-next",
+      delivery: "followUp",
+    });
+    await vi.advanceTimersByTimeAsync(2 * 5 * 60_000 + 1);
+    await agent.alarm();
+    expect(signal?.aborted).toBe(false);
+    expect(loads).toBe(1);
+    expect(await storage.getAlarm()).toBeGreaterThan(Date.now());
+    release.resolve();
+    await alarm;
+    for (let attempt = 0; attempt < 3; attempt += 1) await agent.alarm();
+    expect(
+      await agent.readSettlement("live-turn", first.commandId),
+    ).toMatchObject({ terminal: { outcome: "completed" } });
+    expect(
+      await agent.readSettlement("live-turn", queued.commandId),
+    ).toMatchObject({ terminal: { outcome: "completed" } });
+    expect(loads).toBe(2);
+  } finally {
+    release.resolve();
+    const closing = agent.close();
+    await vi.runOnlyPendingTimersAsync();
+    await closing;
+    fixture.close();
+    vi.useRealTimers();
+  }
+});
+
+it("reclaims an orphaned turn on its alarm and runs the next prompt", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const storage = cloudflareStorageFixture(fixture.owner);
+  const tasks: Promise<unknown>[] = [];
+  let entered: () => void = () => undefined;
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  let loads = 0;
+  const faux = fauxModel([]);
+  faux.setResponses([
+    fauxAssistantMessage("recovered preparation"),
+    fauxAssistantMessage("next prompt answered"),
+  ]);
+  const logs = vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  const agent = await makeCloudflareShiitake(
+    { storage, waitUntil: (task) => tasks.push(task) },
+    {
+      extensions: noExtensions,
+      model: fixedModelSource(faux),
+      instructions: {
+        load: () => {
+          loads += 1;
+          if (loads === 1) {
+            entered();
+            return new Promise(() => undefined);
+          }
+          return Promise.resolve({ revision: "recovered", text: "Reply." });
+        },
+      },
+    },
+  );
+  try {
+    const session = agent.session("orphaned-turn");
+    await session.send("hang", { requestId: "hung", delivery: "followUp" });
+    const firstAlarm = agent.alarm();
+    await started;
+    const deadline = turnLeases(fixture.owner).read("agent")?.deadline;
+    expect(deadline).toBeDefined();
+    const next = await session.send("reply", {
+      requestId: "next",
+      delivery: "followUp",
+    });
+    // Simulate the runtime dropping the former event's timers/heartbeat.
+    vi.clearAllTimers();
+    vi.setSystemTime((deadline ?? 0) + 1);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await agent.alarm();
+      // Deliver the persisted retry alarm, bounded to the owner's five-second
+      // retry cadence rather than assuming every pending pass is due in 1 s.
+      const retryAt = await storage.getAlarm();
+      await vi.advanceTimersByTimeAsync(
+        Math.min(5_000, Math.max(1_000, (retryAt ?? Date.now()) - Date.now())),
+      );
+    }
+    expect(
+      await agent.readSettlement("orphaned-turn", next.commandId),
+    ).toMatchObject({
+      terminal: { outcome: "completed" },
+    });
+    await firstAlarm;
+    expect(loads).toBe(3);
+    expect(logs).toHaveBeenCalledWith(
+      expect.any(String),
+      "shiitake_turn_slot_reclaimed",
+      expect.objectContaining({ code: "turn_slot_reclaimed", slot: "agent" }),
+      expect.objectContaining({ slot: "agent" }),
+    );
+  } finally {
+    await agent.abortActive();
+    const closing = agent.close();
+    await vi.runOnlyPendingTimersAsync();
+    await closing;
+    await Promise.allSettled(tasks);
+    vi.useRealTimers();
+    fixture.close();
+    logs.mockRestore();
+  }
+});
+
+it("keeps a replacement slot and its alarm when an expired host pass finishes late", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const storage = cloudflareStorageFixture(fixture.owner);
+  const first = promiseGate();
+  const second = promiseGate();
+  const entered = promiseGate();
+  const replaced = promiseGate();
+  let runs = 0;
+  let laterModules = 0;
+  let lateCommit: TurnLeaseLost | "accepted" | undefined;
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  const logs = vi.spyOn(console, "log").mockImplementation(() => undefined);
+  const agent = await makeCloudflareShiitake(
+    {
+      storage,
+      waitUntil: () => {
+        throw new Error("Turns must belong to alarms");
+      },
+    },
+    {
+      extensions: grantAll([wakeExtension]),
+      model: fixedModelSource(fauxModel([])),
+      instructions: {
+        load: () => Promise.resolve({ revision: "idle", text: "Wait." }),
+      },
+      hostWork: [
+        {
+          pending: () => ({ due: false, nextWakeAt: null }),
+          run: () => {
+            runs += 1;
+            if (runs === 1) {
+              entered.resolve();
+              return first.promise.then(async () => {
+                try {
+                  await agent.extensions.call("test-wake", "arm", { dueAt: 0 });
+                  lateCommit = "accepted";
+                } catch (error) {
+                  if (error instanceof TurnLeaseLost) lateCommit = error;
+                  throw error;
+                }
+              });
+            }
+            replaced.resolve();
+            return second.promise;
+          },
+        },
+        {
+          pending: () => ({ due: false, nextWakeAt: null }),
+          run: () => {
+            laterModules += 1;
+            return Promise.resolve();
+          },
+        },
+      ],
+    },
+  );
+  try {
+    // Model the abandoned event: its promise need not ever settle.
+    void agent.alarm();
+    await entered.promise;
+    const deadline = await storage.getAlarm();
+    expect(deadline).not.toBeNull();
+    await agent.wake();
+    await agent.alarm();
+    expect(runs).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    vi.clearAllTimers();
+    vi.setSystemTime((deadline ?? 0) + 1);
+    const replacement = agent.alarm();
+    await replaced.promise;
+    const nextDeadline = await storage.getAlarm();
+    first.resolve();
+    await vi.advanceTimersByTimeAsync(1);
+    await agent.wake();
+    await agent.alarm();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(lateCommit).toMatchObject({ code: "turn_lease_lost" });
+    expect(runs).toBe(2);
+    expect(laterModules).toBe(0);
+    expect(
+      storage.sql.exec("SELECT * FROM shiitake_extension_timers").toArray(),
+    ).toEqual([]);
+    expect(await storage.getAlarm()).not.toBeNull();
+    expect(nextDeadline).toBeGreaterThan(deadline ?? 0);
+    second.resolve();
+    await replacement;
+    expect(laterModules).toBe(1);
+    expect(await storage.getAlarm()).toBeNull();
+    await expect(
+      agent.extensions.call("test-wake", "arm", { dueAt: Date.now() + 60_000 }),
+    ).resolves.toEqual({});
+  } finally {
+    first.resolve();
+    second.resolve();
+    const closing = agent.close();
+    await vi.runOnlyPendingTimersAsync();
+    await closing;
+    vi.useRealTimers();
+    logs.mockRestore();
+    fixture.close();
+  }
+});
+
+it("retries delivery inside the alarm while the Agent executor is still running", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const storage = cloudflareStorageFixture(fixture.owner);
+  const held = promiseGate();
+  const release = promiseGate();
+  let deliveries = 0;
+  const faux = fauxModel([]);
+  faux.setResponses([
+    async () => {
+      held.resolve();
+      await release.promise;
+      return fauxAssistantMessage("done");
+    },
+  ]);
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  const logs = vi.spyOn(console, "log").mockImplementation(() => undefined);
+  const agent = await makeCloudflareShiitake(
+    { storage, waitUntil: () => undefined },
+    {
+      extensions: noExtensions,
+      instructions: {
+        load: () => Promise.resolve({ revision: "retry", text: "Wait." }),
+      },
+      model: fixedModelSource(faux),
+      hostWork: [
+        {
+          pending: () => ({ due: false, nextWakeAt: null }),
+          run: () => {
+            deliveries += 1;
+            return deliveries === 1
+              ? Promise.reject(new Error("Delivery unavailable"))
+              : Promise.resolve();
+          },
+        },
+      ],
+    },
+  );
+  try {
+    await agent.session("held-agent").send("hold", { delivery: "followUp" });
+    const alarm = agent.alarm();
+    await held.promise;
+    await vi.advanceTimersByTimeAsync(5_001);
+    const observed = { deliveries, active: await agent.activeSessions() };
+    release.resolve();
+    await alarm;
+    expect(observed.deliveries).toBe(2);
+    expect(observed.active).toEqual(["held-agent"]);
+  } finally {
+    release.resolve();
+    const closing = agent.close();
+    await vi.runOnlyPendingTimersAsync();
+    await closing;
+    fixture.close();
+    vi.useRealTimers();
+    logs.mockRestore();
+  }
+});
+
 it("runs one fixed Pi model through a Cloudflare-hosted Session", async () => {
   const fixture = createNativeSqliteOwnerFixture();
   const tasks: Promise<unknown>[] = [];
@@ -112,7 +435,7 @@ it("runs one fixed Pi model through a Cloudflare-hosted Session", async () => {
   let instructionReleases = 0;
   const instructionSessions: string[] = [];
   faux.setResponses([fauxAssistantMessage("cloudflare adapter completed")]);
-  const opening = makeCloudflareShiitake(state, {
+  const opening = automaticShiitake(state, {
     extensions: noExtensions,
     model: fixedModelSource(
       faux,
@@ -186,7 +509,7 @@ it("reads an owner-local non-idle Session head synchronously in the caller's tra
       tasks.push(task);
     },
   };
-  const agent = await makeCloudflareShiitake(state, {
+  const agent = await automaticShiitake(state, {
     extensions: noExtensions,
     model: fixedModelSource(fauxModel([])),
     instructions: {
@@ -237,7 +560,7 @@ it("joins an extension timer onto the shared Durable Object alarm", async () => 
     waitUntil: (task) => tasks.push(task),
   };
   const faux = fauxModel([]);
-  const agent = await makeCloudflareShiitake(state, {
+  const agent = await automaticShiitake(state, {
     extensions: grantAll([wakeExtension]),
     model: fixedModelSource(faux),
     instructions: {
@@ -373,6 +696,7 @@ it("retries failed initialization and serves command acceptance through the raw 
       }),
     );
     const receipt = parseAccepted(await response.text());
+    await durableObject.alarm();
     for (const task of tasks) await task;
 
     expect(response.status).toBe(200);
@@ -564,7 +888,7 @@ it("keeps a host-owned due time on the shared alarm through reconciliation", asy
   const tasks: Promise<unknown>[] = [];
   const storage = cloudflareStorageFixture(fixture.owner);
   let hostDue: number | null = Date.now() + 60_000;
-  const agent = await makeCloudflareShiitake(
+  const agent = await automaticShiitake(
     { storage, waitUntil: (task) => tasks.push(task) },
     {
       extensions: grantAll([wakeExtension]),
@@ -613,7 +937,7 @@ it("runs a host lane through Shiitake's one Watchdog", async () => {
   const executed: string[] = [];
   let enqueue: (() => void) | undefined;
   let tick: (() => Promise<WatchdogTickResult>) | undefined;
-  const agent = await makeCloudflareShiitake(
+  const agent = await automaticShiitake(
     { storage, waitUntil: (task) => tasks.push(task) },
     {
       extensions: noExtensions,
@@ -686,10 +1010,14 @@ it("does not disarm a command committed after the current reconciliation inspect
   const fixture = createNativeSqliteOwnerFixture();
   const tasks: Promise<unknown>[] = [];
   const storage = cloudflareStorageFixture(fixture.owner);
+  const delivered: string[] = [];
+  const timer = createWakeExtension(() => {
+    delivered.push("wake");
+  });
   const agent = await makeCloudflareShiitake(
     { storage, waitUntil: (task) => tasks.push(task) },
     {
-      extensions: grantAll([wakeExtension]),
+      extensions: grantAll([timer]),
       model: fixedModelSource(fauxModel([])),
       instructions: {
         load: () =>
@@ -700,42 +1028,51 @@ it("does not disarm a command committed after the current reconciliation inspect
   );
   let touched: Promise<unknown> | undefined;
   try {
+    // Drive this race explicitly: native alarms cannot overlap each other.
+    await agent.alarm();
     for (const task of tasks) await task;
     expect(await storage.getAlarm()).toBeNull();
 
     const transaction = storage.transaction.bind(storage);
     let holdIdle = true;
+    let transactions = 0;
     let holdCommand = false;
     storage.transaction = async (operation) => {
-      // Claim this barrier on entry: another idle pass can finish its
-      // transaction after the command starts without becoming the command.
-      const isCommand = holdCommand;
-      if (isCommand) holdCommand = false;
       // Hold before the idle transaction begins: a real command transaction
       // remains free to commit while this older reconciliation is suspended.
-      if (holdIdle) {
+      // Two durable claims precede completion. Suspend a completion after
+      // its mutation stamp was captured, rather than suspending acquisition.
+      transactions += 1;
+      if (holdIdle && transactions === 3) {
         holdIdle = false;
         idleReached.release();
         await allowIdle.promise;
       }
       const result = await transaction(operation);
       // Hold after commit, before the command can request its live wake.
-      if (isCommand) {
+      // The command returns {}; claims return their stamp and completions void.
+      // Select its actual result rather than whichever transaction starts next.
+      if (holdCommand && z.strictObject({}).safeParse(result).success) {
+        holdCommand = false;
         commandCommitted.release();
         await allowCommand.promise;
       }
       return result;
     };
     const beforeAlarm = tasks.length;
-    await agent.alarm();
+    const staleAlarm = agent.alarm();
     await idleReached.promise;
     const staleReconciliations = tasks.slice(beforeAlarm);
     holdCommand = true;
     touched = agent.extensions.call("test-wake", "arm", { dueAt: 0 });
     await commandCommitted.promise;
     allowIdle.release();
+    await staleAlarm;
     await Promise.all(staleReconciliations);
-    expect(await storage.getAlarm()).not.toBeNull();
+    // Alarm-owned work may finish before the admission acknowledgement.
+    // Work which has not run must retain its durable wake.
+    const wake = await storage.getAlarm();
+    expect(wake !== null || delivered.length > 0).toBe(true);
   } finally {
     allowIdle.release();
     allowCommand.release();
@@ -747,25 +1084,29 @@ it("does not disarm a command committed after the current reconciliation inspect
 });
 
 /** A test-only extension whose one Agent command arms a durable timer. */
-const wakeExtension = defineExtension({
-  id: ExtensionId.make("test-wake"),
-  version: "1.0.0",
-}).define({
-  timers: true,
-  commands: {
-    specs: {
-      arm: {
-        scope: "agent",
-        input: Schema.Struct({ dueAt: Schema.Number }),
-        output: Schema.Struct({}),
+const wakeExtension = createWakeExtension();
+function createWakeExtension(onWake: () => void = () => undefined) {
+  return defineExtension({
+    id: ExtensionId.make("test-wake"),
+    version: "1.0.0",
+  }).define({
+    timers: true,
+    hooks: { onTimer: () => Effect.sync(onWake) },
+    commands: {
+      specs: {
+        arm: {
+          scope: "agent",
+          input: Schema.Struct({ dueAt: Schema.Number }),
+          output: Schema.Struct({}),
+        },
       },
+      handlers: (ctx) => ({
+        arm: ({ input }: { input: { dueAt: number } }) =>
+          ctx.timers.set("wake", input.dueAt).pipe(Effect.as({})),
+      }),
     },
-    handlers: (ctx) => ({
-      arm: ({ input }: { input: { dueAt: number } }) =>
-        ctx.timers.set("wake", input.dueAt).pipe(Effect.as({})),
-    }),
-  },
-});
+  });
+}
 
 function grantAll(roster: readonly RosteredExtensionV0[]) {
   return {
@@ -832,12 +1173,12 @@ it("seeds extension state before cold queued work, retaining work when startup f
     },
   };
   try {
-    await expect(makeCloudflareShiitake(state, options)).rejects.toThrow(
+    await expect(automaticShiitake(state, options)).rejects.toThrow(
       "seed unavailable",
     );
     for (const task of tasks) await task;
     expect(order).toEqual([]);
-    const agent = await makeCloudflareShiitake(state, {
+    const agent = await automaticShiitake(state, {
       ...options,
       initialize: async (owner) => {
         await owner.extensions.call("test-wake", "arm", {
@@ -885,7 +1226,7 @@ it("runs every host module and preserves the earliest wake through a failed pass
     },
   );
   const logs = vi.spyOn(console, "log").mockImplementation(() => undefined);
-  const agent = await makeCloudflareShiitake(
+  const agent = await automaticShiitake(
     { storage, waitUntil: (task) => tasks.push(task) },
     {
       extensions: noExtensions,
@@ -1009,7 +1350,7 @@ it("keeps host work on the shared alarm until it is done", async () => {
   const retryAt = Date.now() + 60_000;
   let host: HostPending = { due: true, nextWakeAt: null };
   let runs = 0;
-  const agent = await makeCloudflareShiitake(state, {
+  const agent = await automaticShiitake(state, {
     extensions: noExtensions,
     model: fixedModelSource(fauxModel([])),
     instructions: {
@@ -1128,7 +1469,7 @@ it("shutdown sees acquisition-stage runs", async () => {
   );
   const model = fixedModelSource(fauxModel([]));
   const acquire = vi.spyOn(model, "acquire");
-  const agent = await makeCloudflareShiitake(
+  const agent = await automaticShiitake(
     {
       storage: cloudflareStorageFixture(fixture.owner),
       waitUntil: (task) => {
@@ -1172,7 +1513,7 @@ it("preserves a failed delivery pass's retry when Agent reconciliation finishes 
   const storage = cloudflareStorageFixture(fixture.owner);
   let failDelivery = true;
   const logs = vi.spyOn(console, "log").mockImplementation(() => undefined);
-  const agent = await makeCloudflareShiitake(
+  const agent = await automaticShiitake(
     {
       storage,
       waitUntil: (task) => {
@@ -1252,7 +1593,7 @@ it("close joins both active passes even when one recovery alarm fails", async ()
       return fauxAssistantMessage("finished after release");
     },
   ]);
-  const agent = await makeCloudflareShiitake(
+  const agent = await automaticShiitake(
     {
       storage,
       waitUntil: (task) => {
@@ -1376,6 +1717,7 @@ it("serves a bounded read-only cold-Session page through the Durable Object owne
       }),
     );
     expect(response.status).toBe(200);
+    await durableObject.alarm();
     for (const task of tasks) await task;
 
     const page = await durableObject.readColdSessions({ limit: 1 });
@@ -1432,6 +1774,61 @@ it("names its Durable Object when it refuses a Session with a broken lineage", a
       await agent.close();
     }
   } finally {
+    fixture.close();
+  }
+});
+
+it("yields to host I/O when an active pass reports an overdue wake", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const storage = cloudflareStorageFixture(fixture.owner);
+  let holding = false;
+  let done = false;
+  let inspections = 0;
+  const agent = await makeCloudflareShiitake(
+    {
+      storage,
+      waitUntil: () => {
+        throw new Error("Request-owned turn");
+      },
+    },
+    {
+      extensions: noExtensions,
+      model: fixedModelSource(fauxModel([])),
+      instructions: {
+        load: () => Promise.resolve({ revision: "idle", text: "Idle" }),
+      },
+      tools: [],
+      hostWork: [
+        {
+          pending: () => {
+            // Bound the old microtask spin so it reports the defect instead of
+            // starving both the collaborator and Vitest's own timeout timer.
+            if (++inspections > 10)
+              throw new Error("Overdue work starved host I/O");
+            return {
+              due: holding && !done,
+              nextWakeAt: holding && !done ? 0 : null,
+            };
+          },
+          run: async () => {
+            if (!holding) return;
+            await new Promise<void>((resolve) => setTimeout(resolve, 100));
+            done = true;
+          },
+        },
+      ],
+    },
+  );
+  try {
+    await agent.alarm();
+    holding = true;
+    inspections = 0;
+    await agent.alarm();
+    expect(done).toBe(true);
+    expect(inspections).toBeLessThan(10);
+    expect(await storage.getAlarm()).toBeNull();
+  } finally {
+    await agent.close();
     fixture.close();
   }
 });

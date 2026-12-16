@@ -6,7 +6,19 @@ description:
 
 Shiitake's `@fungi.computer/shiitake/cloudflare` entry runs an Agent inside one
 Durable Object. The object's SQLite storage holds the Sessions, its alarm wakes
-queued work, and `waitUntil` keeps a run alive while it finishes.
+queued work. Turns run inside the alarm, independently of the request that
+accepted a prompt. A stored generation and deadline protect each Agent and host
+work slot. Each pass gets its own five-minute lease and renews it every 30
+seconds while its task remains alive. A live turn can span many renewal periods;
+the scheduler does not impose a five-minute turn timeout. After the heartbeat
+stops, a later alarm reclaims the expired slot, aborts its old executor and logs
+`shiitake_turn_slot_reclaimed`. A new incarnation also waits for the stored
+deadline. Every turn-owned commit checks the generation and deadline in the
+storage transaction and refuses an abandoned turn's writes. Existing execution
+recovery decides which interrupted work can safely resume. The host runtime can
+still impose its own alarm-handler budget. The pinned celld default is 15
+minutes (`CELLD_ALARM_DEADLINE_MS`), distinct from its 30-second post-response
+background-work limit.
 
 ## The shortest path
 
@@ -20,10 +32,10 @@ inside a Durable Object class you already have.
 To compose it yourself, `makeCloudflareShiitake(state, options)` resolves to the
 Agent. `state` comes from the Durable Object:
 
-| Input       | From the Durable Object                                      |
-| ----------- | ------------------------------------------------------------ |
-| `storage`   | `this.ctx.storage`, a SQLite-backed Durable Object's storage |
-| `waitUntil` | `(task) => this.ctx.waitUntil(task)`                         |
+| Input       | From the Durable Object                                         |
+| ----------- | --------------------------------------------------------------- |
+| `storage`   | `this.ctx.storage`, a SQLite-backed Durable Object's storage    |
+| `waitUntil` | The native lifetime hook; Shiitake never runs turns through it. |
 
 `options` are the same host decisions as anywhere else:
 
@@ -36,7 +48,11 @@ Agent. `state` comes from the Durable Object:
 
 If you compose it yourself, forward the object's `alarm()` handler to the
 Agent's `alarm()`. Create the Agent once per object instance and reuse it; every
-request and alarm goes through the same Agent.
+request and alarm goes through the same Agent. Use the Agent's `wake()` to
+request reconciliation without executing it inside the calling request. A late
+completion from an expired slot cannot release its replacement or disarm its
+alarm. Host delivery and Agent work have separate slots; a wake can start one
+while the other is still running in the alarm.
 
 ## Configure the Worker
 
