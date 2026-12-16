@@ -1,5 +1,26 @@
 # @fungi.computer/shiitake
 
+## 0.25.44
+
+### Patch Changes
+
+- Changes since 0.25.43:
+
+  - perf(shiitake): keep control tool schemas off idle hosts
+  - fix(shiitake): keep testing declarations platform neutral
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/veil@0.13.3
+  - @fungi.computer/watchdog@0.2.3
+  - @fungi.computer/agar@0.44.1
+  - @fungi.computer/bird-dog@0.3.16
+  - @fungi.computer/carrier@0.3.4
+  - @fungi.computer/seam@0.2.17
+  - @fungi.computer/mycelium@0.6.13
+  - @fungi.computer/session-wire@0.0.40
+  - @fungi.computer/knapsack@0.4.64
+
 ## 0.25.43
 
 ### Patch Changes

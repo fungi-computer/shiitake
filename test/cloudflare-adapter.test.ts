@@ -1572,7 +1572,7 @@ it("close joins both active passes even when one recovery alarm fails", async ()
   const tasks: Promise<unknown>[] = [];
   let failDelivery = false;
   let rejectAlarm = false;
-  const setAlarm = storage.setAlarm;
+  const setAlarm = storage.setAlarm.bind(storage);
   storage.setAlarm = async (at) => {
     if (rejectAlarm) {
       rejectAlarm = false;

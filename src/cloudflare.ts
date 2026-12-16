@@ -1,3 +1,4 @@
+import type { CloudflareShiitakeState } from "./runtime-state.js";
 import type { InputSource } from "./input-source.js";
 import { runSessionPromise } from "@fungi.computer/session-wire/effect-client";
 import { liftHostJobs } from "./internal/promise-facade.js";
@@ -121,22 +122,7 @@ export function deliverSessionGrantsToStorage(
   });
 }
 
-/** Native Durable Object capabilities used by the Cloudflare adapter. */
-export type CloudflareShiitakeState = Readonly<{
-  /** Native owner-local SQLite used by Woodstock and Watchdog. */
-  storage: SqliteOwner &
-    Pick<DurableObjectStorage, "getAlarm" | "setAlarm" | "deleteAlarm"> & {
-      /** Commit an asynchronous owner mutation through native storage. */
-      transaction<A>(body: () => Promise<A>): Promise<A>;
-    };
-  /** Native lifetime hook. Shiitake's turns are owned by alarms, not this hook. */
-  waitUntil: (task: Promise<unknown>) => void;
-  /** The Durable Object's identity, named when its store refuses a Session. */
-  id?: Readonly<{
-    /** The identity as text, used to name the store in refusals. */
-    toString: () => string;
-  }>;
-}>;
+export type { CloudflareShiitakeState } from "./runtime-state.js";
 
 /** Non-empty Mycelium capabilities supplied by a Cloudflare host. */
 export type CloudflareShiitakeTools = Readonly<{

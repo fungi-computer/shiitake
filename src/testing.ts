@@ -1,4 +1,4 @@
-import type { CloudflareShiitakeState } from "./cloudflare.js";
+import type { CloudflareShiitakeState } from "./runtime-state.js";
 import { DatabaseSync } from "node:sqlite";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { fauxModel, type FauxResponseStep } from "@fungi.computer/mule/testing";

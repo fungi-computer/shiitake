@@ -8,126 +8,6 @@
 
 # agent-control
 
-## Classes
-
-### AgentArchiveRefused
-
-A host's refusal to archive or restore an Agent, or to work with one that is
-archived. It reaches the caller as a failure of the operation it refused.
-
-#### Extends
-
-- `Error`
-
-#### Constructors
-
-##### Constructor
-
-```ts
-new AgentArchiveRefused(reason, message): AgentArchiveRefused;
-```
-
-###### Parameters
-
-| Parameter | Type                                                                                           |
-| --------- | ---------------------------------------------------------------------------------------------- |
-| `reason`  | \| `"archived"` \| `"running"` \| `"pending"` \| `"not_creator"` \| `"self"` \| `"unreadable"` |
-| `message` | `string`                                                                                       |
-
-###### Returns
-
-[`AgentArchiveRefused`](#agentarchiverefused)
-
-###### Overrides
-
-```ts
-Error.constructor;
-```
-
-#### Properties
-
-##### name
-
-```ts
-readonly name: "AgentArchiveRefused" = "AgentArchiveRefused";
-```
-
-###### Overrides
-
-```ts
-Error.name;
-```
-
-##### reason
-
-```ts
-readonly reason:
-  | "archived"
-  | "running"
-  | "pending"
-  | "not_creator"
-  | "self"
-  | "unreadable";
-```
-
----
-
-### AgentCreateRefused
-
-A host's refusal of an Agent creating an Agent: the creator asked to give the
-created Agent more than it holds, the host cannot tell which Agent is creating,
-or the request id belongs to another creating Agent or Session. It reaches the
-caller as an `agents.create` failure.
-
-#### Extends
-
-- `Error`
-
-#### Constructors
-
-##### Constructor
-
-```ts
-new AgentCreateRefused(reason, message): AgentCreateRefused;
-```
-
-###### Parameters
-
-| Parameter | Type                                                          |
-| --------- | ------------------------------------------------------------- |
-| `reason`  | `"exceeds_creator"` \| `"no_creator"` \| `"request_conflict"` |
-| `message` | `string`                                                      |
-
-###### Returns
-
-[`AgentCreateRefused`](#agentcreaterefused)
-
-###### Overrides
-
-```ts
-Error.constructor;
-```
-
-#### Properties
-
-##### name
-
-```ts
-readonly name: "AgentCreateRefused" = "AgentCreateRefused";
-```
-
-###### Overrides
-
-```ts
-Error.name;
-```
-
-##### reason
-
-```ts
-readonly reason: "exceeds_creator" | "no_creator" | "request_conflict";
-```
-
 ## Type Aliases
 
 ### AgentControlAnswerInput
@@ -208,16 +88,6 @@ type AgentControlStatus = z.infer<typeof statusOutput>;
 ```
 
 Bounded, owner-decided state of the Sessions the caller delegated.
-
----
-
-### ArchiveRefusalReason
-
-```ts
-type ArchiveRefusalReason = (typeof archiveRefusalReasons)[number];
-```
-
-One reason in `archiveRefusalReasons`.
 
 ---
 
@@ -609,25 +479,6 @@ const statusOutput: ZodObject<
 
 Wire schema for `agents.status`.
 
----
-
-### archiveRefusalReasons
-
-```ts
-const archiveRefusalReasons: readonly [
-  "not_creator",
-  "self",
-  "running",
-  "pending",
-  "unreadable",
-  "archived",
-];
-```
-
-Why a host refuses an archive or restore: the caller did not create the Agent,
-is the Agent, the Agent has a running command or delegated work still waiting to
-report back, its store predates the current schema, or the Agent is archived.
-
 ## Functions
 
 ### waitForAgentSettlement()
@@ -695,3 +546,29 @@ Compose one authorized Agent-control projection for a single run lease.
 #### Returns
 
 `CapabilitySource`
+
+## References
+
+### AgentArchiveRefused
+
+Re-exports [AgentArchiveRefused](agent-control-refusals.md#agentarchiverefused)
+
+---
+
+### AgentCreateRefused
+
+Re-exports [AgentCreateRefused](agent-control-refusals.md#agentcreaterefused)
+
+---
+
+### archiveRefusalReasons
+
+Re-exports
+[archiveRefusalReasons](agent-control-refusals.md#archiverefusalreasons)
+
+---
+
+### ArchiveRefusalReason
+
+Re-exports
+[ArchiveRefusalReason](agent-control-refusals.md#archiverefusalreason)

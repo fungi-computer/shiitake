@@ -11,6 +11,7 @@
 | Module                                                                              | Description                                                                  |
 | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | [agar-extension](agar-extension.md)                                                 | -                                                                            |
+| [agent-control-refusals](agent-control-refusals.md)                                 | -                                                                            |
 | [agent-control](agent-control.md)                                                   | -                                                                            |
 | [client-entry](client-entry.md)                                                     | -                                                                            |
 | [cloudflare](cloudflare.md)                                                         | -                                                                            |

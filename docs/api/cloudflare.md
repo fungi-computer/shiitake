@@ -474,24 +474,6 @@ readonly diagnostic: InstructionStepDiagnostic;
 
 ## Type Aliases
 
-### CloudflareShiitakeState
-
-```ts
-type CloudflareShiitakeState = Readonly<{
-  storage: SqliteOwner &
-    Pick<DurableObjectStorage, "getAlarm" | "setAlarm" | "deleteAlarm"> &
-    object;
-  waitUntil: (task) => void;
-  id?: Readonly<{
-    toString: () => string;
-  }>;
-}>;
-```
-
-Native Durable Object capabilities used by the Cloudflare adapter.
-
----
-
 ### CloudflareShiitakeTools
 
 ```ts
@@ -644,6 +626,23 @@ type SessionInboxChanges = Readonly<{
 ```
 
 Revisioned Session inbox changes after one owner revision, oldest first.
+
+---
+
+### CloudflareShiitakeState
+
+```ts
+type CloudflareShiitakeState = Readonly<{
+  storage: SqliteOwner & object;
+  waitUntil: (task) => void;
+  id?: Readonly<{
+    toString: () => string;
+  }>;
+}>;
+```
+
+Structural storage/lifetime port, usable without a Workers runtime or ambient
+types.
 
 ## Functions
 

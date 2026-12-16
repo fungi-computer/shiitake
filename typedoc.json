@@ -7,6 +7,7 @@
     "src/effect.ts",
     "src/client-entry.ts",
     "src/agent-control.ts",
+    "src/agent-control-refusals.ts",
     "src/model-preference.ts",
     "src/cloudflare.ts",
     "src/extensions.ts",

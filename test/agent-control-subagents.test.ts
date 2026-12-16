@@ -1,3 +1,7 @@
+import {
+  AgentArchiveRefused,
+  AgentCreateRefused,
+} from "../src/agent-control-refusals.js";
 import { directSandbox } from "@fungi.computer/mycelium/testing";
 import { Mycelium } from "@fungi.computer/mycelium";
 import * as Effect from "effect/Effect";
@@ -5,8 +9,6 @@ import * as Stream from "effect/Stream";
 import { expect, it } from "vitest";
 import { z } from "zod";
 import {
-  AgentArchiveRefused,
-  AgentCreateRefused,
   createAgentControlSource,
   type AgentControlAgent,
   type AgentControlDirectory,
