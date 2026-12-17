@@ -165,9 +165,6 @@ it("keeps retained Pi retry inside one Watchdog execution and records it", async
       "reason_unavailable: run=",
     );
     expect(result.retrySnapshot.activity.retry?.errorMessage).toContain(
-      "Model request failed. Retry the request.",
-    );
-    expect(result.retrySnapshot.activity.retry?.errorMessage).toContain(
       "provider=faux; model=" + faux.model.id,
     );
     expect(requestMessages(requests[1])).toEqual([

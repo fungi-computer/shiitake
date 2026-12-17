@@ -30,6 +30,16 @@ export function unavailableRunReason(
   );
 }
 
+/** A retry's reason: the known supplier cause in words, else its identity. */
+export function retryFailureReason(
+  cause: SupplierCause | undefined,
+  observations: Omit<UnavailableRunReason, "kind">,
+): string {
+  return cause === undefined || cause.kind === "unknown"
+    ? unavailableRunReason(observations)
+    : supplierCauseSentence(cause);
+}
+
 /** The classified supplier cause on a failed run, never an unclassified one. */
 export function runSupplierCause(
   run: MuleRunOutcome,

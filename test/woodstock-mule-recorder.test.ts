@@ -368,3 +368,27 @@ it.each(["retry_scheduled", "retry_finished"] as const)(
     }
   },
 );
+
+it("records a retry's known supplier cause in plain words", () => {
+  const scheduled = {
+    type: "retry_scheduled" as const,
+    run,
+    turn,
+    attempt: 1,
+    maxAttempts: 3,
+    delayMs: 100,
+    dueAt: 1234,
+    errorMessage: "private provider error",
+  };
+  const known = { kind: "upstream_error", status: 503 } as const;
+  expect(toLiveRetryEvent({ ...scheduled, cause: known }, model)).toMatchObject(
+    {
+      errorMessage: "The model provider had an internal error (503).",
+    },
+  );
+  // Without a typed cause the record keeps the run's identity, never prose.
+  expect(toLiveRetryEvent(scheduled, model)).toMatchObject({
+    errorMessage:
+      "reason_unavailable: run=recorder-run; provider=anthropic; model=requested-alias",
+  });
+});

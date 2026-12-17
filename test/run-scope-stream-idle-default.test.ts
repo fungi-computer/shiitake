@@ -3,7 +3,7 @@ import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 
 import { make as makeShiitake } from "../src/effect.js";
 import type { RuntimeHostEffect } from "../src/effect.js";
@@ -14,10 +14,29 @@ import {
   noExtensions,
 } from "./fixtures/native-sqlite-owner.fixture.js";
 
+// Let held time pass, one due timer at a time, while every attempt hangs.
+const passTime = Effect.promise(async () => {
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  await vi.advanceTimersToNextTimerAsync();
+}).pipe(Effect.forever);
+
 // Mule owns the live stream deadlines and honors a tighter host
 // `modelStreamIdleTimeoutMs` override. This proves the override and Session
 // continuation through Shiitake; Mule tests the four deadline modes directly.
 it("bounds four attempts then continues the same Session without replaying failed assistant turns", async () => {
+  vi.useFakeTimers({
+    toFake: [
+      "Date",
+      "performance",
+      "setTimeout",
+      "clearTimeout",
+      "setInterval",
+      "clearInterval",
+    ],
+  });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const fixture = createNativeSqliteOwnerFixture();
   const faux = fauxModel([fauxAssistantMessage("recovered")]);
   let attempts = 0;
@@ -35,7 +54,6 @@ it("bounds four attempts then continues the same Session without replaying faile
       }),
   };
   try {
-    const startedAt = Date.now();
     const [failed, recovered] = await Effect.runPromise(
       Effect.gen(function* () {
         const agent = yield* makeShiitake({
@@ -84,7 +102,11 @@ it("bounds four attempts then continues the same Session without replaying faile
         const operation = reconcile;
         if (operation === undefined) return yield* Effect.die("no reconciler");
         const fiber = yield* Effect.forkChild(operation);
+        const passing = yield* Effect.forkChild(passTime);
         yield* Fiber.join(fiber);
+        // Time stands still from here: however long a busy host takes over the
+        // follow-up, its one attempt keeps its whole 20 ms.
+        yield* Fiber.interrupt(passing);
         const first = yield* session.read();
         yield* session.command({
           requestId: "stream-idle-override-follow-up",
@@ -100,14 +122,12 @@ it("bounds four attempts then continues the same Session without replaying faile
       }),
     );
 
-    // The override (20 ms) settles four attempts well before Mule's default
-    // first-event deadline (60 s), proving the host's override reached Mule.
-    expect(Date.now() - startedAt).toBeLessThan(8_000);
     expect(attempts).toBe(5);
     expect(failed.activity.queue).toEqual({ state: "idle" });
     expect(failed.terminals.at(-1)?.outcome).toBe("failed");
+    // Exactly the host's override, not Mule's default 60 s first-event deadline.
     expect(failed.terminals.at(-1)?.diagnostic).toMatch(
-      /failed 4 times on this conversation: Model first event timed out after \d+ ms/u,
+      /failed 4 times on this conversation: Model first event timed out after 20 ms/u,
     );
     expect(followUpAssistantTurns).toEqual([]);
     expect(recovered.terminals.at(-1)?.outcome).toBe("completed");
@@ -123,7 +143,7 @@ it("bounds four attempts then continues the same Session without replaying faile
   } finally {
     fixture.close();
   }
-}, 10_000);
+});
 
 it("does not turn a typed usage limit after a transient retry into a failed-N-times summary", async () => {
   const fixture = createNativeSqliteOwnerFixture();

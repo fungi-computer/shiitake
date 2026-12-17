@@ -28,7 +28,7 @@ import {
 } from "@fungi.computer/session-wire/client-boundary";
 import type { SqliteOwner } from "../contracts.js";
 import { type CommandSettlement } from "@fungi.computer/session-wire";
-import { unavailableRunReason } from "../run-failure-reason.js";
+import { retryFailureReason } from "../run-failure-reason.js";
 import { publishOwnerObservation } from "../observation-kernel.js";
 import { readColdSessionPageOwned } from "./cold-sessions.js";
 import type { ObservedActivity } from "../session-status.js";
@@ -1206,14 +1206,11 @@ export function toLiveRetryEvent(
     };
   // Mule's retry text is Pi's private error body. Woodstock's retry journal
   // feeds status and recovery, not the owner's failed-turn conversation.
-  const safeReason = (
-    "Model request failed. Retry the request. " +
-    unavailableRunReason({
-      runId: event.run.value,
-      provider: model.provider,
-      model: model.id,
-    })
-  ).slice(0, 200);
+  const safeReason = retryFailureReason(event.cause, {
+    runId: event.run.value,
+    provider: model.provider,
+    model: model.id,
+  });
   return event.type === "retry_scheduled"
     ? {
         type: "auto_retry_start",

@@ -1,5 +1,20 @@
 # @fungi.computer/shiitake
 
+## 0.25.52
+
+### Patch Changes
+
+- Changes since 0.25.51:
+
+  - fix(parakeet): say a model failure once, in plain words
+
+- Updated dependencies
+  - @fungi.computer/mule@0.4.7
+  - @fungi.computer/knapsack@0.4.68
+  - @fungi.computer/mycelium@0.6.17
+  - @fungi.computer/session-wire@0.0.48
+  - @fungi.computer/veil@0.13.7
+
 ## 0.25.51
 
 ### Patch Changes
