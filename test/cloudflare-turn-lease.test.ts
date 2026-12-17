@@ -68,3 +68,31 @@ it("renews only a live generation and refuses stale writes or resurrection", () 
     fixture.close();
   }
 });
+
+it("fences both previous-owner slots on confirmed actor restart before their deadline", () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  try {
+    const original = turnLeases(fixture.owner);
+    const agent = original.claim("agent", 100);
+    const host = original.claim("host", 100);
+    if (agent === undefined || host === undefined)
+      throw new Error("Missing test leases");
+    const restarted = turnLeases(fixture.owner);
+    restarted.retirePreviousOwner();
+    for (const [slot, previous] of [
+      ["agent", agent],
+      ["host", host],
+    ] as const) {
+      expect(original.renew(slot, previous.lease, 101)).toBeUndefined();
+      expect(() => {
+        original.assertCurrent(slot, previous.lease, 101);
+      }).toThrow("lost its execution lease");
+      const current = restarted.claim(slot, 101);
+      expect(current).toBeDefined();
+      original.release(slot, previous.lease);
+      expect(restarted.read(slot)).toEqual(current?.lease);
+    }
+  } finally {
+    fixture.close();
+  }
+});

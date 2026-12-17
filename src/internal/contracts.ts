@@ -1,3 +1,4 @@
+import type { TurnObserver } from "./turn-observation.js";
 import type { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import type { InputSource } from "../input-source.js";
 import type { HostMetaOptions } from "@fungi.computer/session-wire/host-meta";
@@ -292,6 +293,8 @@ export type ShiitakeOptions = Readonly<{
   }>;
   /** Compaction budgets; absent uses Pi's defaults for every model. */
   compaction?: CompactionOptions;
+  /** Content-free turn observations; hosts add their own correlation scope. */
+  observeTurn?: TurnObserver;
   /** Runtime host that schedules the opaque durable reconciler. */
   runtime: RuntimeHost;
   /** Host model source returning Pi's own model representation. */
@@ -434,3 +437,5 @@ export type {
   GrantsDelivery,
   GrantsDeliveryResult,
 } from "./woodstock/index.js";
+
+export type { TurnPhase, TurnObserver } from "./turn-observation.js";

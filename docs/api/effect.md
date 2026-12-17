@@ -130,6 +130,7 @@ type ShiitakeEffectOptions = Readonly<{
     assertOpen: () => void;
   }>;
   compaction?: CompactionOptions;
+  observeTurn?: TurnObserver;
   hostJobs?: Readonly<{
     lane: string;
     open: (runtime) => Pick<EffectWatchdogExecutor, "execute" | "retryPolicy">;

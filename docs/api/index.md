@@ -335,6 +335,7 @@ type ShiitakeOptions = Readonly<{
     assertOpen: () => void;
   }>;
   compaction?: CompactionOptions;
+  observeTurn?: TurnObserver;
   runtime: RuntimeHost;
   model: ModelSource;
   instructions: InstructionSource;
@@ -433,6 +434,52 @@ type InterruptedToolCall = Parameters<
 ```
 
 The tool call a restart interrupted, as Mule names it.
+
+---
+
+### TurnPhase
+
+```ts
+type TurnPhase = Readonly<{
+  sessionId: string;
+  workId: string;
+  phase:
+    | "start"
+    | "model_request"
+    | "first_event"
+    | "retry"
+    | "compaction_start"
+    | "compaction_end"
+    | "tool_call"
+    | "settle";
+  attempt?: number;
+  outcome?: string;
+  toolCallId?: string;
+  tool?: string;
+}>;
+```
+
+Content-free lifecycle facts; hosts add their own Team and Agent scope.
+
+---
+
+### TurnObserver
+
+```ts
+type TurnObserver = (event) => void;
+```
+
+Synchronous observation only: the host must not start or retain request I/O.
+
+#### Parameters
+
+| Parameter | Type                      |
+| --------- | ------------------------- |
+| `event`   | [`TurnPhase`](#turnphase) |
+
+#### Returns
+
+`void`
 
 ---
 

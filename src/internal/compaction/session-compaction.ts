@@ -1,3 +1,4 @@
+import type { TurnObserver } from "../turn-observation.js";
 import {
   isContextOverflow,
   type Message,
@@ -183,6 +184,7 @@ export type SessionCompactionInput = Readonly<{
   reasoning?: ModelPreference["reasoning"];
   stream?: MuleStreamFunction | undefined;
   cleanup?: CompactionCleanup | undefined;
+  observeTurn?: TurnObserver | undefined;
   handoff?: CompactionHandoffV0 | undefined;
   /** This model's resolved budgets and the global automatic switch. */
   settings: CompactionSettings;
@@ -213,6 +215,7 @@ type CommitInput = Pick<
   | "handoff"
   | "settings"
   | "cleanup"
+  | "observeTurn"
 >;
 
 type CommitRequest = Readonly<{
@@ -353,6 +356,11 @@ function recoverCheckpoint(
         );
   return Effect.gen(function* () {
     beginCompactionActivity(input.store, input.sessionId, checkpoint.trigger);
+    input.observeTurn?.({
+      sessionId: input.sessionId,
+      workId: input.workId,
+      phase: "compaction_start",
+    });
     if (preparation?.firstKeptEntryId !== checkpoint.head) {
       yield* writeNotice(input, {
         sessionId: input.sessionId,
@@ -387,6 +395,12 @@ function recoverCheckpoint(
           input.stream,
           checkpoint.instructions,
           input.cleanup,
+          (event) =>
+            input.observeTurn?.({
+              sessionId: input.sessionId,
+              workId: input.workId,
+              ...event,
+            }),
         ),
       );
       yield* pinSummary(input, result, checkpoint, checkpoint.contextRevision);
@@ -412,6 +426,11 @@ function recoverCheckpoint(
     Effect.ensuring(
       Effect.sync(() => {
         endCompactionActivity(input.store, input.sessionId);
+        input.observeTurn?.({
+          sessionId: input.sessionId,
+          workId: input.workId,
+          phase: "compaction_end",
+        });
       }),
     ),
   );
@@ -425,10 +444,20 @@ function commitCompaction(
 ): Effect.Effect<CompactionContext | undefined, ShiitakeError> {
   return Effect.suspend(() => {
     beginCompactionActivity(input.store, input.sessionId, request.trigger);
+    input.observeTurn?.({
+      sessionId: input.sessionId,
+      workId: input.workId,
+      phase: "compaction_start",
+    });
     return commitCompactionEffect(input, path, request).pipe(
       Effect.ensuring(
         Effect.sync(() => {
           endCompactionActivity(input.store, input.sessionId);
+          input.observeTurn?.({
+            sessionId: input.sessionId,
+            workId: input.workId,
+            phase: "compaction_end",
+          });
         }),
       ),
     );
@@ -491,6 +520,12 @@ function commitCompactionEffect(
         input.stream,
         request.instructions,
         input.cleanup,
+        (event) =>
+          input.observeTurn?.({
+            sessionId: input.sessionId,
+            workId: input.workId,
+            ...event,
+          }),
       ),
     );
     const pinned = yield* pinSummary(input, result, request, expected.id);
@@ -832,6 +867,11 @@ function summarize(
 ): Effect.Effect<void, ShiitakeError> {
   return Effect.suspend(() => {
     beginCompactionActivity(input.store, input.sessionId, "threshold");
+    input.observeTurn?.({
+      sessionId: input.sessionId,
+      workId: input.workId,
+      phase: "compaction_start",
+    });
     return redactedSummary(input.store, (redact) =>
       compact(
         preparation,
@@ -840,6 +880,12 @@ function summarize(
         input.stream,
         undefined,
         input.cleanup,
+        (event) =>
+          input.observeTurn?.({
+            sessionId: input.sessionId,
+            workId: input.workId,
+            ...event,
+          }),
       ),
     ).pipe(
       Effect.map((result) => {
@@ -848,6 +894,11 @@ function summarize(
       Effect.ensuring(
         Effect.sync(() => {
           endCompactionActivity(input.store, input.sessionId);
+          input.observeTurn?.({
+            sessionId: input.sessionId,
+            workId: input.workId,
+            phase: "compaction_end",
+          });
         }),
       ),
     );
@@ -1306,6 +1357,7 @@ export function compactSession(
     | "reasoning"
     | "stream"
     | "cleanup"
+    | "observeTurn"
     | "handoff"
     | "settings"
     | "path"

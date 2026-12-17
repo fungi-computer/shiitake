@@ -334,6 +334,8 @@ function liftOptions(
     Object.assign(base, { storagePressure: options.storagePressure });
   if (options.admission !== undefined)
     Object.assign(base, { admission: options.admission });
+  if (options.observeTurn !== undefined)
+    Object.assign(base, { observeTurn: options.observeTurn });
   if (options.compaction !== undefined)
     Object.assign(base, { compaction: options.compaction });
   if (options.createdBy !== undefined)

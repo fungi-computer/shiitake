@@ -1,3 +1,4 @@
+import { muleTurnPhase } from "./turn-observation.js";
 import type { FileTool } from "@fungi.computer/knapsack";
 import {
   muleEffect,
@@ -421,6 +422,7 @@ export function runAcceptedCommand(
         model: acquired.model,
         reasoning: prepared.modelPreference?.reasoning,
         stream: acquired.stream,
+        observeTurn: options.observeTurn,
         handoff: compactionHandoff,
         settings,
         path,
@@ -435,6 +437,13 @@ export function runAcceptedCommand(
           // no observer can win a race against a later diagnostic settlement.
           let failedEnd: Extract<MuleEvent, { type: "run_end" }> | undefined;
           const listener: MuleListener = (event: MuleEvent) => {
+            const phase = muleTurnPhase(event);
+            if (phase !== undefined)
+              options.observeTurn?.({
+                sessionId: accepted.sessionId,
+                workId: prepared.command.entry.workId,
+                ...phase,
+              });
             // Host stop preserves the continuation; user cancellation is still
             // decided by Watchdog's durable cancellation intent.
             if (
@@ -536,6 +545,13 @@ export function runAcceptedCommand(
                 })),
               ),
             onRetry: (event) => {
+              if (event.type === "retry_scheduled")
+                options.observeTurn?.({
+                  sessionId: accepted.sessionId,
+                  workId: prepared.command.entry.workId,
+                  phase: "retry",
+                  attempt: event.attempt,
+                });
               if (
                 custody.isStopping() &&
                 event.type === "retry_finished" &&
@@ -659,6 +675,7 @@ export function runAcceptedCompaction(
         model: acquired.model,
         reasoning: prepared.modelPreference?.reasoning,
         stream: acquired.stream,
+        observeTurn: options.observeTurn,
         handoff: compactionHandoff,
         settings: openCompactionSettings(options.compaction)(acquired.model),
         path,

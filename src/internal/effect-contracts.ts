@@ -1,3 +1,4 @@
+import type { TurnObserver } from "./turn-observation.js";
 import type { InputSource } from "../input-source.js";
 import type { SessionAgentEffect } from "@fungi.computer/session-wire/effect";
 
@@ -176,6 +177,8 @@ export type ShiitakeEffectOptions = Readonly<{
   }>;
   /** Compaction budgets; absent uses Pi's defaults for every model. */
   compaction?: CompactionOptions;
+  /** Content-free turn observations; hosts add their own correlation scope. */
+  observeTurn?: TurnObserver;
   /** One host lane in Shiitake's existing Watchdog, opened before recovery. */
   hostJobs?: Readonly<{
     lane: string;

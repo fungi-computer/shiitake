@@ -1,3 +1,8 @@
+import type { TurnPhase } from "../turn-observation.js";
+/** Content-free observations from one summary provider attempt. */
+export type SummaryObserver = (
+  event: Pick<TurnPhase, "phase" | "attempt">,
+) => void;
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { streamModel } from "@fungi.computer/mule/effect";
 /**
@@ -368,23 +373,42 @@ function completeSummarization(
   context: Context,
   options: SimpleStreamOptions,
   streamFn?: MuleStreamFunction,
+  observe?: SummaryObserver,
 ) {
   const requestOptions = {
     ...options,
     cacheRetention: "none" as const,
     sessionId: options.sessionId ?? uuidv7(),
   };
+  let attempt = 0;
   return retryAssistantCall(
-    () =>
-      Promise.resolve(
+    () => {
+      observe?.({ phase: "model_request", attempt: ++attempt });
+      return Promise.resolve(
         (streamFn ?? streamModel)(
           model,
           normalizeContext(context),
           requestOptions,
         ),
-      ).then((stream) => stream.result()),
+      ).then(async (stream) => {
+        let first = true;
+        for await (const event of stream) {
+          if (first) {
+            observe?.({ phase: "first_event", attempt });
+            first = false;
+          }
+          // Pi owns result accumulation; no model content enters the observation.
+          if (event.type === "done" || event.type === "error") break;
+        }
+        return stream.result();
+      });
+    },
     RETRY_POLICY,
     requestOptions.signal,
+    {
+      onRetryScheduled: (retry) =>
+        observe?.({ phase: "retry", attempt: retry }),
+    },
   );
 }
 
@@ -432,6 +456,7 @@ async function summarize(
   label: string,
   redact: RedactPrompt,
   streamFn?: MuleStreamFunction,
+  observe?: SummaryObserver,
 ): Promise<AssistantMessage> {
   const options: SimpleStreamOptions =
     signal === undefined ? { maxTokens } : { maxTokens, signal };
@@ -440,6 +465,7 @@ async function summarize(
     buildContext(await redact(prompt)),
     options,
     streamFn,
+    observe,
   );
   const failureMessage = summaryFailure(response, label);
   if (failureMessage !== undefined) throw new Error(failureMessage);
@@ -454,6 +480,7 @@ function historySummary(
   instructions: string | undefined,
   redact: RedactPrompt,
   streamFn?: MuleStreamFunction,
+  observe?: SummaryObserver,
 ): Promise<AssistantMessage | undefined> {
   if (preparation.messagesToSummarize.length === 0)
     return Promise.resolve(undefined);
@@ -468,6 +495,7 @@ function historySummary(
     "Summarization",
     redact,
     streamFn,
+    observe,
   );
 }
 
@@ -477,6 +505,7 @@ function prefixSummary(
   signal: AbortSignal | undefined,
   redact: RedactPrompt,
   streamFn?: MuleStreamFunction,
+  observe?: SummaryObserver,
 ): Promise<AssistantMessage | undefined> {
   if (!preparation.isSplitTurn || preparation.turnPrefixMessages.length === 0)
     return Promise.resolve(undefined);
@@ -491,6 +520,7 @@ function prefixSummary(
     "Turn prefix summarization",
     redact,
     streamFn,
+    observe,
   );
 }
 
@@ -538,6 +568,7 @@ async function compactPromise(
   instructions: string | undefined,
   redact: RedactPrompt,
   streamFn?: MuleStreamFunction,
+  observe?: SummaryObserver,
 ): Promise<CompactionResult> {
   const maxTokens = Math.min(
     Math.floor(0.8 * preparation.settings.reserveTokens),
@@ -553,10 +584,18 @@ async function compactPromise(
     instructions,
     redact,
     streamFn,
+    observe,
   );
   const turnPrefixResult =
     preparation.isSplitTurn && preparation.turnPrefixMessages.length > 0
-      ? await prefixSummary(preparation, model, signal, redact, streamFn)
+      ? await prefixSummary(
+          preparation,
+          model,
+          signal,
+          redact,
+          streamFn,
+          observe,
+        )
       : undefined;
   return composeCompactionResult(preparation, historyResult, turnPrefixResult);
 }
@@ -576,6 +615,7 @@ export function compact(
   /** A manual compaction's focus, appended to the history summary prompt. */
   instructions?: string,
   cleanup?: CompactionCleanup,
+  observe?: SummaryObserver,
 ): Effect.Effect<CompactionResult, ShiitakeError> {
   return Effect.suspend(() => {
     let pending: Promise<CompactionResult> | undefined;
@@ -588,6 +628,7 @@ export function compact(
           instructions,
           redact,
           streamFn,
+          observe,
         );
         pending = result;
         return result;

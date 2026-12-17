@@ -119,6 +119,11 @@ export function executeAcceptedRun(
     }
     // A cold reopen selects its current admitted code at the next execution
     // boundary. The command's admission contract remains an audit fact.
+    options.observeTurn?.({
+      sessionId: prepared.command.sessionId,
+      workId: job.jobId,
+      phase: "start",
+    });
     const participants = new Set(
       extensions?.runParticipants().map(([id]) => id) ?? [],
     );

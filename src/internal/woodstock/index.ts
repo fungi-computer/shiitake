@@ -1326,6 +1326,9 @@ export function openMuleRecorder(
       diagnostic?: string,
     ): Effect.Effect<void, ShiitakeError> => {
       switch (event.type) {
+        case "model_request":
+        case "model_first_event":
+          return Effect.void;
         case "model_prompt":
           return recordModelPrompt(owner, accepted, contract, event);
         case "run_start":

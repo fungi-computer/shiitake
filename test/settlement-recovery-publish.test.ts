@@ -6,10 +6,14 @@ import { DatabaseSync } from "node:sqlite";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { expect, it } from "vitest";
 
-import type { SqliteCursor, SqliteOwner } from "../src/internal/contracts.js";
+import type { SqliteOwner } from "../src/internal/contracts.js";
 import type { ExtensionRuntime } from "../src/internal/extension-runtime.js";
 import { openObservationKernel } from "../src/internal/observation-kernel.js";
 import { reconcileRuntime } from "../src/internal/runtime-reconciliation.js";
+import type {
+  TurnObserver,
+  TurnPhase,
+} from "../src/internal/turn-observation.js";
 import { createNativeSqliteOwnerFixture } from "./fixtures/native-sqlite-owner.fixture.js";
 import {
   advanceCursor,
@@ -226,6 +230,7 @@ function reconcileWith(
   store: SqliteOwner,
   watchdog: Pick<WatchdogRuntimeEffect, "tick" | "readSettled">,
   extensions = noExtensions,
+  observeTurn?: TurnObserver,
 ) {
   return reconcileRuntime({
     // SAFETY: reconcileRuntime reads only tick and readSettled from Watchdog.
@@ -234,43 +239,63 @@ function reconcileWith(
     mailRoom: undefined,
     extensions,
     requestWake: Effect.void,
+    observeTurn,
   });
 }
 
-// An owner with no settled cursor yet: every cursor read finds no row.
-function emptyCursorOwner(): SqliteOwner {
-  return {
-    sql: {
-      exec: (): SqliteCursor => ({
-        toArray: () => [],
-        one: () => {
-          throw new Error("No row in this fixture");
-        },
-      }),
-    },
-    transactionSync: (closure) => closure(),
-  };
-}
-
 async function publishedFor(
-  run: (store: SqliteOwner) => Effect.Effect<void, unknown>,
+  run: (
+    store: SqliteOwner,
+    observeTurn: TurnObserver,
+  ) => Effect.Effect<void, unknown>,
 ) {
-  const store = emptyCursorOwner();
-  const kernel = openObservationKernel(store);
-  const watcher = await Effect.runPromise(kernel.register("session-1"));
-  const outcome = await Effect.runPromise(Effect.result(run(store)));
-  const signal = await Effect.runPromise(watcher.pollSignal);
-  await Effect.runPromise(kernel.close);
-  return { failed: outcome._tag === "Failure", signal };
+  const fixture = createNativeSqliteOwnerFixture();
+  prepareExtensionStore(fixture.owner);
+  const kernel = openObservationKernel(fixture.owner);
+  try {
+    const watcher = await Effect.runPromise(kernel.register("session-1"));
+    const phases: TurnPhase[] = [];
+    const outcome = await Effect.runPromise(
+      Effect.result(
+        run(fixture.owner, (event) => {
+          phases.push(event);
+        }),
+      ),
+    );
+    expect(outcome).toHaveProperty("failure.boundary", "runtime");
+    expect(outcome).toHaveProperty(
+      "failure.message",
+      "Agent work payload is invalid",
+    );
+    expect(outcome).toHaveProperty("failure.underlying", expect.any(Error));
+    expect(phases).toEqual([
+      {
+        sessionId: "session-1",
+        workId: "work-1",
+        phase: "settle",
+        outcome: "failed",
+      },
+    ]);
+    const signal = await Effect.runPromise(watcher.pollSignal);
+    return { failed: outcome._tag === "Failure", signal };
+  } finally {
+    await Effect.runPromise(kernel.close);
+    fixture.close();
+  }
 }
 
 it("announces a fresh Watchdog settle even when its Session repair fails", async () => {
-  const result = await publishedFor((store) =>
-    reconcileWith(store, {
-      tick: () => Effect.succeed({ status: "settled", job: unrepairable }),
-      // Core settles the fresh record through Watchdog's settled page.
-      readSettled: () => Effect.succeed([{ sequence: 1, job: unrepairable }]),
-    }),
+  const result = await publishedFor((store, observeTurn) =>
+    reconcileWith(
+      store,
+      {
+        tick: () => Effect.succeed({ status: "settled", job: unrepairable }),
+        // Core settles the fresh record through Watchdog's settled page.
+        readSettled: () => Effect.succeed([{ sequence: 1, job: unrepairable }]),
+      },
+      noExtensions,
+      observeTurn,
+    ),
   );
   expect(result).toEqual({ failed: true, signal: "durable" });
 });
@@ -278,11 +303,16 @@ it("announces a fresh Watchdog settle even when its Session repair fails", async
 it("recovery announces a settle whose earlier reconcile never published", async () => {
   // The settle was committed by an earlier tick that stopped before its
   // publish; this reconcile only sees it through Watchdog's settled records.
-  const result = await publishedFor((store) =>
-    reconcileWith(store, {
-      tick: () => Effect.succeed({ status: "no_ready" }),
-      readSettled: () => Effect.succeed([{ sequence: 1, job: unrepairable }]),
-    }),
+  const result = await publishedFor((store, observeTurn) =>
+    reconcileWith(
+      store,
+      {
+        tick: () => Effect.succeed({ status: "no_ready" }),
+        readSettled: () => Effect.succeed([{ sequence: 1, job: unrepairable }]),
+      },
+      noExtensions,
+      observeTurn,
+    ),
   );
   expect(result).toEqual({ failed: true, signal: "durable" });
 });

@@ -1,3 +1,4 @@
+import type { TurnPhase } from "../src/index.js";
 import { fauxModel } from "@fungi.computer/mule/testing";
 // Confirms the live `SessionActivity.compaction` fact is set for the
 // durable commit's whole window and cleared once it settles, whichever way
@@ -37,6 +38,7 @@ it("shows a running manual compaction live and clears it once committed", async 
     tokenSize: { min: 100, max: 100 },
   });
   const seenDuringHandoff: unknown[] = [];
+  const phases: TurnPhase[] = [];
   const extension = compactionExtension((view) => {
     void view;
     seenDuringHandoff.push(readProcessCompaction(fixture.owner, sessionId));
@@ -45,6 +47,7 @@ it("shows a running manual compaction live and clears it once committed", async 
   const runtime = createCompatibilityRuntimeHost();
   const agent = await Shiitake.make({
     store: fixture.owner,
+    observeTurn: (event) => phases.push(event),
     runtime: runtime.runtime,
     extensions: {
       roster: [extension],
@@ -96,6 +99,23 @@ it("shows a running manual compaction live and clears it once committed", async 
     )
       await runtime.runNext();
 
+    expect(phases.map((event) => event.phase)).toEqual([
+      "start",
+      "model_request",
+      "first_event",
+      "settle",
+      "start",
+      "compaction_start",
+      "model_request",
+      "first_event",
+      "compaction_end",
+      "settle",
+    ]);
+    expect(
+      phases.every(
+        (event) => event.sessionId === sessionId && event.workId.length > 0,
+      ),
+    ).toBe(true);
     // The handoff ran inside the commit's window, while the fact was live.
     expect(seenDuringHandoff).toEqual([{ trigger: "manual" }]);
     // The commit has settled: the live fact is cleared again.

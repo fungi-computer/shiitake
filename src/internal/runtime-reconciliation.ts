@@ -1,3 +1,4 @@
+import type { TurnObserver } from "./turn-observation.js";
 import {
   agentJobFromInput,
   decodeAgentJob,
@@ -50,8 +51,8 @@ import {
 
 const pageSize = 64;
 
-function runtimeFailure(message: string): ShiitakeError {
-  return new ShiitakeError("runtime", "rejected", message);
+function runtimeFailure(message: string, cause?: unknown): ShiitakeError {
+  return new ShiitakeError("runtime", "rejected", message, undefined, cause);
 }
 
 /** BirdDog's settlement facts for one settled job, without its correspondents. */
@@ -84,7 +85,7 @@ function settlementFacts(
 function decodeJob(job: Parameters<typeof decodeAgentJob>[0]) {
   return Effect.try({
     try: () => decodeAgentJob(job),
-    catch: () => runtimeFailure("Agent work payload is invalid"),
+    catch: (cause) => runtimeFailure("Agent work payload is invalid", cause),
   });
 }
 
@@ -283,10 +284,7 @@ function repairWorkSettlement(
   )
     return Effect.void;
   return Effect.gen(function* () {
-    const payload = yield* Effect.try({
-      try: () => decodeAgentJob(job),
-      catch: () => runtimeFailure("Agent work payload is invalid"),
-    });
+    const payload = yield* decodeJob(job);
     yield* recordWorkSettlement(store, {
       sessionId: payload.work.sessionId,
       commandFactId: payload.work.commandFactId,
@@ -303,10 +301,7 @@ function settleTargetedControls(
   job: WatchdogSettledJob,
 ): Effect.Effect<void, ShiitakeError> {
   return Effect.gen(function* () {
-    const payload = yield* Effect.try({
-      try: () => decodeAgentJob(job),
-      catch: () => runtimeFailure("Agent work payload is invalid"),
-    });
+    const payload = yield* decodeJob(job);
     const outcome =
       job.outcome === "outcome_unknown" ? "interrupted" : job.outcome;
     yield* settleControls(store, {
@@ -336,10 +331,7 @@ function settledInRefusedSession(
   job: WatchdogSettledJob,
 ): Effect.Effect<boolean, ShiitakeError> {
   return Effect.gen(function* () {
-    const payload = yield* Effect.try({
-      try: () => decodeAgentJob(job),
-      catch: () => runtimeFailure("Agent work payload is invalid"),
-    });
+    const payload = yield* decodeJob(job);
     const refused = yield* Effect.try({
       try: () => sessionLineageRefused(store, payload.work.sessionId),
       catch: () => runtimeFailure("Session lineage state is unavailable"),
@@ -410,6 +402,7 @@ function settleCore(
   watchdog: WatchdogRuntimeEffect,
   mailRoom: BirdDogEffect | undefined,
   records: readonly WatchdogSettledRecord[],
+  observeTurn: TurnObserver | undefined,
 ): Effect.Effect<void, ShiitakeError> {
   return Effect.forEach(
     records,
@@ -420,6 +413,12 @@ function settleCore(
         // leave live watchers reporting the finished run as active. A replay
         // after a crash repeats the same announcement.
         publishOwnerObservation(store, record.job.queue);
+        observeTurn?.({
+          sessionId: record.job.queue,
+          workId: record.job.jobId,
+          phase: "settle",
+          outcome: record.job.outcome,
+        });
         // A refused Session can neither record a repair nor give a reply
         // its content: the failed Watchdog settlement is all there is.
         if (!(yield* settledInRefusedSession(store, record.job))) {
@@ -447,6 +446,7 @@ export function reconcileRuntime(
   input: Readonly<{
     watchdog: WatchdogRuntimeEffect;
     store: SqliteOwner;
+    observeTurn?: TurnObserver | undefined;
     /** The `createdBy` on this Agent's own record, when another Agent made it. */
     createdBy?: string | undefined;
     mailRoom: BirdDogEffect | undefined;
@@ -526,6 +526,7 @@ export function reconcileRuntime(
         input.watchdog,
         input.mailRoom,
         page.filter(({ sequence }) => sequence > coreCursor),
+        input.observeTurn,
       ),
     );
     const processed = yield* Effect.try({

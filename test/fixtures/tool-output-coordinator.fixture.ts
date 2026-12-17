@@ -61,7 +61,7 @@ export async function proveToolOutput(
   const contract = { core: "a".repeat(64), extensions: [] };
   await Effect.runPromise(prepareWoodstockSchema(fixture.owner));
   const runtime = await Effect.runPromise(
-    openRuntimeCoordinator(options, contract.core, []),
+    openRuntimeCoordinator(options, contract.core, [], undefined, "resume"),
   );
   const ownerContext = await Effect.runPromise(Effect.context());
   let workId = "";

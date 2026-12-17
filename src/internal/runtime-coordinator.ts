@@ -142,7 +142,8 @@ export function openRuntimeCoordinator(
   options: ShiitakeEffectOptions,
   coreDigest: string,
   admitted: readonly AdmittedExtensionV0[],
-  mailRoom?: BirdDogEffect,
+  mailRoom: BirdDogEffect | undefined,
+  runningAfterRestart: "resume" | "fail",
 ): Effect.Effect<RuntimeCoordinator, ShiitakeError> {
   return Effect.gen(function* () {
     if (
@@ -474,6 +475,7 @@ export function openRuntimeCoordinator(
     });
     extensionsRef.current = extensions;
     const reconcile = reconcileRuntime({
+      observeTurn: options.observeTurn,
       watchdog,
       store: options.store,
       createdBy: options.createdBy,
@@ -523,6 +525,33 @@ export function openRuntimeCoordinator(
     boundRuntime.requestWake = requestWake;
     boundRuntime.commit = bound.commit;
     yield* hostBound.open;
+    if (runningAfterRestart === "fail") {
+      // A fresh actor has no live executor. Fail lost claims before startup
+      // dispatch; queued inputs and already-decided completions remain intact.
+      let more = true;
+      while (more) {
+        const result = yield* watchdog
+          .failLane({
+            lane: "default",
+            state: "running",
+            reason: "The Agent restarted mid-task. Ask it to continue.",
+          })
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new ShiitakeError(
+                  "runtime",
+                  "unavailable",
+                  "Interrupted Agent turn recovery failed",
+                  undefined,
+                  cause,
+                ),
+            ),
+          );
+        more = result.more;
+        if (more) yield* Effect.yieldNow;
+      }
+    }
     // Every host must get one post-bind tick to recover durable work after a cold reopen.
     yield* bound.requestWake.pipe(
       Effect.onError(() =>

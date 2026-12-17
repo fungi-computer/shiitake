@@ -190,6 +190,8 @@ export type CloudflareShiitakeOptions = Readonly<{
   }>;
   /** Compaction budgets; absent uses Pi's defaults for every model. */
   compaction?: CompactionOptions;
+  /** Content-free observations from the shared turn owner. */
+  observeTurn?: ShiitakeOptions["observeTurn"];
   /** The host's Vault redaction; absent means this host stores no values. */
   redaction?: ShiitakeOptions["redaction"];
   /** The host's explicit extension roster and grants; there is no default. */
@@ -253,6 +255,7 @@ function runtimeHost(
         const isClosed = () => closed;
         let mutationVersion = Symbol();
         const leases = turnLeases(state.storage);
+        leases.retirePreviousOwner();
         const turnContext = new AsyncLocalStorage<{
           slot: TurnSlot;
           lease: TurnLease;
@@ -749,6 +752,8 @@ function effectOptions(
     Object.assign(base, { storagePressure: options.storagePressure });
   if (options.admission !== undefined)
     Object.assign(base, { admission: options.admission });
+  if (options.observeTurn !== undefined)
+    Object.assign(base, { observeTurn: options.observeTurn });
   if (options.compaction !== undefined)
     Object.assign(base, { compaction: options.compaction });
   if (options.redaction !== undefined)
@@ -841,7 +846,7 @@ export function makeCloudflareShiitake(
   const coreOptions = effectOptions(state, options, host.runtime);
   return import("./internal/runtime-core.js")
     .then(({ openRuntimeCore }) =>
-      runSessionPromise(openRuntimeCore(coreOptions, options.mailRoom)),
+      runSessionPromise(openRuntimeCore(coreOptions, options.mailRoom, "fail")),
     )
     .then(
       async ({

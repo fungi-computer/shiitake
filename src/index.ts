@@ -43,6 +43,8 @@ export type {
   SessionRedactor,
   ShiitakeOptions,
   ShiitakeOwnerAgent,
+  TurnPhase,
+  TurnObserver,
   ToolAccess,
   ToolSource,
 } from "./internal/contracts.js";

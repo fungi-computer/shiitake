@@ -72,6 +72,10 @@ export function turnLeases(store: SqliteOwner) {
   };
   return {
     read,
+    /** A newly constructed actor has no live passes; fence its prior incarnation. */
+    retirePreviousOwner() {
+      store.sql.exec("DELETE FROM shiitake_turn_slots WHERE owner <> ?", owner);
+    },
     claim(slot: TurnSlot, now: number) {
       return store.transactionSync(() => {
         const previous = read(slot);

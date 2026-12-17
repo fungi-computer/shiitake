@@ -544,6 +544,7 @@ type CloudflareShiitakeOptions = Readonly<{
     assertOpen: () => void;
   }>;
   compaction?: CompactionOptions;
+  observeTurn?: ShiitakeOptions["observeTurn"];
   redaction?: ShiitakeOptions["redaction"];
   extensions: ExtensionRosterV0;
   initialize?: (agent) => Promise<void>;

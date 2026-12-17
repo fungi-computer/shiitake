@@ -50,6 +50,7 @@ export type RuntimeCore = Readonly<{
 export function openRuntimeCore(
   options: ShiitakeEffectOptions,
   mailRoom?: BirdDogEffect,
+  runningAfterRestart: "resume" | "fail" = "resume",
 ): Effect.Effect<RuntimeCore, ShiitakeError> {
   return Effect.gen(function* () {
     const admitted = yield* admitExtensionRosterV0(options.extensions);
@@ -60,6 +61,7 @@ export function openRuntimeCore(
       coreDigest,
       admitted,
       mailRoom,
+      runningAfterRestart,
     );
     const ownerContext = yield* Effect.context();
     const coordinator = openCoordinator(options, runtime, ownerContext);

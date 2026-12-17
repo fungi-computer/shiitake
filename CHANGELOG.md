@@ -1,5 +1,28 @@
 # @fungi.computer/shiitake
 
+## 0.25.48
+
+### Patch Changes
+
+- Changes since 0.25.47:
+
+  - fix(shiitake): keep settlement observation outside payload repair
+  - fix(shiitake): fence previous actor passes during restart
+  - fix(agents): settle interrupted turns and show progress
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/mule@0.4.6
+  - @fungi.computer/watchdog@0.2.4
+  - @fungi.computer/knapsack@0.4.66
+  - @fungi.computer/mycelium@0.6.15
+  - @fungi.computer/session-wire@0.0.44
+  - @fungi.computer/agar@0.44.3
+  - @fungi.computer/bird-dog@0.3.17
+  - @fungi.computer/carrier@0.3.5
+  - @fungi.computer/veil@0.13.5
+  - @fungi.computer/seam@0.2.18
+
 ## 0.25.47
 
 ### Patch Changes

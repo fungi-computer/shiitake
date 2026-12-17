@@ -1,3 +1,4 @@
+import type { TurnPhase } from "../src/index.js";
 import { fauxModel } from "@fungi.computer/mule/testing";
 import type { Context } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
@@ -61,6 +62,7 @@ it("keeps retained Pi retry inside one Watchdog execution and records it", async
   const fixture = createNativeSqliteOwnerFixture();
   const faux = fauxModel([]);
   const requests: Context[] = [];
+  const phases: TurnPhase[] = [];
   const privateText = "503 Service Unavailable; sk-live-private";
   faux.setResponses([
     fauxAssistantMessage("", {
@@ -89,6 +91,7 @@ it("keeps retained Pi retry inside one Watchdog execution and records it", async
       Effect.gen(function* () {
         const agent = yield* makeShiitake({
           store: fixture.owner,
+          observeTurn: (event) => phases.push(event),
           extensions: noExtensions,
           runtime,
           instructions: {
@@ -140,6 +143,16 @@ it("keeps retained Pi retry inside one Watchdog execution and records it", async
     );
 
     expect(requests).toHaveLength(2);
+    expect(phases.map((event) => event.phase)).toEqual([
+      "start",
+      "model_request",
+      "first_event",
+      "retry",
+      "model_request",
+      "first_event",
+      "settle",
+    ]);
+    expect(JSON.stringify(phases)).not.toContain(privateText);
     expect(result.retrySnapshot.activity).toMatchObject({
       queue: { state: "running" },
       retry: {
