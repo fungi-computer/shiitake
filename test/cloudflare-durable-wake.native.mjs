@@ -413,8 +413,8 @@ try {
     Number.isFinite(entered.alarm),
     "Running work retains a native recovery alarm",
   );
-  // Accepted turns recover through the maintained bounded model policy. The
-  // second command stays queued until the first resumes and settles.
+  // The second command stays queued behind the running turn. A fresh actor
+  // settles that running turn as failed and then runs the queued command.
   await command("lost-wake", "queued-command", true);
   const queued = await command("lost-wake", "queued-command");
   const duplicate = await command("lost-wake", "queued-command");
@@ -488,6 +488,17 @@ try {
     "native commit before live wake and acknowledgement",
   );
   assert.ok(Number.isFinite(windowCommitted.alarm));
+  // The committed native alarm, not the held request, owns the window turn.
+  const windowEntered = await until(
+    async () =>
+      (await readObserver("commit-window")).find(
+        (event) =>
+          event.type === "model-entered" &&
+          event.incarnation === windowCommitted.incarnation,
+      ),
+    "native alarm enters the committed window turn",
+  );
+  assert.equal(windowEntered.alarmOwned, true);
 
   // SIGKILL bypasses evictDurableObject's active-reference wait. This is the
   // owned Wrangler process loss used by the maintained Game proof.
@@ -509,26 +520,29 @@ try {
           event.type === "model-returned" &&
           event.incarnation !== firstIncarnation,
       );
-      assert.ok(returned.length <= 2, "exactly two accepted turns recover");
-      return returned.length === 2 ? events : false;
+      assert.ok(returned.length <= 1, "only the queued turn runs again");
+      return returned.length === 1 ? events : false;
     },
     "request-free native recovery",
     6 * 60_000,
   );
-  const windowRecovered = await until(
-    async () =>
-      (await readObserver("commit-window")).find(
+  const windowSettled = await until(async () => {
+    const events = await readObserver("commit-window");
+    assert.ok(
+      !events.some(
         (event) =>
-          event.type === "model-returned" &&
+          event.type === "model-entered" &&
           event.incarnation !== windowCommitted.incarnation,
       ),
-    "request-free commit-window recovery",
-  );
-  assert.equal(
-    windowRecovered.requestText,
-    "Run the native witness window-command.",
-  );
-  receipt.windowRecovered = windowRecovered;
+      "the interrupted window turn never re-enters its model",
+    );
+    return events.find(
+      (event) =>
+        event.type === "alarm-returned" &&
+        event.incarnation !== windowCommitted.incarnation,
+    );
+  }, "request-free commit-window settlement");
+  receipt.windowSettled = windowSettled;
   observationEndedAt = Date.now();
   const recovered = observed.some(
     (event) =>
@@ -540,7 +554,7 @@ try {
   );
   const result = {
     scope:
-      "native process restart: recovered running turn and completed queued command",
+      "native process restart: failed interrupted turn and completed queued command",
     receipt: accepted,
     entered,
     observed,
@@ -559,17 +573,16 @@ try {
   assert.equal(oldExecutorReturned, false);
   assert.equal(recovered, true);
   assert.equal(targetCalls.afterRestart, 0);
-  const resumed = observed.filter(
-    (event) =>
-      event.type === "model-returned" && event.incarnation !== firstIncarnation,
-  );
-  assert.equal(resumed.length, 2);
+  // The interrupted turn never re-enters its model after the restart.
   assert.deepEqual(
-    resumed.map((event) => event.requestText),
-    [
-      "Run the native witness lost-wake-command.",
-      "Run the native witness queued-command.",
-    ],
+    observed
+      .filter(
+        (event) =>
+          event.type === "model-entered" &&
+          event.incarnation !== firstIncarnation,
+      )
+      .map((event) => event.requestText),
+    ["Run the native witness queued-command."],
   );
   recoveryProved = true;
   // Recovery above is already established without target traffic. This read
@@ -586,30 +599,57 @@ try {
       ? state
       : false;
   }, "settled owner disarms after request-free recovery");
-  // The two commands' completed outcomes are proved by the Session terminals
-  // below; any Job the retention pass has not yet deleted must agree.
-  assert.deepEqual(
-    finalState.jobs.filter(({ outcome }) => outcome !== "completed"),
-    [],
+  // The two commands' outcomes are proved by the Session terminals below;
+  // any Job the retention pass has not yet deleted must agree.
+  const unfinished = finalState.jobs.filter(
+    ({ outcome }) => outcome !== "completed",
+  );
+  assert.ok(
+    unfinished.length <= 1 &&
+      unfinished.every(({ outcome }) => outcome === "failed"),
   );
   assert.equal(finalState.cancellations, 0);
   const snapshotResponse = await fetchTarget(
     `${endpoint}/target/lost-wake/sessions/witness`,
   );
   const snapshot = parseSessionSnapshot(await snapshotResponse.text());
+  // Each command reaches exactly one terminal; their order is not this claim.
   assert.deepEqual(
-    snapshot.terminals.map(({ commandId, outcome }) => ({
-      commandId,
-      outcome,
-    })),
-    [
-      { commandId: lostWake.commandId, outcome: "completed" },
-      { commandId: queued.commandId, outcome: "completed" },
-    ],
+    Object.fromEntries(
+      snapshot.terminals.map(({ commandId, outcome, diagnostic }) => [
+        commandId,
+        { outcome, diagnostic },
+      ]),
+    ),
+    {
+      [lostWake.commandId]: {
+        outcome: "failed",
+        diagnostic: "The Agent restarted mid-task. Ask it to continue.",
+      },
+      [queued.commandId]: { outcome: "completed", diagnostic: null },
+    },
   );
   receipt.finalState = { ...finalState, snapshot };
+  const windowSnapshot = parseSessionSnapshot(
+    await (
+      await fetchTarget(`${endpoint}/target/commit-window/sessions/witness`)
+    ).text(),
+  );
+  assert.deepEqual(
+    windowSnapshot.terminals.map(({ outcome, diagnostic }) => ({
+      outcome,
+      diagnostic,
+    })),
+    [
+      {
+        outcome: "failed",
+        diagnostic: "The Agent restarted mid-task. Ask it to continue.",
+      },
+    ],
+  );
+  receipt.windowSnapshot = windowSnapshot;
   receipt.checks.push(
-    "running turn resumes once and queued work completes after request-free wake, without invented cancellation",
+    "interrupted running turns fail once and queued work completes after request-free wake, without invented cancellation",
   );
   receipt.status = "passed";
 } catch (error) {
