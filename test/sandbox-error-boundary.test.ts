@@ -120,7 +120,12 @@ for (const transport of ["promise", "cloudflare"] as const) {
           text: "Try the operation and report what happened.",
         });
         if (transport === "promise") await runtime.runNext();
-        else for (const task of tasks) await task;
+        else {
+          // Admission returns before the native-alarm turn finishes.
+          await expect
+            .poll(async () => (await session.read()).activity.queue.state)
+            .toBe("idle");
+        }
 
         const expectedText: unknown = expect.stringContaining(test.expected);
         const expectedResult = {

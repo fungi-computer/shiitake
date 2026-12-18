@@ -475,12 +475,14 @@ it("runs one fixed Pi model through a Cloudflare-hosted Session", async () => {
       });
       for (const task of tasks) await task;
 
-      const assistant = (await session.read()).messages.find(
-        ({ value }) => value.role === "assistant",
-      );
-      expect(assistant?.value).toMatchObject({
-        role: "assistant",
-        content: [{ type: "text", text: "cloudflare adapter completed" }],
+      await vi.waitFor(async () => {
+        const assistant = (await session.read()).messages.find(
+          ({ value }) => value.role === "assistant",
+        );
+        expect(assistant?.value).toMatchObject({
+          role: "assistant",
+          content: [{ type: "text", text: "cloudflare adapter completed" }],
+        });
       });
       expect(acquisitions).toEqual([
         {
@@ -573,14 +575,18 @@ it("joins an extension timer onto the shared Durable Object alarm", async () => 
     const dueAt = Date.now() + 3_600_000;
     await agent.extensions.call("test-wake", "arm", { dueAt });
     await Promise.all(tasks);
-    expect(alarmAt).toBe(dueAt);
+    await vi.waitFor(() => {
+      expect(alarmAt).toBe(dueAt);
+    });
 
     // Simulate delivery of the current shared alarm, then verify that
     // reconciliation replaces recovery with the owner’s next due candidate.
     alarmAt = null;
     await agent.alarm();
     await Promise.all(tasks);
-    expect(alarmAt).toBe(dueAt);
+    await vi.waitFor(() => {
+      expect(alarmAt).toBe(dueAt);
+    });
   } finally {
     await agent.close();
     fixture.close();
@@ -911,18 +917,24 @@ it("keeps a host-owned due time on the shared alarm through reconciliation", asy
     // Idle Shiitake would delete the alarm; the host's due time survives.
     await agent.alarm();
     for (const task of tasks) await task;
-    expect(await storage.getAlarm()).toBe(hostDue);
+    await vi.waitFor(async () => {
+      expect(await storage.getAlarm()).toBe(hostDue);
+    });
     // A later Shiitake timer never postpones the earlier host due time.
     await agent.extensions.call("test-wake", "arm", {
       dueAt: Date.now() + 3_600_000,
     });
     for (const task of tasks) await task;
-    expect(await storage.getAlarm()).toBe(hostDue);
+    await vi.waitFor(async () => {
+      expect(await storage.getAlarm()).toBe(hostDue);
+    });
     // With no host work left, Shiitake's own timer is the wake.
     hostDue = null;
     await agent.alarm();
     for (const task of tasks) await task;
-    expect(await storage.getAlarm()).toBeGreaterThan(Date.now() + 3_000_000);
+    await vi.waitFor(async () => {
+      expect(await storage.getAlarm()).toBeGreaterThan(Date.now() + 3_000_000);
+    });
   } finally {
     for (const task of tasks) await task;
     await agent.close();
@@ -1256,7 +1268,10 @@ it("runs every host module and preserves the earliest wake through a failed pass
   );
   try {
     for (const task of tasks) await task;
-    expect(await storage.getAlarm()).toBe(channel.nextWakeAt);
+    await vi.waitFor(async () => {
+      for (const task of tasks) await task;
+      expect(await storage.getAlarm()).toBe(channel.nextWakeAt);
+    });
 
     failInbox = true;
     const before = channelPasses;
@@ -1369,7 +1384,10 @@ it("keeps host work on the shared alarm until it is done", async () => {
   });
   try {
     await Promise.all(tasks);
-    expect(runs).toBe(1);
+    await vi.waitFor(() => {
+      expect(runs).toBe(1);
+    });
+    await Promise.all(tasks);
     // Due host work keeps the recovery alarm armed.
     expect(alarmAt).not.toBeNull();
 
@@ -1572,15 +1590,15 @@ it("close joins both active passes even when one recovery alarm fails", async ()
   const tasks: Promise<unknown>[] = [];
   let failDelivery = false;
   let rejectAlarm = false;
-  const setAlarm = storage.setAlarm.bind(storage);
-  storage.setAlarm = async (at) => {
+  const getAlarm = storage.getAlarm.bind(storage);
+  storage.getAlarm = async () => {
     if (rejectAlarm) {
       rejectAlarm = false;
       alarmEntered.release();
       await failAlarm.promise;
       throw new Error("Proof recovery alarm unavailable");
     }
-    await setAlarm(at);
+    return getAlarm();
   };
   const logs = vi.spyOn(console, "log").mockImplementation(() => undefined);
   const faux = fauxModel([]);
@@ -1624,9 +1642,13 @@ it("close joins both active passes even when one recovery alarm fails", async ()
   try {
     for (const task of tasks) await task;
     const baseline = tasks.length;
-    failDelivery = true;
     await agent.session("held-close").send("hold", { delivery: "followUp" });
-    await Promise.all([agentEntered.promise, alarmEntered.promise]);
+    await agentEntered.promise;
+    // Fail an actual recovery read, including when the arbiter correctly skips
+    // a redundant alarm write. Start it after acceptance, while the Agent holds custody.
+    failDelivery = true;
+    await agent.alarm();
+    await alarmEntered.promise;
     let closeDone = false;
     const closing = agent.close().then(
       () => {

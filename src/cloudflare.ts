@@ -1,3 +1,4 @@
+import { DurableWakes } from "@fungi.computer/watchdog/cloudflare";
 import type { CloudflareShiitakeState } from "./runtime-state.js";
 import type { InputSource } from "./input-source.js";
 import { runSessionPromise } from "@fungi.computer/session-wire/effect-client";
@@ -254,6 +255,7 @@ function runtimeHost(
         let closed = false;
         const isClosed = () => closed;
         let mutationVersion = Symbol();
+        let mutationNeedsPass = false;
         const leases = turnLeases(state.storage);
         leases.retirePreviousOwner();
         const turnContext = new AsyncLocalStorage<{
@@ -263,23 +265,79 @@ function runtimeHost(
         let notifyAlarm: ((event: "wake" | "state") => void) | undefined;
         let runningAlarm: { task: Promise<void> } | undefined;
 
-        const arm = async (recoveryAt = Date.now() + 5_000) => {
-          const existing = await state.storage.getAlarm();
-          await state.storage.setAlarm(
-            existing === null || existing <= Date.now()
-              ? recoveryAt
-              : Math.min(existing, recoveryAt),
+        // All arms below run in the lease/acceptance owner's native transaction.
+        // Joining that transaction avoids nesting native asynchronous transactions.
+        const wakes = new DurableWakes({
+          storage: {
+            getAlarm: () => state.storage.getAlarm(),
+            setAlarm: (due) => state.storage.setAlarm(due),
+            deleteAlarm: () => state.storage.deleteAlarm(),
+            transaction: (body) => body(),
+          },
+          sources: [
+            {
+              // Lease and retry selection belongs to Shiitake; native arbitration does not.
+              next: async () => {
+                if (closed) return null;
+                const owned = await runSessionPromise(pendingWork);
+                const host = hostWork.reduce<
+                  ReturnType<CloudflareHostWork["pending"]>
+                >(
+                  (pending, work) => {
+                    const next = work.pending();
+                    return {
+                      due: pending.due || next.due,
+                      nextWakeAt: earliest(pending.nextWakeAt, next.nextWakeAt),
+                    };
+                  },
+                  { due: false, nextWakeAt: null },
+                );
+                const held = passes
+                  .map(({ name }) => leases.read(name))
+                  .reduce<number | null>(
+                    (due, lease) => earliest(due, lease?.deadline ?? null),
+                    null,
+                  );
+                const now = Date.now();
+                const retry = passes.some((slot) => slot.retry) || host.due;
+                const future = (at: number | null) =>
+                  at !== null && at > now ? at : null;
+                // A past host deadline belongs to the pass holding its lease.
+                let due: number | null;
+                if (held !== null) {
+                  due = earliest(
+                    held,
+                    earliest(
+                      earliest(
+                        future(owned.nextWakeAt),
+                        future(host.nextWakeAt),
+                      ),
+                      retry || owned.pending || mutationNeedsPass
+                        ? now + 5_000
+                        : null,
+                    ),
+                  );
+                } else if (retry) due = now + 5_000;
+                else if (mutationNeedsPass || owned.pending) due = now + 1;
+                else due = earliest(owned.nextWakeAt, host.nextWakeAt);
+                return due === null ? null : { owner: "shiitake-runtime", due };
+              },
+              // The leased Agent/host turns drain separately so neither holds the other.
+              drain: () => Promise.resolve(),
+            },
+          ],
+        });
+        const arm = (recoveryAt = Date.now() + 5_000) => wakes.poke(recoveryAt);
+        const unavailable = (cause: unknown) =>
+          new ShiitakeError(
+            "runtime",
+            "unavailable",
+            "Shiitake durable wake is unavailable",
+            undefined,
+            cause,
           );
-        };
-        /** Arm at the earliest due time (host work included), or disarm. */
-        const armAt = async (due: number | null) => {
-          if (due === null) await state.storage.deleteAlarm();
-          else await state.storage.setAlarm(due);
-        };
-        const unavailable = () =>
-          runtimeFailure("unavailable", "Shiitake durable wake is unavailable");
         const persistWake = Effect.tryPromise({
-          try: () => arm(Date.now()),
+          try: () => state.storage.transaction(() => arm(Date.now())),
           catch: unavailable,
         });
 
@@ -346,6 +404,9 @@ function runtimeHost(
                 const held = leases.read(name);
                 if (held !== undefined) await arm(held.deadline);
               }
+              // Claiming the delivered turn consumes its native wake. Leases
+              // and pending work now choose the next recovery deadline.
+              await wakes.fire();
               return claim;
             });
             if (claimed === undefined) return;
@@ -393,7 +454,10 @@ function runtimeHost(
               try {
                 const held = await state.storage.transaction(async () => {
                   const renewed = leases.renew(name, lease, Date.now());
-                  if (renewed !== undefined) await arm(renewed.deadline);
+                  if (renewed !== undefined) {
+                    await arm(renewed.deadline);
+                    await wakes.repair();
+                  }
                   return renewed;
                 });
                 if (held === undefined) {
@@ -452,56 +516,9 @@ function runtimeHost(
               if (!current()) return;
               await state.storage.transaction(async () => {
                 if (!current()) return;
-                const owned = await runSessionPromise(pendingWork);
-                if (!current()) return;
-                const host = hostWork.reduce<
-                  ReturnType<CloudflareHostWork["pending"]>
-                >(
-                  (pending, work) => {
-                    const next = work.pending();
-                    return {
-                      due: pending.due || next.due,
-                      nextWakeAt: earliest(pending.nextWakeAt, next.nextWakeAt),
-                    };
-                  },
-                  { due: false, nextWakeAt: null },
-                );
                 leases.release(name, lease);
-                if (closed) return;
-                const other = passes
-                  .map(({ name: otherName }) => leases.read(otherName))
-                  .reduce<number | null>(
-                    (due, held) => earliest(due, held?.deadline ?? null),
-                    null,
-                  );
-                // An overdue host deadline belongs to the pass already running.
-                // Repeatedly scheduling the idle slot at that past instant can
-                // starve the active slot's I/O and heartbeat timers.
-                const now = Date.now();
-                const future = (at: number | null) =>
-                  at !== null && at > now ? at : null;
-                if (other !== null)
-                  await armAt(
-                    earliest(
-                      other,
-                      earliest(
-                        earliest(
-                          future(owned.nextWakeAt),
-                          future(host.nextWakeAt),
-                        ),
-                        passes.some((other) => other.retry) ||
-                          host.due ||
-                          owned.pending
-                          ? now + 5_000
-                          : null,
-                      ),
-                    ),
-                  );
-                else if (passes.some((other) => other.retry) || host.due)
-                  await arm();
-                else if (reconciledVersion !== mutationVersion || owned.pending)
-                  await arm(Date.now());
-                else await armAt(earliest(owned.nextWakeAt, host.nextWakeAt));
+                mutationNeedsPass = reconciledVersion !== mutationVersion;
+                if (!closed) await wakes.fire();
               });
             });
             // Only the alarm awaits this bounded task. A never-settling turn
@@ -638,11 +655,12 @@ function runtimeHost(
                     // Invalidate before the transaction returns, including a lost
                     // commit acknowledgement. Rollback may cause one extra wake.
                     mutationVersion = Symbol();
+                    mutationNeedsPass = true;
                     await arm(Date.now());
                     return result;
                   }),
                 catch: (error) =>
-                  error instanceof ShiitakeError ? error : unavailable(),
+                  error instanceof ShiitakeError ? error : unavailable(error),
               }).pipe(
                 Effect.tapError((error) =>
                   error instanceof TurnLeaseLost

@@ -325,20 +325,30 @@ export function deliverCloudflareAlarms(
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
     if (closed || at === null) return;
-    if (at <= Date.now()) drive();
-    else {
-      timer = setTimeout(drive, Math.min(at - Date.now(), 2 ** 31 - 1));
+    const delay = at - Date.now();
+    if (delay <= 0) drive();
+    else if (delay === 1) {
+      // Watchdog commits immediate work for the next millisecond. Register
+      // delivery before callers settle, then recheck storage when it is due.
+      state.waitUntil(
+        new Promise<void>((resolve) => setTimeout(resolve, delay)).then(() => {
+          drive(at);
+        }),
+      );
+    } else {
+      timer = setTimeout(drive, Math.min(delay, 2 ** 31 - 1));
       timer.unref();
     }
   };
-  const drive = () => {
+  const drive = (deliveredAt = Date.now()) => {
     if (driving || closed) return;
     driving = true;
     const task = Promise.resolve().then(async () => {
       try {
         while (!closed) {
           const due = await state.storage.getAlarm();
-          if (due === null || due > Date.now()) return;
+          // A timer can elapse while the fixture's wall clock is frozen.
+          if (due === null || due > Math.max(deliveredAt, Date.now())) return;
           await state.storage.deleteAlarm();
           await alarm();
         }

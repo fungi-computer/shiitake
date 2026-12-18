@@ -146,8 +146,8 @@ it("fences a short settled page without spinning, then replays core repair after
     await expect(agent.close()).rejects.toThrow();
     crashCursor = false;
     agent = await open();
-    for (const task of tasks) await task;
-    expect(seen).toEqual(["Q", "R"]);
+    // Opening admits alarm-driven repair; observe its settlement callback.
+    await expect.poll(() => seen).toEqual(["Q", "R"]);
     await agent.alarm();
     for (const task of tasks) await task;
     expect(seen).toEqual(["Q", "R"]);
