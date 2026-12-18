@@ -15,11 +15,11 @@ const privateBody = "synthetic-private-provider-body sk-secret-key";
 it.each([
   [
     { code: "provider_rejected", status: 401 },
-    "rejected our credentials (401)",
+    "rejected the configured key (401). If you added an API key, check it in Settings → Vault.",
   ],
   [
     { code: "provider_rejected", status: 403 },
-    "rejected our credentials (403)",
+    "rejected the configured key (403). If you added an API key, check it in Settings → Vault.",
   ],
   [{ code: "provider_rejected", status: 402 }, "needs payment (402)"],
   [{ code: "rate-limit" }, "is rate limiting us (429)"],

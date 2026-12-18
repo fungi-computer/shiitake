@@ -1,5 +1,20 @@
 # @fungi.computer/shiitake
 
+## 0.25.54
+
+### Patch Changes
+
+- Changes since 0.25.53:
+
+  - fix(oyster): explain a rejected model key in chat
+
+- Updated dependencies
+  - @fungi.computer/mule@0.4.9
+  - @fungi.computer/knapsack@0.4.70
+  - @fungi.computer/mycelium@0.6.19
+  - @fungi.computer/session-wire@0.0.50
+  - @fungi.computer/veil@0.14.1
+
 ## 0.25.53
 
 ### Patch Changes
