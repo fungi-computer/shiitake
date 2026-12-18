@@ -1,5 +1,38 @@
 # @fungi.computer/shiitake
 
+## 0.25.53
+
+### Patch Changes
+
+- Changes since 0.25.52:
+
+  - fix(hub): keep the starter's request ids for the starter's own create
+  - fix(hub): retry an unreadable starter owner and finish an earlier owner's
+    starter
+  - fix(packages): list the packed files that drifted from the stranger
+    inventories
+  - fix(repository): signal process groups in packages and apps only through
+    guarded helpers
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.45.2
+  - @fungi.computer/gills@0.4.1
+  - @fungi.computer/knapsack@0.4.69
+  - @fungi.computer/mule@0.4.8
+  - @fungi.computer/seam@0.2.19
+  - @fungi.computer/session-wire@0.0.49
+  - @fungi.computer/veil@0.14.0
+  - @fungi.computer/carrier@0.3.6
+  - @fungi.computer/watchdog@0.2.5
+  - @fungi.computer/mycelium@0.6.18
+  - @fungi.computer/bird-dog@0.3.18
+
 ## 0.25.52
 
 ### Patch Changes

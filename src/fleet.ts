@@ -282,6 +282,28 @@ export function createAgentDirectory(sql: WatchdogSqliteOwner["sql"]) {
     return existing;
   }
 
+  /**
+   * The Agent a create with `requestId` made and the actor its receipt names,
+   * whoever that was. A host finishing a create for a later actor decides
+   * from the named actor whether to adopt it.
+   */
+  function readCreationReceipt(
+    grant: AgentGrant,
+    requestId: string,
+  ): Readonly<{ agent: DirectoryAgent; actorUserId: string }> | null {
+    assertAgentGrant(grant, "read");
+    const receipt = store.readReceipt(requestId);
+    if (receipt === undefined) return null;
+    const parsed = receiptRowSchema.safeParse(receipt);
+    if (!parsed.success) throw new DirectoryError(503, "partial_init");
+    const agentId = agentIds.agent.parse(parsed.data.agent_id);
+    if (!agentId.ok) throw new DirectoryError(503, "partial_init");
+    const agent = readStored(agentId.value);
+    if (agent === null) return null;
+    assertAgentGrant(grant, "read", agent.agentId);
+    return { agent, actorUserId: parsed.data.actor_user_id };
+  }
+
   function create(grant: AgentGrant, raw: AgentCreation) {
     assertAgentGrant(grant, "create");
     const command = agentCreationSchema.parse(raw);
@@ -371,6 +393,8 @@ export function createAgentDirectory(sql: WatchdogSqliteOwner["sql"]) {
   return {
     /** Resolve a matching creation receipt before host admission of a new reservation. */
     readCreation,
+    /** The Agent a create with this request id made, and its actor. */
+    readCreationReceipt,
     /** Reserve an Agent once and return its committed lifecycle fact. */
     create,
     /** Read one admitted Agent identity. */

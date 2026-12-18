@@ -1,3 +1,4 @@
+import { signalProcessGroup } from "../../../tooling/proof-runner/process-group.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -228,7 +229,7 @@ async function stop(abrupt = false) {
     ? ["SIGKILL"]
     : ["SIGINT", "SIGTERM", "SIGKILL"]) {
     if (entry.exit) break;
-    process.kill(-child.pid, signal);
+    signalProcessGroup(child.pid, signal);
     await Promise.race([exited, delay(5000, undefined, { ref: false })]);
   }
   await exited;

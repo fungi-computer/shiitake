@@ -1,3 +1,4 @@
+import { signalProcessGroup } from "../../../tooling/proof-runner/process-group.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -196,7 +197,7 @@ try {
 } finally {
   child.kill("SIGTERM");
   const kill = setTimeout(() => {
-    process.kill(-child.pid, "SIGKILL");
+    signalProcessGroup(child.pid, "SIGKILL");
   }, 5_000);
   await exited;
   clearTimeout(kill);
