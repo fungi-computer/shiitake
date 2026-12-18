@@ -1,5 +1,21 @@
 # @fungi.computer/shiitake
 
+## 0.25.56
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/carrier@0.3.8
+  - @fungi.computer/watchdog@0.2.7
+  - @fungi.computer/seam@0.2.21
+  - @fungi.computer/agar@0.45.4
+  - @fungi.computer/bird-dog@0.3.20
+  - @fungi.computer/veil@0.14.3
+  - @fungi.computer/mycelium@0.6.21
+  - @fungi.computer/session-wire@0.0.52
+  - @fungi.computer/knapsack@0.4.72
+
 ## 0.25.55
 
 ### Patch Changes
