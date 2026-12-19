@@ -1,5 +1,21 @@
 # @fungi.computer/shiitake
 
+## 0.26.0
+
+### Minor Changes
+
+- Changes since 0.25.59:
+
+  - fix(repository): separate self-signals and guard indirect process launches
+  - fix(repository): route process signals through validated owners
+  - feat(models): show connected providers and recent releases first
+
+### Patch Changes
+
+- Updated dependencies
+  - @fungi.computer/agar@0.45.7
+  - @fungi.computer/session-wire@0.0.56
+
 ## 0.25.59
 
 ### Patch Changes

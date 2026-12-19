@@ -1,3 +1,4 @@
+import { signalSelf } from "../../../../tooling/proof-runner/process-group.mjs";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { defineExtension } from "../../src/extensions.js";
@@ -49,7 +50,7 @@ if (
       ) {
         // The claim committed; the extension's consumption transaction has not begun.
         process.send?.("timer-claimed");
-        process.kill(process.pid, "SIGSTOP");
+        signalSelf("SIGSTOP");
       }
       return value;
     },
@@ -131,7 +132,7 @@ const store =
             }).at(-1)?.entry;
             if (tail?.kind === "compaction_checkpoint") {
               process.send?.("summary-pinned");
-              process.kill(process.pid, "SIGSTOP");
+              signalSelf("SIGSTOP");
             }
             return result;
           }
@@ -148,7 +149,7 @@ const store =
             )
               return result;
             process.send?.("retry-exhausted");
-            process.kill(process.pid, "SIGSTOP");
+            signalSelf("SIGSTOP");
             return result;
           }
           if (
@@ -172,7 +173,7 @@ const store =
           // Stop precisely after the completed error's transaction, before its
           // listener returns or onRetry/backoff can execute. The parent SIGKILLs us.
           process.send?.("retry-decided");
-          process.kill(process.pid, "SIGSTOP");
+          signalSelf("SIGSTOP");
           return result;
         },
       }

@@ -1,3 +1,4 @@
+import { signalSelf } from "../../../../tooling/proof-runner/process-group.mjs";
 import { appendFileSync, readFileSync } from "node:fs";
 import { fauxModel } from "@fungi.computer/mule/testing";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
@@ -53,7 +54,7 @@ const room = Effect.runSync(
           if (known.length > 0) continue;
           if (mode === "crash-reply") {
             process.send?.("reply-staging");
-            process.kill(process.pid, "SIGSTOP");
+            signalSelf("SIGSTOP");
           }
           fixture.owner.sql.exec(
             "INSERT INTO reply_rows(key, to_session, content) VALUES (?, ?, ?)",

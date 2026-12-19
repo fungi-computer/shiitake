@@ -154,6 +154,7 @@
     "package/dist/model-list.js",
     "package/dist/model-preference.d.ts",
     "package/dist/model-preference.js",
+    "package/dist/model-releases.json",
     "package/dist/node.d.ts",
     "package/dist/node.js",
     "package/dist/runtime-state.d.ts",
