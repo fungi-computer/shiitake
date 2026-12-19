@@ -57,6 +57,8 @@ export function retainedOutput<A extends object>(value: A): RedactedOutput<A> {
   return branded(value);
 }
 
+const redactionUnavailable = "redaction-unavailable";
+
 /** A closed, persistable reason: Vault redaction could not run. */
 export class RedactionUnavailableError extends ShiitakeError {
   constructor(cause?: unknown) {
@@ -66,10 +68,11 @@ export class RedactionUnavailableError extends ShiitakeError {
       "Session redaction is unavailable",
       undefined,
       cause,
+      redactionUnavailable,
     );
   }
 
-  readonly diagnostic = "redaction-unavailable";
+  readonly diagnostic = redactionUnavailable;
 }
 
 /** The Promise hosts' port, lifted once into Shiitake's Effect owner. */

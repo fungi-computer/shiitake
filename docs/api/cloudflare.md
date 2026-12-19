@@ -414,6 +414,20 @@ Request identity recoverable when a send may have reached the owner.
 ShiitakeError.requestId;
 ```
 
+##### retryHint?
+
+```ts
+readonly optional retryHint?: "redaction-unavailable";
+```
+
+A safe, machine-readable reason to retry a Session observation.
+
+###### Inherited from
+
+```ts
+ShiitakeError.retryHint;
+```
+
 ##### \_tag
 
 ```ts

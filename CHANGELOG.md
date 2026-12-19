@@ -1,5 +1,16 @@
 # @fungi.computer/shiitake
 
+## 0.25.59
+
+### Patch Changes
+
+- Changes since 0.25.58:
+
+  - fix(hub): stage redaction when creating each agent
+
+- Updated dependencies
+  - @fungi.computer/session-wire@0.0.55
+
 ## 0.25.58
 
 ### Patch Changes
