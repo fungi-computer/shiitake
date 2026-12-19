@@ -37,6 +37,7 @@ import type {
   InstructionSnapshot,
   ModelDescription,
   RuntimePendingWork,
+  ShiitakeOptions,
   SqliteOwner,
   StoragePressureCheck,
   CompactionOptions,
@@ -170,6 +171,8 @@ export type ShiitakeEffectOptions = Readonly<{
   store: SqliteOwner;
   /** Host storage-pressure check; absent never refuses for storage pressure. */
   storagePressure?: StoragePressureCheck;
+  /** Synchronously remove host receipts on permanent Session deletion. */
+  deleteSessionReceipts?: ShiitakeOptions["deleteSessionReceipts"];
   /** Host-owned synchronous new-work admission at the common door. */
   admission?: Readonly<{
     /** Check the host's current flag synchronously inside admission's transaction. */

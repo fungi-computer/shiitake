@@ -1,5 +1,17 @@
 # @fungi.computer/shiitake
 
+## 0.25.58
+
+### Patch Changes
+
+- Changes since 0.25.57:
+
+  - fix(hub): delete prompt image receipts with their session
+
+- Updated dependencies
+  - @fungi.computer/agar@0.45.6
+  - @fungi.computer/session-wire@0.0.54
+
 ## 0.25.57
 
 ### Patch Changes

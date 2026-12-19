@@ -286,6 +286,15 @@ export type ShiitakeOptions = Readonly<{
   store: SqliteOwner;
   /** Host storage-pressure check; absent never refuses for storage pressure. */
   storagePressure?: StoragePressureCheck;
+  /**
+   * Remove host receipts synchronously in the permanent deletion transaction.
+   * Accepted request IDs are read lazily, only during this call. Throwing
+   * rolls back both the host's local writes and the Session deletion.
+   */
+  deleteSessionReceipts?: (
+    sessionId: string,
+    requestIds: Iterable<string>,
+  ) => undefined;
   /** Host-owned, synchronous admission for new Sessions and prompts only. */
   admission?: Readonly<{
     /** Check the host's current flag synchronously inside admission's transaction. */

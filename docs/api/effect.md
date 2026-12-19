@@ -126,6 +126,7 @@ type ShiitakeEffectOptions = Readonly<{
   meta?: HostMetaOptions;
   store: SqliteOwner;
   storagePressure?: StoragePressureCheck;
+  deleteSessionReceipts?: ShiitakeOptions["deleteSessionReceipts"];
   admission?: Readonly<{
     assertOpen: () => void;
   }>;

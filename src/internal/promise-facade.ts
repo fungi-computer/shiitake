@@ -332,6 +332,10 @@ function liftOptions(
   if (options.meta !== undefined) Object.assign(base, { meta: options.meta });
   if (options.storagePressure !== undefined)
     Object.assign(base, { storagePressure: options.storagePressure });
+  if (options.deleteSessionReceipts !== undefined)
+    Object.assign(base, {
+      deleteSessionReceipts: options.deleteSessionReceipts,
+    });
   if (options.admission !== undefined)
     Object.assign(base, { admission: options.admission });
   if (options.observeTurn !== undefined)

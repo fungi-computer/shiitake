@@ -184,6 +184,8 @@ export type CloudflareShiitakeOptions = Readonly<{
    * refuses for storage pressure. The budget and thresholds are the host's.
    */
   storagePressure?: StoragePressureCheck;
+  /** Synchronously remove host receipts on permanent Session deletion. */
+  deleteSessionReceipts?: ShiitakeOptions["deleteSessionReceipts"];
   /** Host-owned synchronous check at the single new-work admission door. */
   admission?: Readonly<{
     /** Check the host's current flag synchronously inside admission's transaction. */
@@ -768,6 +770,10 @@ function effectOptions(
   if (options.meta !== undefined) Object.assign(base, { meta: options.meta });
   if (options.storagePressure !== undefined)
     Object.assign(base, { storagePressure: options.storagePressure });
+  if (options.deleteSessionReceipts !== undefined)
+    Object.assign(base, {
+      deleteSessionReceipts: options.deleteSessionReceipts,
+    });
   if (options.admission !== undefined)
     Object.assign(base, { admission: options.admission });
   if (options.observeTurn !== undefined)

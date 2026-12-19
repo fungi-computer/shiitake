@@ -331,6 +331,7 @@ type ShiitakeOptions = Readonly<{
   meta?: HostMetaOptions;
   store: SqliteOwner;
   storagePressure?: StoragePressureCheck;
+  deleteSessionReceipts?: (sessionId, requestIds) => undefined;
   admission?: Readonly<{
     assertOpen: () => void;
   }>;

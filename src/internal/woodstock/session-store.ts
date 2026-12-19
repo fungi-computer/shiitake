@@ -31,7 +31,11 @@ import {
   SessionTitleSchema,
   sessionTitleLimit,
 } from "@fungi.computer/session-wire/client-boundary";
-import type { SqliteOwner, SqliteRow as RawRow } from "../contracts.js";
+import type {
+  ShiitakeOptions,
+  SqliteOwner,
+  SqliteRow as RawRow,
+} from "../contracts.js";
 import {
   commandTimestamp,
   decodeStoredSessionEntry,
@@ -1534,6 +1538,35 @@ export function createStoredSessionWithinTransaction(
   return sessionId;
 }
 
+// A host with receipts keyed by request can resolve them before admissions
+// disappear. Keep each page bounded and use the (session_id, request_id) index.
+function* admittedRequestIds(
+  owner: SqliteOwner,
+  sessionId: string,
+): Generator<string> {
+  const decode = Schema.decodeUnknownSync(
+    Schema.Struct({ request_id: Schema.String }),
+  );
+  let after = "";
+  const size = 128;
+  for (;;) {
+    const rows = owner.sql
+      .exec(
+        `SELECT request_id FROM session_command_admissions
+        WHERE session_id = ? AND request_id > ? ORDER BY request_id LIMIT ?`,
+        sessionId,
+        after,
+        size,
+      )
+      .toArray();
+    for (const row of rows) {
+      after = decode(row).request_id;
+      yield after;
+    }
+    if (rows.length < size) return;
+  }
+}
+
 /**
  * Permanently remove one idle Session: its entries, command admissions,
  * creation receipt and inbox row, so a retried creation request reserves a
@@ -1545,6 +1578,7 @@ export function deleteStoredSession(
   input: Readonly<{
     sessionId: string;
     assertIdleSession: (queue: string) => void;
+    deleteSessionReceipts?: ShiitakeOptions["deleteSessionReceipts"];
     recordInboxDeletion: (sessionId: string) => void;
   }>,
 ): boolean {
@@ -1556,6 +1590,10 @@ export function deleteStoredSession(
         .toArray().length > 0;
     if (!exists) return false;
     input.assertIdleSession(input.sessionId);
+    input.deleteSessionReceipts?.(
+      input.sessionId,
+      admittedRequestIds(owner, input.sessionId),
+    );
     input.recordInboxDeletion(input.sessionId);
     for (const statement of [
       "DELETE FROM session_command_admissions WHERE session_id = ?",

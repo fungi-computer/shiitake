@@ -540,6 +540,7 @@ type CloudflareShiitakeOptions = Readonly<{
   instructions: InstructionSource;
   tools?: readonly [] | CloudflareShiitakeTools;
   storagePressure?: StoragePressureCheck;
+  deleteSessionReceipts?: ShiitakeOptions["deleteSessionReceipts"];
   admission?: Readonly<{
     assertOpen: () => void;
   }>;

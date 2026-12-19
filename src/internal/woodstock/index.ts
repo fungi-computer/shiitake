@@ -26,7 +26,7 @@ import {
   decodeClientSessionCreationRequestId,
   decodeClientSessionId,
 } from "@fungi.computer/session-wire/client-boundary";
-import type { SqliteOwner } from "../contracts.js";
+import type { ShiitakeOptions, SqliteOwner } from "../contracts.js";
 import { type CommandSettlement } from "@fungi.computer/session-wire";
 import { retryFailureReason } from "../run-failure-reason.js";
 import { publishOwnerObservation } from "../observation-kernel.js";
@@ -581,12 +581,14 @@ export function deleteSession(
   input: Readonly<{
     sessionId: string;
     assertIdleSession: (queue: string) => void;
+    deleteSessionReceipts?: ShiitakeOptions["deleteSessionReceipts"];
   }>,
 ): Effect.Effect<boolean, ShiitakeError> {
   return storeEffect(() =>
     deleteStoredSession(owner, {
       sessionId: decodeClientSessionId(input.sessionId),
       assertIdleSession: input.assertIdleSession,
+      deleteSessionReceipts: input.deleteSessionReceipts,
       recordInboxDeletion: (sessionId) => {
         recordSessionInboxDeletion(owner, sessionId);
       },

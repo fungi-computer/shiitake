@@ -744,6 +744,7 @@ export function openCoordinator(
           deleteSession(options.store, {
             sessionId,
             assertIdleSession: runtime.assertIdleSession,
+            deleteSessionReceipts: options.deleteSessionReceipts,
           }),
         ),
       ),
