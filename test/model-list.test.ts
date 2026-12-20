@@ -1,0 +1,193 @@
+import { expect, it } from "vitest";
+import rawScores from "../src/model-scores.json" with { type: "json" };
+
+import {
+  agentModelListSchema,
+  costLevel,
+  jobCost,
+  modelScore,
+  modelScoreSource,
+  modelSortOrder,
+  modelSorts,
+  smartsLevel,
+  type RankedModel,
+} from "../src/model-list.js";
+
+const model = (
+  providerId: string,
+  id: string,
+  cost?: RankedModel["cost"],
+): RankedModel => ({ providerId, id, name: id, cost });
+
+// Published scores and dates: sol 53.8 (11-17), terra 47.0 (10-26),
+// mistral-large-4 24.4 (10-05), luna 24.4 (09-22). gpt-4o is unscored.
+const sol = model("openai", "gpt-6.2-sol", { input: 5, output: 25 });
+const terra = model("openai", "gpt-6.1-terra", { input: 2, output: 10 });
+const mistral = model("mistral", "mistral-large-4", { input: 2, output: 6 });
+const luna = model("openai", "gpt-6-luna", { input: 0.25, output: 2 });
+const unscored = model("openai", "gpt-4o", { input: 2.5, output: 10 });
+const names = (sort: (typeof modelSorts)[number], models: RankedModel[]) =>
+  [...models].sort(modelSortOrder(sort)).map((entry) => entry.id);
+
+it.each([
+  [0, 1],
+  [0.99, 1],
+  [1, 2],
+  [4.99, 2],
+  [5, 3],
+  [40, 3],
+] as const)("bands a typical job of $%s as cost level %s", (usd, level) => {
+  expect(costLevel(usd)).toBe(level);
+});
+
+it("prices the typical job at 800k tokens in and 200k out", () => {
+  expect(jobCost(model("p", "m", { input: 1, output: 5 }))).toBeCloseTo(1.8);
+  expect(jobCost(model("p", "m"))).toBeUndefined();
+  expect(costLevel(undefined)).toBeUndefined();
+});
+
+it.each([
+  [0, 1],
+  [29.9, 1],
+  [30, 2],
+  [44.9, 2],
+  [45, 3],
+  [61.6, 3],
+] as const)("bands score %s as smarts level %s", (score, level) => {
+  expect(smartsLevel(score)).toBe(level);
+});
+
+it("shows no brain for a model the index does not list", () => {
+  expect(modelScore(unscored)).toBeUndefined();
+  expect(smartsLevel(modelScore(unscored))).toBeUndefined();
+});
+
+it("keeps the public source and as-of date with the scores", () => {
+  expect(modelScoreSource.source).toMatch(/Artificial Analysis/u);
+  expect(modelScoreSource.asOf).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
+  expect(modelScore(sol)).toBe(53.8);
+});
+
+it("orders smartest first, ties by newer release, unscored last", () => {
+  expect(names("smartest", [luna, unscored, mistral, terra, sol])).toEqual([
+    "gpt-6.2-sol",
+    "gpt-6.1-terra",
+    "mistral-large-4",
+    "gpt-6-luna",
+    "gpt-4o",
+  ]);
+});
+
+it("breaks a score and release tie by lower cost", () => {
+  const dear = { ...luna, name: "Dear", cost: { input: 9, output: 9 } };
+  const cheap = { ...luna, name: "Cheap" };
+  expect(
+    [dear, cheap].sort(modelSortOrder("smartest")).map((m) => m.name),
+  ).toEqual(["Cheap", "Dear"]);
+});
+
+it("orders newest first with undated models last", () => {
+  const undated = model("nowhere", "nothing");
+  expect(names("newest", [luna, undated, sol, mistral, terra])).toEqual([
+    "gpt-6.2-sol",
+    "gpt-6.1-terra",
+    "mistral-large-4",
+    "gpt-6-luna",
+    "nothing",
+  ]);
+});
+
+it("orders cheapest first, ties by smarter, unpriced last", () => {
+  const unpriced = model("openai", "gpt-6.1-terra");
+  const same = { ...mistral, cost: { input: 0.25, output: 2 } };
+  expect(names("cheapest", [sol, unpriced, mistral, luna, same])).toEqual([
+    "mistral-large-4",
+    "gpt-6-luna",
+    "mistral-large-4",
+    "gpt-6.2-sol",
+    "gpt-6.1-terra",
+  ]);
+});
+
+it("serves a product alias from its upstream address", () => {
+  const alias = {
+    providerId: "@fungi",
+    id: "luna",
+    name: "Luna",
+    upstream: "openai/gpt-6-luna",
+  };
+  expect(modelScore(alias)).toBe(24.4);
+  expect(modelScore({ ...alias, upstream: undefined })).toBeUndefined();
+});
+
+it("accepts a catalog entry with a price and rejects a negative one", () => {
+  const entry = {
+    providerId: "p",
+    providerName: "P",
+    id: "m",
+    name: "M",
+    reasoning: [],
+    cost: { input: 1, output: 2 },
+  };
+  expect(agentModelListSchema.parse([entry])).toHaveLength(1);
+  expect(() =>
+    agentModelListSchema.parse([{ ...entry, cost: { input: -1, output: 2 } }]),
+  ).toThrow();
+});
+
+// Complete AA Intelligence Index v5.0.2 snapshot, 2026-12-19.
+// Releases absent from pinned Pi retain a published provider address.
+it.each([
+  ["synthetic", "hf:Amazon-FMR/Ergo", 34.8],
+  ["amazon-bedrock", "anthropic.claude-fable-5-2", 61.6],
+  ["amazon-bedrock", "anthropic.claude-haiku-5-5", 34.1],
+  ["amazon-bedrock", "anthropic.claude-opus-5-5", 55.1],
+  ["amazon-bedrock", "anthropic.claude-sonnet-5-5", 52.0],
+  ["openrouter", "cohere/command-a-plus", 5.9],
+  ["baseten", "deepseek-ai/DeepSeek-V4.1-Flash", 37.7],
+  ["openrouter", "baidu/ernie-5.5-flash-preview", 28.9],
+  ["openrouter", "google/gemini-4-carbon", 55.1],
+  ["openrouter", "google/gemini-4-hydrogen", 49.9],
+  ["openrouter", "google/gemini-4-neon", 59.1],
+  ["openrouter", "google/gemini-helium", 54.8],
+  ["baseten", "zai-org/GLM-5.3-Flash", 25.9],
+  ["openrouter", "z-ai/glm-5.4", 37.2],
+  ["amazon-bedrock", "openai.gpt-6.1-terra", 47.0],
+  ["openai", "gpt-6.2-sol", 53.8],
+  ["openrouter", "openai/gpt-6.2-sol", 53.8],
+  ["openrouter", "openai/gpt-6.3-astra", 61.5],
+  ["openai", "gpt-6.3-astra", 61.5],
+  ["azure", "gpt-6.3-astra", 61.5],
+  ["openai-codex", "gpt-6.3-astra", 61.5],
+  ["opencode", "gpt-6.3-astra", 61.5],
+  ["vercel-ai-gateway", "openai/gpt-6.3-astra", 61.5],
+  ["amazon-bedrock", "openai.gpt-6-luna", 24.4],
+  ["github-copilot", "grok-4.7", 34.0],
+  ["openrouter", "thinkingmachines/inkling-2-mini", 19.0],
+  ["openrouter", "thinkingmachines/inkling-2-small", 27.8],
+  ["baseten", "moonshotai/Kimi-K3.1-Pro", 43.1],
+  ["openrouter", "inclusionai/ling-3.2-flash", 29.5],
+  ["opencode-go", "mimo-v2.6-pro", 27.4],
+  ["openrouter", "minimax/minimax-m4", 42.7],
+  ["openrouter", "mistralai/mistral-5-flash", 36.7],
+  ["openrouter", "mistralai/mistral-5-nano", 33.3],
+  ["mistral", "mistral-large-4", 24.4],
+  ["openrouter", "meta/muse-ember-1.1", 37.1],
+  ["openrouter", "meta/muse-glimmer-1.5", 31.0],
+  ["meta", "muse-wonder-1.0", 39.9],
+  ["openrouter", "nvidia/nemotron-3.5-super-vl", 12.5],
+  ["cohere", "north-mini-code-1-0", 3.3],
+  ["openrouter", "qwen/qwen4-35b-a3b", 23.9],
+  ["openrouter", "qwen/qwen4-max", 39.2],
+  ["vercel-ai-gateway", "reflection/beam", 15.4],
+  ["openrouter", "upstage/solar-mini-4-5", 22.7],
+  ["openrouter", "stepfun/step-5", 36.5],
+  ["vercel-ai-gateway", "tencent/hy4", 32.2],
+  ["vercel", "tencent/hy4-flash", 22.3],
+] as const)("keeps the published score for %s/%s", (provider, id, score) => {
+  expect(modelScore(model(provider, id))).toBe(score);
+});
+
+it("retains the indexed release that has no published API address", () => {
+  expect(rawScores.unrouted).toEqual({ "muse-wonder-full": 46.5 });
+});
