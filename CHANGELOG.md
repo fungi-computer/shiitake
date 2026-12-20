@@ -1,5 +1,16 @@
 # @fungi.computer/shiitake
 
+## 0.26.8
+
+### Patch Changes
+
+- Updated dependencies
+  - @fungi.computer/mule@0.4.10
+  - @fungi.computer/knapsack@0.4.75
+  - @fungi.computer/mycelium@0.6.24
+  - @fungi.computer/session-wire@0.0.64
+  - @fungi.computer/veil@0.14.6
+
 ## 0.26.7
 
 ### Patch Changes

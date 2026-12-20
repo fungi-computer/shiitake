@@ -240,7 +240,8 @@
     "gpt-6-luna": "2026-09-22",
     "gpt-6-sol": "2026-09-22",
     "gpt-6.1-sol": "2026-09-29",
-    "gpt-6.1-terra": "2026-10-26"
+    "gpt-6.1-terra": "2026-10-26",
+    "gpt-6.3-astra": "2026-12-15"
   },
   "baseten": {
     "deepseek-ai/DeepSeek-V4-Flash-0731": "2026-07-31",
@@ -496,6 +497,7 @@
     "gpt-6.1-terra": "2026-10-26",
     "gpt-6.2-astra": "2026-11-17",
     "gpt-6.2-sol": "2026-11-17",
+    "gpt-6.3-astra": "2026-12-11",
     "gpt-daybreak-blue-latest": "2026-08-07",
     "gpt-daybreak-red-latest": "2026-08-07"
   },
@@ -558,6 +560,7 @@
     "gpt-6-luna": "2026-09-22",
     "gpt-6-sol": "2026-09-22",
     "gpt-6.1-sol": "2026-09-29",
+    "gpt-6.3-astra": "2026-12-11",
     "grok-4.5": "2026-07-08",
     "grok-4.6": "2026-08-12",
     "grok-4.7": "2026-09-21",
@@ -778,6 +781,7 @@
     "openai/gpt-6.1-sol-pro": "2026-09-29",
     "openai/gpt-6.1-terra": "2026-10-26",
     "openai/gpt-6.1-terra-pro": "2026-10-26",
+    "openai/gpt-6.3-astra": "2026-12-11",
     "openai/gpt-audio": "2025-08-28",
     "openai/gpt-audio-mini": "2025-10-06",
     "openai/gpt-chat-latest": "2026-05-05",

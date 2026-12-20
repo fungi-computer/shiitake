@@ -49,9 +49,9 @@ export function providerOrder(
     a.id.localeCompare(b.id);
 }
 
-// Pi 1.5.2 omits release dates. On catalog updates, intersect its chat IDs
+// Pi 1.10.0 omits release dates. On catalog updates, intersect its chat IDs
 // with https://models.dev/api.json by provider and exact ID, retaining only
-// full ISO release_date values. Snapshot 2026-12-18. Never infer from names.
+// full ISO release_date values. Snapshot 2026-12-19. Never infer from names.
 const dates = new Map(
   Object.entries(releases).map(([provider, models]) => [
     provider,
