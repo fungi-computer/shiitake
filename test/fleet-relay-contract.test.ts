@@ -253,7 +253,11 @@ it("admits only the frozen sender's typed undeliverable reply without a live chi
     if (authenticated === undefined)
       throw new Error("held mail's undeliverable reply was not authenticated");
     const meta = delegationReplyMeta(authenticated, "Child");
-    expect(meta.author).toEqual({ id: "hub/system", name: "Hub/system" });
+    expect(meta.author).toEqual({
+      kind: "system",
+      id: "hub/system",
+      name: "Hub/system",
+    });
     expect(meta.delegation.reply).toMatchObject({
       agentId: "child",
       outcome: "undeliverable",

@@ -23,7 +23,12 @@ function snapshot(): SessionSnapshot {
           sequence: 1,
           commandId: "own-command",
           meta: {
-            ...authorMeta({ id: "public-visitor", name: "Visitor" }),
+            ...authorMeta({
+              kind: "channel",
+              channel: "visitor",
+              id: "public-visitor",
+              name: "Visitor",
+            }),
             sourceRequestId: "original-request",
           },
           value: {

@@ -509,7 +509,12 @@ it("rejects undeclared diagnostic fields at snapshot and frame boundaries", () =
 
 it("preserves opaque host metadata on pending prompts across the JSON boundary", () => {
   const meta = {
-    author: { id: "visitor-one", name: "Visitor one" },
+    author: {
+      kind: "channel",
+      channel: "visitor",
+      id: "visitor-one",
+      name: "Visitor one",
+    },
   };
   const snapshot = {
     ...sessionSnapshot(),

@@ -237,12 +237,14 @@ author over `withMeta`. The host's metadata schema may be an Effect schema or
 any synchronous Standard Schema, such as Zod 4.
 
 For a multi-author host, `meta.identityPath` selects the host's stable principal
-ID using SQLite's JSON decoder (for example, `$.author.id`). On a
-`withMeta`-bound Session, `latestPending()` returns just that principal's newest
-owner-admitted pending prompt, or `null`. It is independent of the bounded
-oldest-first pending page and preserves the exact text, supported images and
-metadata. Steers and follow-ups are eligible; extension work, compactions and
-started commands are not.
+using SQLite's JSON decoder: one path (for example, `$.author.id`), or several
+that together identify it (for example, `["$.author.kind", "$.author.id"]`, so
+two principals with the same id text and different kinds never share scope). On
+a `withMeta`-bound Session, `latestPending()` returns just that principal's
+newest owner-admitted pending prompt, or `null`. It is independent of the
+bounded oldest-first pending page and preserves the exact text, supported images
+and metadata. Steers and follow-ups are eligible; extension work, compactions
+and started commands are not.
 
 The same identity check protects `cancel` and raw
 `command({ type: "cancel", ... })`, including Accepted replay after reopening.

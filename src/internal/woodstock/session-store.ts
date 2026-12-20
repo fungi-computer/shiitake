@@ -1008,34 +1008,47 @@ export function hasRecordedRunTerminal(
 }
 
 /** Host-owned metadata identity, interpreted by SQLite's JSON decoder only. */
-export type AdmissionIdentity = Readonly<{ path: string; value: string }>;
+export type AdmissionIdentity = Readonly<{
+  paths: readonly string[];
+  /** The JSON array of every selected value, so a kind and an id never collapse into one string. */
+  value: string;
+}>;
+
+/** A host names one path, or several that together identify one principal. */
+export type AdmissionIdentityPath = string | readonly string[];
 
 const decodeIdentity = Schema.decodeUnknownSync(
-  Schema.Struct({ identity: Schema.NullOr(Schema.String) }),
+  Schema.Struct({
+    identity: Schema.String,
+    first: Schema.NullOr(Schema.String),
+  }),
 );
 
 /** Extract the host-selected principal without giving the engine domain grammar. */
 export function readAdmissionIdentity(
   owner: SqliteOwner,
-  path: string,
+  path: AdmissionIdentityPath,
   meta: Json | undefined,
 ): AdmissionIdentity {
-  const { identity } = decodeIdentity(
+  const paths: string[] = [path].flat();
+  const json = JSON.stringify(meta ?? null);
+  const { identity, first } = decodeIdentity(
     owner.sql
       .exec(
-        "SELECT json_extract(?, ?) AS identity",
-        JSON.stringify(meta ?? null),
-        path,
+        `SELECT json_array(${paths.map(() => "json_extract(?, ?)").join(", ")}) AS identity, json_extract(?, ?) AS first`,
+        ...paths.flatMap((each) => [json, each]),
+        json,
+        paths[0] ?? "$",
       )
       .one(),
   );
-  if (identity === null || identity.length === 0)
+  if (first === null || first.length === 0)
     throw new ShiitakeError(
       "runtime",
       "rejected",
       "Request author is required",
     );
-  return { path, value: identity };
+  return { paths, value: identity };
 }
 
 /** Immutable admission author check; used before every exact cancellation, including replay. */
@@ -1049,7 +1062,7 @@ export function assertAdmissionIdentity(
   if (admission === undefined) return;
   const stored = readAdmissionIdentity(
     owner,
-    identity.path,
+    identity.paths,
     admission.entry.meta,
   );
   if (stored.value !== identity.value)
@@ -1071,12 +1084,14 @@ export function readNewestPendingSessionCommand(
       `SELECT ${admissionColumns("a.")} ${pendingAdmissions}
        AND json_extract(a.data_json, '$.work') IS NULL
        AND a.origin_kind = 'user'
-       AND (? IS NULL OR json_extract(json_extract(a.data_json, '$.meta'), ?) = ?)
+       ${
+         identity === undefined
+           ? ""
+           : `AND json_array(${identity.paths.map(() => "json_extract(json_extract(a.data_json, '$.meta'), ?)").join(", ")}) = ?`
+       }
      ORDER BY a.sequence DESC LIMIT 1`,
       sessionId,
-      identity?.path ?? null,
-      identity?.path ?? null,
-      identity?.value ?? null,
+      ...(identity === undefined ? [] : [...identity.paths, identity.value]),
     )
     .toArray()[0];
   return raw === undefined ? undefined : parseCommandAdmissionRow(raw);

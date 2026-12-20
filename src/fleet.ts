@@ -574,7 +574,7 @@ export function delegationReplyMeta(
   const author =
     delegation.reply.outcome === "undeliverable" &&
     delegation.reply.reason === "recipient_offline"
-      ? authorMeta({ id: "hub/system", name: "Hub/system" })
+      ? authorMeta({ kind: "system", id: "hub/system", name: "Hub/system" })
       : authorMeta({
           id: delegation.reply.agentId,
           name: replierName,

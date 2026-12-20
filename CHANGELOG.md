@@ -1,5 +1,22 @@
 # @fungi.computer/shiitake
 
+## 0.27.3
+
+### Patch Changes
+
+- Changes since 0.27.2:
+
+  - fix(oyster): upgrade stored authors and scope pending lookup by author kind
+  - fix(hub): type every Session author so setup completes for the signed-in
+    member
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.46.6
+  - @fungi.computer/bird-dog@0.3.27
+  - @fungi.computer/session-wire@0.0.72
+
 ## 0.27.2
 
 ### Patch Changes

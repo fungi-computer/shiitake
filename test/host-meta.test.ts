@@ -553,3 +553,38 @@ it("returns admitted host metadata on a pending prompt before execution", async 
     await close();
   }
 });
+
+it("scopes pending lookup and cancellation to every selected identity path, so one id under two kinds is two principals", async () => {
+  const Typed = Schema.Struct({
+    author: Schema.Struct({
+      kind: Schema.Literals(["member", "channel"]),
+      id: Schema.String,
+      name: Schema.String,
+    }),
+  });
+  const { agent, close } = await openAgent({
+    schema: Typed,
+    identityPath: ["$.author.kind", "$.author.id"],
+  });
+  try {
+    const sessionId = "typed-identity";
+    const member = { author: { kind: "member", id: "same-id", name: "Ada" } };
+    const party = { author: { kind: "channel", id: "same-id", name: "Ada" } };
+    const accepted = await agent
+      .withMeta(member)
+      .session(sessionId)
+      .send("member work", { requestId: "member-work", delivery: "followUp" });
+    const other = agent.withMeta(party).session(sessionId);
+    expect(await other.latestPending()).toBeNull();
+    await expect(
+      other.cancel({ commandId: accepted.commandId, onlyIfPending: true }),
+    ).rejects.toMatchObject({ boundary: "runtime", cause: "rejected" });
+    const own = agent.withMeta(member).session(sessionId);
+    expect(await own.latestPending()).not.toBeNull();
+    expect(
+      await own.cancel({ commandId: accepted.commandId, onlyIfPending: true }),
+    ).toEqual(accepted);
+  } finally {
+    await close();
+  }
+});

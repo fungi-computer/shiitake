@@ -1412,7 +1412,9 @@ it("stores host metadata through reopen and refuses changed metadata on replay",
   const directory = mkdtempSync(join(tmpdir(), "shiitake-key-author-"));
   const databasePath = join(directory, "session.sqlite");
   let fixture = createNativeSqliteOwnerFixture(databasePath);
-  const meta = { author: { id: "team-key:key-a", name: "Zed local project" } };
+  const meta = {
+    author: { kind: "team-key", id: "key-a", name: "Zed local project" },
+  };
   const prompt: PromptCommand = {
     type: "prompt",
     requestId: "key-command",
@@ -1451,7 +1453,7 @@ it("stores host metadata through reopen and refuses changed metadata on replay",
     ).toThrow(/conflicts/u);
     expect(() =>
       admitStoredCommand(fixture.owner, "key-session", prompt, {
-        meta: { author: { id: "team-key:key-b", name: "Other" } },
+        meta: { author: { kind: "team-key", id: "key-b", name: "Other" } },
       }),
     ).toThrow();
     const ordinary = admitStoredCommand(fixture.owner, "key-session", {

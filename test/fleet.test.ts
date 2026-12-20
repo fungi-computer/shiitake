@@ -489,7 +489,7 @@ it("delegation polls one durable BirdDog receipt and preserves a cancelled termi
     const accepted = await reopened.start(grant, task);
     if (accepted.status !== "accepted")
       throw new Error("recipient was expected to accept mail");
-    const meta = { author: { id: "ada", name: "Ada" } };
+    const meta = { author: { kind: "member", id: "ada", name: "Ada" } };
     await host.agent
       .withMeta(meta)
       .session("main")
@@ -938,8 +938,15 @@ it("stamps an authenticated delegation reply as another Agent's message (kind: a
 
 it("a human line that says '↳ Research agent replied' and shares the Agent's name does not read as an Agent (human lines unchanged)", () => {
   // Only the host's metadata sets the kind; the line's text never does.
-  const human = { author: { id: "visitor_ada", name: "Research agent" } };
-  expect(messageAuthor(human)?.kind).toBeUndefined();
+  const human = {
+    author: {
+      kind: "channel",
+      channel: "visitor",
+      id: "visitor_ada",
+      name: "Research agent",
+    },
+  };
+  expect(messageAuthor(human)?.kind).not.toBe("agent");
 });
 
 it("reads the existing correspondence receipt by request ID across reopen without sending again", async () => {
