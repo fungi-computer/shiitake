@@ -131,6 +131,14 @@ export type CompactionTrigger = Schema.Schema.Type<
 >;
 
 /** Closed grammar stored in one retained Session entry JSON column. */
+/** A finished part of a summary that took several requests. */
+const summaryPart = Schema.Struct({
+  done: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  through: Schema.optionalKey(boundedId),
+  summary: Schema.String,
+  usage,
+});
+
 const StoredSessionEntrySchema = Schema.Union([
   Schema.Struct({
     ...common,
@@ -346,6 +354,14 @@ const StoredSessionEntrySchema = Schema.Union([
       backgroundTokens: Schema.Number,
     }),
     instructions: Schema.optionalKey(CompactionInstructionsSchema),
+    /** Written again before each further request; the newest row stands. */
+    progress: Schema.optionalKey(
+      Schema.Struct({
+        requests: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+        history: Schema.optionalKey(summaryPart),
+        prefix: Schema.optionalKey(summaryPart),
+      }),
+    ),
   }),
   // A finished summary pinned before its handoff and placement (Pi Durable's
   // committed summary result). It has no model contribution: reopening after a

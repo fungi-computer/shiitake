@@ -30,17 +30,23 @@ it.each([
   [{ code: "supplier_timeout" }, "The model provider timed out."],
   [{ code: "provider_unavailable" }, "We could not reach the model provider."],
   [{ code: "provider_rejected", status: 422 }, "rejected the request (422)"],
-] satisfies readonly [ModelFailure["cause"], string][])(
+  // No typed cause: a chat still too long after shortening is named as that.
+  [undefined, "This chat is too long for the model"],
+] satisfies readonly [ModelFailure["cause"] | undefined, string][])(
   "reports the supplier cause %j in plain words with no provider text",
   async (cause, sentence) => {
     const fixture = createNativeSqliteOwnerFixture();
     const runtime = createCompatibilityRuntimeHost();
     const faux = fauxModel([]);
     const response = fauxAssistantMessage("", { stopReason: "error" });
-    response.errorMessage = privateBody;
-    Object.assign(response, {
-      modelFailure: { provider: response.provider, cause },
-    });
+    response.errorMessage =
+      cause === undefined
+        ? `${privateBody} exceeds the context window`
+        : privateBody;
+    if (cause !== undefined)
+      Object.assign(response, {
+        modelFailure: { provider: response.provider, cause },
+      });
     faux.setResponses([response]);
     const agent = await Shiitake.make({
       store: fixture.owner,

@@ -258,3 +258,56 @@ it("uses the initial prompt for an empty previous summary", async () => {
   expect(prompts[0]).toContain("## Goal");
   expect(prompts[0]).not.toContain("NEW conversation messages");
 });
+
+it("summarizes in halves when the history itself is too long for one request", async () => {
+  const entries = ["a", "b", "c", "d"].map((name, index) =>
+    user(String(index + 1), `message-${name} ${"x".repeat(100)}`),
+  );
+  const preparation = prepareCompaction([...entries, user("5", "recent")], {
+    ...DEFAULT_COMPACTION_SETTINGS,
+    keepRecentTokens: 2,
+  });
+  if (preparation === undefined) throw new Error("expected preparation");
+  const faux = fauxModel([]);
+  const seen: string[] = [];
+  const answer = (context: Parameters<typeof requestMessages>[0]) => {
+    const prompt = contentText(requestMessages(context)[0]?.content ?? "", "");
+    const names = [...prompt.matchAll(/message-([a-d])/gu)].map(
+      ([, name]) => name,
+    );
+    seen.push(names.join("") + (prompt.includes("summary of") ? "+" : ""));
+    return names.length > 2
+      ? fauxAssistantMessage("", {
+          stopReason: "error",
+          errorMessage: "This chat exceeds the context window of this model.",
+        })
+      : fauxAssistantMessage(`summary of ${names.join("")}`);
+  };
+  faux.setResponses([answer, answer, answer]);
+  const result = await Effect.runPromise(
+    compact(preparation, faux.model, unredacted, faux.stream),
+  );
+  // The second half starts from the first half's summary.
+  expect(seen).toEqual(["abcd", "ab", "cd+"]);
+  expect(result.summary).toContain("summary of cd");
+  expect(result.firstKeptEntryId).toBe("5");
+});
+
+it("fails, without asking for ever, when one message alone is too long", async () => {
+  const preparation = prepareCompaction(
+    [user("1", "far too long"), user("2", "recent request")],
+    { ...DEFAULT_COMPACTION_SETTINGS, keepRecentTokens: 4 },
+  );
+  if (preparation === undefined) throw new Error("expected preparation");
+  const faux = fauxModel([
+    fauxAssistantMessage("", {
+      stopReason: "error",
+      errorMessage: "This chat exceeds the context window of this model.",
+    }),
+  ]);
+  await expect(
+    Effect.runPromise(
+      compact(preparation, faux.model, unredacted, faux.stream),
+    ),
+  ).rejects.toThrow("exceeds the context window");
+});

@@ -53,6 +53,20 @@ it.each(["sync", "async"] as const)(
   },
 );
 
+it("tells the run whether a cut-off request may be sent again", async () => {
+  const acquired = await Effect.runPromise(
+    acquireModelPromise(() =>
+      Promise.resolve({
+        model: fauxModel([]).model,
+        retryable: () => false,
+        retryAfterLimit: true,
+        release: () => Promise.resolve(),
+      }),
+    ),
+  );
+  expect(acquired.retryAfterLimit).toBe(true);
+});
+
 it("preserves a known refusal without logging it as an unexpected failure", async () => {
   const report = vi
     .spyOn(failure, "reportCatchFailure")

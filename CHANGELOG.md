@@ -1,5 +1,30 @@
 # @fungi.computer/shiitake
 
+## 0.27.11
+
+### Patch Changes
+
+- Changes since 0.27.10:
+
+  - fix(shiitake): name the stored summary part and prove its redaction
+  - fix(shiitake): count shortening requests for the whole message
+  - fix(shiitake): keep and count the paid parts of a chat summary
+  - fix(inference): stop paying twice for a cut-off answer and shorten long
+    chats
+  - fix(shiitake): keep a reclaimed run from reading as cancelled
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.49.1
+  - @fungi.computer/carrier@0.4.0
+  - @fungi.computer/mule@0.4.12
+  - @fungi.computer/knapsack@0.6.1
+  - @fungi.computer/session-wire@0.0.80
+  - @fungi.computer/seam@0.2.28
+  - @fungi.computer/mycelium@0.6.32
+  - @fungi.computer/veil@0.14.14
+
 ## 0.27.10
 
 ### Patch Changes

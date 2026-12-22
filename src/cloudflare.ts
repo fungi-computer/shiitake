@@ -70,6 +70,7 @@ import {
   rejectInstructions,
 } from "./internal/instruction-acquisition.js";
 import { adaptModelSource } from "./internal/model-acquisition.js";
+import { PassEnded } from "./internal/run-scope.js";
 import { liftRedaction } from "./internal/redaction.js";
 import { decodeClientSessionId } from "@fungi.computer/session-wire/client-boundary";
 import {
@@ -548,7 +549,14 @@ function runtimeHost(
           return slot;
         }
         const passes = [
-          pass("agent", (signal) => runSessionPromise(reconcile, { signal })),
+          pass("agent", (signal) =>
+            runSessionPromise(
+              reconcile.pipe(
+                Effect.provideService(PassEnded, () => signal.aborted),
+              ),
+              { signal },
+            ),
+          ),
           pass("host", async (signal) => {
             if (reconcileHost !== undefined)
               await runSessionPromise(reconcileHost, { signal });

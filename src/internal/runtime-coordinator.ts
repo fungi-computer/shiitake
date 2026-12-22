@@ -12,7 +12,11 @@ import * as Effect from "effect/Effect";
 import * as Latch from "effect/Latch";
 import * as Exit from "effect/Exit";
 import * as Cause from "effect/Cause";
-import { runFinalizerGraceMs, type RunCustody } from "./run-scope.js";
+import {
+  PassEnded,
+  runFinalizerGraceMs,
+  type RunCustody,
+} from "./run-scope.js";
 
 import type { AgentRunningWork } from "@fungi.computer/session-wire";
 import { readSessionPhase } from "./session-status.js";
@@ -244,7 +248,7 @@ export function openRuntimeCoordinator(
                 ),
               )
             : Effect.acquireUseRelease(
-                Effect.sync(() => {
+                Effect.map(PassEnded, (passEnded) => {
                   const runningWork: ExecutorWork =
                     job.lane === options.hostJobs?.lane
                       ? { kind: "host", lane: job.lane, jobId: job.jobId }
@@ -258,7 +262,7 @@ export function openRuntimeCoordinator(
                     runningWork,
                   );
                   const custody: RunCustody = {
-                    isStopping: () => lifecycleState !== "open",
+                    isStopping: () => lifecycleState !== "open" || passEnded(),
                     pending: [],
                     // A run owns nothing foreign until it acquires it, so an
                     // interruption before then leaves nothing undrained. Each

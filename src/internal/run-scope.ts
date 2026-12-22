@@ -18,6 +18,7 @@ import {
   type CapabilitySession,
 } from "@fungi.computer/mycelium";
 import { make as makeMycelium } from "@fungi.computer/mycelium/effect";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Cause from "effect/Cause";
@@ -33,6 +34,7 @@ import type { CompactionHandoffV0, PromptSectionV0 } from "../extensions.js";
 import { type Json } from "@fungi.computer/session-wire/extensions";
 import {
   compactSession,
+  shorteningStopped,
   runWithCompaction,
   type ManualCompactionOutcome,
 } from "./compaction/session-compaction.js";
@@ -49,6 +51,7 @@ import {
   unsettledCompactionCheckpoint,
   jsonValueCodec,
   openMuleRecorder,
+  readSessionContextPath,
   readSessionGrants,
   recordLiveRetryEvent,
   toLiveRetryEvent,
@@ -63,6 +66,15 @@ import {
 // grace and proves Watchdog can settle and claim the next priority-1 steer.
 // Keep the test's eventual queue-idle budget tied to this product bound.
 export const runFinalizerGraceMs = 1_000;
+
+/**
+ * True once the host ended the pass this run belongs to, as when an alarm
+ * reclaims its slot. Such a run was not cancelled: the next pass resumes it.
+ */
+export const PassEnded = Context.Reference<() => boolean>(
+  "@fungi.computer/shiitake/PassEnded",
+  { defaultValue: () => () => false },
+);
 
 /** One execution's cleanup evidence, observed only after its fiber has ended. */
 export type RunCustody = {
@@ -499,6 +511,7 @@ export function runAcceptedCommand(
             retry: options.retry ?? piCodingAgentRetryDefaults,
             retryAfterMs: acquired.retryAfterMs,
             retryable: acquired.retryable,
+            retryAfterLimit: acquired.retryAfterLimit,
             systemPrompt: instructions.text,
             prepareSystemPrompt: () =>
               (promptSections === undefined
@@ -599,7 +612,15 @@ export function runAcceptedCommand(
                   const cause =
                     exit.value.modelLimitReason ??
                     acquired.failureReason?.(exit.value.message) ??
-                    returnedFailureReason(exit.value);
+                    returnedFailureReason(exit.value, () =>
+                      shorteningStopped(
+                        readSessionContextPath(options.store, {
+                          sessionId: prepared.command.sessionId,
+                          workId: prepared.command.entry.workId,
+                        }),
+                        prepared.command.entry.workId,
+                      ),
+                    );
                   failureReason = (
                     failedModelAttempts > 1 &&
                     exit.value.modelLimitReason === undefined &&

@@ -92,12 +92,15 @@ function asEffectAcquisition(
     | "failureReason"
     | "providerError"
     | "retryable"
+    | "retryAfterLimit"
     | "rejection"
   > = {
     model: acquisition.model,
     release,
     retryable: acquisition.retryable,
   };
+  if (acquisition.retryAfterLimit !== undefined)
+    shared = { ...shared, retryAfterLimit: acquisition.retryAfterLimit };
   if (acquisition.preference !== undefined)
     shared = { ...shared, preference: acquisition.preference };
   if (acquisition.refusal !== undefined)

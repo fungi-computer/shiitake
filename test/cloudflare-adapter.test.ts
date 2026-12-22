@@ -255,6 +255,73 @@ it("reclaims an orphaned turn on its alarm and runs the next prompt", async () =
   }
 });
 
+it("never records a reclaimed run as cancelled while its answer goes on", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const storage = cloudflareStorageFixture(fixture.owner);
+  const asked = promiseGate();
+  const askedAgain = promiseGate();
+  const answer = promiseGate();
+  const faux = fauxModel([]);
+  faux.setResponses([
+    async () => {
+      asked.resolve();
+      await new Promise(() => undefined);
+      return fauxAssistantMessage("never sent");
+    },
+    async () => {
+      askedAgain.resolve();
+      await answer.promise;
+      return fauxAssistantMessage("recovered");
+    },
+  ]);
+  const logs = vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  const agent = await makeCloudflareShiitake(
+    { storage, waitUntil: () => undefined },
+    {
+      extensions: noExtensions,
+      model: fixedModelSource(faux),
+      instructions: {
+        load: () => Promise.resolve({ revision: "held", text: "Reply." }),
+      },
+    },
+  );
+  try {
+    const session = agent.session("reclaimed-answer");
+    const sent = await session.send("long answer", {
+      requestId: "long",
+      delivery: "followUp",
+    });
+    void agent.alarm();
+    await asked.promise;
+    const deadline = turnLeases(fixture.owner).read("agent")?.deadline ?? 0;
+    // The runtime ended the event: its timers and heartbeat are gone.
+    vi.clearAllTimers();
+    vi.setSystemTime(deadline + 1);
+    for (let step = 0; step < 10; step += 1) {
+      void agent.alarm();
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    await askedAgain.promise;
+    expect((await session.read()).terminals).toEqual([]);
+    answer.resolve();
+    await vi.advanceTimersByTimeAsync(1_000);
+    const { terminals } = await session.read();
+    expect(terminals).toMatchObject([
+      { commandId: sent.commandId, outcome: "completed" },
+    ]);
+  } finally {
+    answer.resolve();
+    await agent.abortActive();
+    const closing = agent.close();
+    await vi.runOnlyPendingTimersAsync();
+    await closing;
+    vi.useRealTimers();
+    fixture.close();
+    logs.mockRestore();
+  }
+});
+
 it("keeps a replacement slot and its alarm when an expired host pass finishes late", async () => {
   const fixture = createNativeSqliteOwnerFixture();
   const storage = cloudflareStorageFixture(fixture.owner);

@@ -79,6 +79,8 @@ export type ModelAcquisition = Readonly<{
   stream?: MuleStreamFunction;
   /** Typed retry decision for this door's exact message; unknown means false. */
   retryable: (message: AssistantMessage) => boolean;
+  /** May a request cut off by a run's own limits be sent, and paid for, again? Absent means no. */
+  retryAfterLimit?: boolean;
   /** Provider's bounded Retry-After for a clean HTTP refusal, if reported. */
   retryAfterMs?: (message: AssistantMessage) => number | undefined;
   /**

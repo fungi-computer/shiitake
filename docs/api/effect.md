@@ -42,6 +42,7 @@ type ModelAcquisitionEffect = Readonly<{
   stream?: MuleStreamFunction;
   retryAfterMs?: (message) => number | undefined;
   retryable: (message) => boolean;
+  retryAfterLimit?: boolean;
   failureReason?: (message) => string | undefined;
   rejection?: (message) => ProviderRejection | undefined;
   providerError?: (message) => string | undefined;

@@ -122,6 +122,21 @@ function truncateForSummary(text: string): string {
   return `${text.slice(0, TOOL_RESULT_MAX_CHARS)}\n\n[... ${remainingCharacters} more characters truncated]`;
 }
 
+const encoder = new TextEncoder();
+
+/** One message's text, cut until its size in a request body fits `maxBytes`. */
+function fitMessage(text: string, maxBytes: number): string {
+  let kept = text.length;
+  for (;;) {
+    const size = encoder.encode(JSON.stringify(text.slice(0, kept))).length;
+    if (size <= maxBytes || kept === 0) break;
+    kept = Math.min(kept - 1, Math.floor((kept * maxBytes) / size));
+  }
+  return kept === text.length
+    ? text
+    : `${text.slice(0, kept)}\n\n[... ${String(text.length - kept)} more characters truncated]`;
+}
+
 /** Pi v0.84.4's summary serialization, retained as a separate walk. */
 function serializeUserMessage(message: Extract<Message, { role: "user" }>) {
   const content = isString(message.content)
@@ -157,25 +172,30 @@ function serializeToolResultMessage(
   return content ? `[Tool result]: ${truncateForSummary(content)}` : undefined;
 }
 
-export function serializeConversation(messages: readonly Message[]): string {
-  const parts: string[] = [];
-  for (const message of messages) {
-    if (message.role === "system") {
-      const content = isString(message.content)
-        ? message.content
-        : textContent(message.content);
-      if (content) parts.push(`[System]: ${content}`);
-    } else if (message.role === "user") {
-      const serialized = serializeUserMessage(message);
-      if (serialized !== undefined) parts.push(serialized);
-    } else if (message.role === "assistant") {
-      parts.push(...serializeAssistantMessage(message));
-    } else {
-      const serialized = serializeToolResultMessage(message);
-      if (serialized !== undefined) parts.push(serialized);
-    }
+/** `maxMessageBytes` cuts each longer message; the stored chat keeps it whole. */
+export function serializeConversation(
+  messages: readonly Message[],
+  maxMessageBytes = Number.POSITIVE_INFINITY,
+): string {
+  return messages
+    .flatMap((message) => {
+      const text = serializeMessage(message);
+      return text === undefined ? [] : [fitMessage(text, maxMessageBytes)];
+    })
+    .join("\n\n");
+}
+
+function serializeMessage(message: Message): string | undefined {
+  if (message.role === "system") {
+    const content = isString(message.content)
+      ? message.content
+      : textContent(message.content);
+    return content ? `[System]: ${content}` : undefined;
   }
-  return parts.join("\n\n");
+  if (message.role === "user") return serializeUserMessage(message);
+  if (message.role === "toolResult") return serializeToolResultMessage(message);
+  const parts = serializeAssistantMessage(message);
+  return parts.length === 0 ? undefined : parts.join("\n\n");
 }
 
 export function shouldCompact(

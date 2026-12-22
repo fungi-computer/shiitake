@@ -4,7 +4,7 @@ export type SummaryObserver = (
   event: Pick<TurnPhase, "phase" | "attempt">,
 ) => void;
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
-import { streamModel } from "@fungi.computer/mule/effect";
+import { isContextOverflow, streamModel } from "@fungi.computer/mule/effect";
 /**
  * Pi v0.84.4 semantic compaction, adapted only at Woodstock's entry boundary.
  * The retained preparation/result vocabulary is intentionally visible here;
@@ -72,6 +72,8 @@ export type CompactionSourceEntry =
 export type CompactionPreparation = Readonly<{
   firstKeptEntryId: string;
   messagesToSummarize: readonly import("@fungi.computer/mule/effect").Message[];
+  /** The entry of each message to summarize, so a stored part names its end. */
+  historyIds: readonly string[];
   turnPrefixMessages: readonly import("@fungi.computer/mule/effect").Message[];
   isSplitTurn: boolean;
   tokensBefore: number;
@@ -352,6 +354,7 @@ export function prepareCompaction(
   const base = {
     firstKeptEntryId: firstKept.id,
     messagesToSummarize,
+    historyIds: visible.slice(0, historyEnd).map(({ id }) => id),
     turnPrefixMessages,
     isSplitTurn: cut.isSplitTurn,
     tokensBefore,
@@ -372,8 +375,9 @@ function completeSummarization(
   model: Model<Api>,
   context: Context,
   options: SimpleStreamOptions,
-  streamFn?: MuleStreamFunction,
-  observe?: SummaryObserver,
+  streamFn: MuleStreamFunction | undefined,
+  observe: SummaryObserver | undefined,
+  beforeRequest: () => Promise<void>,
 ) {
   const requestOptions = {
     ...options,
@@ -382,26 +386,24 @@ function completeSummarization(
   };
   let attempt = 0;
   return retryAssistantCall(
-    () => {
+    async () => {
+      await beforeRequest();
       observe?.({ phase: "model_request", attempt: ++attempt });
-      return Promise.resolve(
-        (streamFn ?? streamModel)(
-          model,
-          normalizeContext(context),
-          requestOptions,
-        ),
-      ).then(async (stream) => {
-        let first = true;
-        for await (const event of stream) {
-          if (first) {
-            observe?.({ phase: "first_event", attempt });
-            first = false;
-          }
-          // Pi owns result accumulation; no model content enters the observation.
-          if (event.type === "done" || event.type === "error") break;
+      const stream = await (streamFn ?? streamModel)(
+        model,
+        normalizeContext(context),
+        requestOptions,
+      );
+      let first = true;
+      for await (const event of stream) {
+        if (first) {
+          observe?.({ phase: "first_event", attempt });
+          first = false;
         }
-        return stream.result();
-      });
+        // Pi owns result accumulation; no model content enters the observation.
+        if (event.type === "done" || event.type === "error") break;
+      }
+      return stream.result();
     },
     RETRY_POLICY,
     requestOptions.signal,
@@ -425,12 +427,15 @@ function buildContext(promptText: string): Context {
   };
 }
 
+type Messages = CompactionPreparation["messagesToSummarize"];
+
 function historyPrompt(
-  preparation: CompactionPreparation,
-  hasPreviousSummary: boolean,
+  messages: Messages,
+  previousSummary: string,
+  maxMessageBytes: number,
   instructions: string | undefined,
 ): string {
-  const previousSummary = preparation.previousSummary ?? "";
+  const hasPreviousSummary = previousSummary.length > 0;
   const basePrompt = hasPreviousSummary
     ? UPDATE_SUMMARIZATION_PROMPT
     : SUMMARIZATION_PROMPT;
@@ -438,15 +443,171 @@ function historyPrompt(
     instructions === undefined
       ? basePrompt
       : `${basePrompt}\n\nAdditional focus: ${instructions}`;
-  return `<conversation>\n${serializeConversation(preparation.messagesToSummarize)}\n</conversation>\n\n${hasPreviousSummary ? `<previous-summary>\n${previousSummary}\n</previous-summary>\n\n` : ""}${focused}`;
+  return `<conversation>\n${serializeConversation(messages, maxMessageBytes)}\n</conversation>\n\n${hasPreviousSummary ? `<previous-summary>\n${previousSummary}\n</previous-summary>\n\n` : ""}${focused}`;
 }
 
-function prefixPrompt(preparation: CompactionPreparation): string {
-  return `# Conversation\n${serializeConversation(preparation.turnPrefixMessages)}\n\n# Instructions\n${TURN_PREFIX_SUMMARIZATION_PROMPT}`;
+function prefixPrompt(
+  messages: Messages,
+  previousSummary: string,
+  maxMessageBytes: number,
+): string {
+  const earlier =
+    previousSummary.length > 0
+      ? `# Checkpoint of the messages before these\n${previousSummary}\n\n`
+      : "";
+  return `${earlier}# Conversation\n${serializeConversation(messages, maxMessageBytes)}\n\n# Instructions\n${TURN_PREFIX_SUMMARIZATION_PROMPT}`;
 }
 
 /** The host's Vault redaction of one summary prompt, before any model sees it. */
 export type RedactPrompt = (prompt: string) => Promise<string>;
+
+/** The messages to summarize are themselves more than the model accepts. */
+class SummaryInputTooLong extends Error {}
+
+/** What the first `done` messages came to, already paid for. */
+export type SummaryPart = Readonly<{
+  done: number;
+  /** The entry of the last of them; a turn prefix has none. */
+  through?: string;
+  summary: string;
+  usage: Usage;
+}>;
+
+/** One shortening's stored state: what it has asked for and what it has. */
+export type SummaryProgress = Readonly<{
+  /** Requests that may have cost something, the next one included. */
+  requests: number;
+  history?: SummaryPart;
+  prefix?: SummaryPart;
+}>;
+
+/** The stored progress this shortening goes on from, and where it is kept. */
+export type SummaryJournal = Readonly<{
+  /** `resumed`: its last counted request was already sent by an earlier pass. */
+  start: SummaryProgress & Readonly<{ resumed: boolean }>;
+  save: (progress: SummaryProgress) => Promise<void>;
+}>;
+
+/**
+ * Requests shortening may send for one message of the person: every restart,
+ * retry and further shortening of that message shares them.
+ */
+export const maxSummaryRequests = 16;
+export const shorteningStoppedMessage = `This chat could not be shortened in ${String(maxSummaryRequests)} tries, so it stopped to save credit. Send a message to try again, or start a new chat.`;
+
+/** Counts every request before it is sent and keeps every finished part. */
+function summaryLedger(journal: SummaryJournal | undefined) {
+  let progress: SummaryProgress = {
+    requests: 1,
+    ...journal?.start,
+  };
+  // The first request is counted by the selection row itself.
+  let counted = journal?.start.resumed !== true;
+  return {
+    finished: (kind: "history" | "prefix") => progress[kind],
+    finish: (kind: "history" | "prefix", part: SummaryPart) => {
+      progress = { ...progress, [kind]: part };
+    },
+    beforeRequest: async (signal: AbortSignal | undefined) => {
+      signal?.throwIfAborted();
+      if (counted) {
+        counted = false;
+        return;
+      }
+      const spent = progress.requests >= maxSummaryRequests;
+      if (!spent) progress = { ...progress, requests: progress.requests + 1 };
+      await journal?.save({
+        requests: progress.requests,
+        ...(progress.history && { history: progress.history }),
+        ...(progress.prefix && { prefix: progress.prefix }),
+      });
+      if (spent) throw new Error(shorteningStoppedMessage);
+    },
+    /** Refused for its size: nothing was made, so nothing was paid. */
+    refused: () => {
+      counted = true;
+    },
+  };
+}
+
+type SummaryLedger = ReturnType<typeof summaryLedger>;
+
+/** The smallest a message is cut to before its refusal is final. */
+const minMessageBytes = 8_000;
+
+/**
+ * Summarize in one request, or in several when that is too long: each part
+ * continues from the summary before it. Without this, a chat that outgrew the
+ * limit could never be shortened again. The first refusal, which costs
+ * nothing, also cuts any message too long to fit by itself, so no part is paid
+ * for and then lost to it.
+ */
+async function summarizeInParts(
+  kind: "history" | "prefix",
+  source: Readonly<{ messages: Messages; ids: readonly string[] }>,
+  previousSummary: string,
+  contextWindow: number,
+  ledger: SummaryLedger,
+  request: (
+    messages: Messages,
+    previousSummary: string,
+    maxMessageBytes: number,
+  ) => Promise<AssistantMessage>,
+): Promise<Pick<SummaryPart, "summary" | "usage"> | undefined> {
+  const { messages, ids } = source;
+  let part = ledger.finished(kind);
+  let take = messages.length;
+  let maxMessageBytes = Number.POSITIVE_INFINITY;
+  while ((part?.done ?? 0) < messages.length) {
+    const from = part?.done ?? 0;
+    const chosen = messages.slice(from, from + take);
+    let response: AssistantMessage;
+    try {
+      response = await request(
+        chosen,
+        part?.summary ?? previousSummary,
+        maxMessageBytes,
+      );
+    } catch (error) {
+      if (!(error instanceof SummaryInputTooLong)) throw error;
+      ledger.refused();
+      /** Cut longer messages shorter; false when none was long enough. */
+      const cutTo = (bytes: number) => {
+        const before = serializeConversation(chosen, maxMessageBytes);
+        maxMessageBytes = Math.max(minMessageBytes, Math.floor(bytes));
+        return serializeConversation(chosen, maxMessageBytes) !== before;
+      };
+      // A quarter of the window leaves room for the earlier summary, also
+      // where a host counts bytes against a smaller limit.
+      if (
+        maxMessageBytes === Number.POSITIVE_INFINITY &&
+        cutTo(contextWindow / 4)
+      )
+        continue;
+      if (chosen.length > 1) take = Math.ceil(chosen.length / 2);
+      else if (
+        !cutTo(
+          Math.min(maxMessageBytes, serializeConversation(chosen).length) / 2,
+        )
+      )
+        throw error;
+      continue;
+    }
+    const done = from + chosen.length;
+    const through = ids[done - 1];
+    const finished = {
+      done,
+      summary: contentText(response.content),
+      usage:
+        part === undefined
+          ? response.usage
+          : combineUsage(part.usage, response.usage),
+    };
+    part = through === undefined ? finished : { ...finished, through };
+    ledger.finish(kind, part);
+  }
+  return part;
+}
 
 async function summarize(
   model: Model<Api>,
@@ -455,8 +616,9 @@ async function summarize(
   prompt: string,
   label: string,
   redact: RedactPrompt,
-  streamFn?: MuleStreamFunction,
-  observe?: SummaryObserver,
+  streamFn: MuleStreamFunction | undefined,
+  observe: SummaryObserver | undefined,
+  ledger: SummaryLedger,
 ): Promise<AssistantMessage> {
   const options: SimpleStreamOptions =
     signal === undefined ? { maxTokens } : { maxTokens, signal };
@@ -466,9 +628,13 @@ async function summarize(
     options,
     streamFn,
     observe,
+    () => ledger.beforeRequest(signal),
   );
   const failureMessage = summaryFailure(response, label);
-  if (failureMessage !== undefined) throw new Error(failureMessage);
+  if (failureMessage !== undefined)
+    throw isContextOverflow(response)
+      ? new SummaryInputTooLong(failureMessage)
+      : new Error(failureMessage);
   return response;
 }
 
@@ -479,23 +645,28 @@ function historySummary(
   signal: AbortSignal | undefined,
   instructions: string | undefined,
   redact: RedactPrompt,
-  streamFn?: MuleStreamFunction,
-  observe?: SummaryObserver,
-): Promise<AssistantMessage | undefined> {
-  if (preparation.messagesToSummarize.length === 0)
-    return Promise.resolve(undefined);
-  const hasPreviousSummary =
-    preparation.previousSummary !== undefined &&
-    preparation.previousSummary.length > 0;
-  return summarize(
-    model,
-    maxTokens,
-    signal,
-    historyPrompt(preparation, hasPreviousSummary, instructions),
-    "Summarization",
-    redact,
-    streamFn,
-    observe,
+  streamFn: MuleStreamFunction | undefined,
+  observe: SummaryObserver | undefined,
+  ledger: SummaryLedger,
+) {
+  return summarizeInParts(
+    "history",
+    { messages: preparation.messagesToSummarize, ids: preparation.historyIds },
+    preparation.previousSummary ?? "",
+    model.contextWindow,
+    ledger,
+    (messages, previousSummary, maxMessageBytes) =>
+      summarize(
+        model,
+        maxTokens,
+        signal,
+        historyPrompt(messages, previousSummary, maxMessageBytes, instructions),
+        "Summarization",
+        redact,
+        streamFn,
+        observe,
+        ledger,
+      ),
   );
 }
 
@@ -504,30 +675,38 @@ function prefixSummary(
   model: Model<Api>,
   signal: AbortSignal | undefined,
   redact: RedactPrompt,
-  streamFn?: MuleStreamFunction,
-  observe?: SummaryObserver,
-): Promise<AssistantMessage | undefined> {
-  if (!preparation.isSplitTurn || preparation.turnPrefixMessages.length === 0)
-    return Promise.resolve(undefined);
-  return summarize(
-    model,
-    Math.min(
-      Math.floor(0.5 * preparation.settings.reserveTokens),
-      model.maxTokens > 0 ? model.maxTokens : Number.POSITIVE_INFINITY,
-    ),
-    signal,
-    prefixPrompt(preparation),
-    "Turn prefix summarization",
-    redact,
-    streamFn,
-    observe,
+  streamFn: MuleStreamFunction | undefined,
+  observe: SummaryObserver | undefined,
+  ledger: SummaryLedger,
+) {
+  return summarizeInParts(
+    "prefix",
+    { messages: preparation.turnPrefixMessages, ids: [] },
+    "",
+    model.contextWindow,
+    ledger,
+    (messages, previousSummary, maxMessageBytes) =>
+      summarize(
+        model,
+        Math.min(
+          Math.floor(0.5 * preparation.settings.reserveTokens),
+          model.maxTokens > 0 ? model.maxTokens : Number.POSITIVE_INFINITY,
+        ),
+        signal,
+        prefixPrompt(messages, previousSummary, maxMessageBytes),
+        "Turn prefix summarization",
+        redact,
+        streamFn,
+        observe,
+        ledger,
+      ),
   );
 }
 
 function composeCompactionResult(
   preparation: CompactionPreparation,
-  historyResult: AssistantMessage | undefined,
-  turnPrefixResult: AssistantMessage | undefined,
+  historyResult: Pick<SummaryPart, "summary" | "usage"> | undefined,
+  turnPrefixResult: Pick<SummaryPart, "summary" | "usage"> | undefined,
 ): CompactionResult {
   let summary: string;
   let usage: Usage;
@@ -538,8 +717,8 @@ function composeCompactionResult(
     const historyText =
       historyResult === undefined
         ? (preparation.previousSummary ?? "No prior history.")
-        : contentText(historyResult.content);
-    summary = `${historyText}\n\n---\n\n**Turn Context (split turn):**\n\n${contentText(turnPrefixResult.content)}`;
+        : historyResult.summary;
+    summary = `${historyText}\n\n---\n\n**Turn Context (split turn):**\n\n${turnPrefixResult.summary}`;
     usage =
       historyResult === undefined
         ? turnPrefixResult.usage
@@ -547,7 +726,7 @@ function composeCompactionResult(
   } else {
     if (historyResult === undefined)
       throw new Error("Compaction did not produce a history summary");
-    summary = contentText(historyResult.content);
+    summary = historyResult.summary;
     usage = historyResult.usage;
   }
   const files = computeFileLists(preparation.fileOps);
@@ -567,9 +746,11 @@ async function compactPromise(
   signal: AbortSignal | undefined,
   instructions: string | undefined,
   redact: RedactPrompt,
-  streamFn?: MuleStreamFunction,
-  observe?: SummaryObserver,
+  streamFn: MuleStreamFunction | undefined,
+  observe: SummaryObserver | undefined,
+  journal: SummaryJournal | undefined,
 ): Promise<CompactionResult> {
+  const ledger = summaryLedger(journal);
   const maxTokens = Math.min(
     Math.floor(0.8 * preparation.settings.reserveTokens),
     model.maxTokens > 0 ? model.maxTokens : Number.POSITIVE_INFINITY,
@@ -585,6 +766,7 @@ async function compactPromise(
     redact,
     streamFn,
     observe,
+    ledger,
   );
   const turnPrefixResult =
     preparation.isSplitTurn && preparation.turnPrefixMessages.length > 0
@@ -595,6 +777,7 @@ async function compactPromise(
           redact,
           streamFn,
           observe,
+          ledger,
         )
       : undefined;
   return composeCompactionResult(preparation, historyResult, turnPrefixResult);
@@ -616,6 +799,7 @@ export function compact(
   instructions?: string,
   cleanup?: CompactionCleanup,
   observe?: SummaryObserver,
+  journal?: SummaryJournal,
 ): Effect.Effect<CompactionResult, ShiitakeError> {
   return Effect.suspend(() => {
     let pending: Promise<CompactionResult> | undefined;
@@ -629,6 +813,7 @@ export function compact(
           redact,
           streamFn,
           observe,
+          journal,
         );
         pending = result;
         return result;

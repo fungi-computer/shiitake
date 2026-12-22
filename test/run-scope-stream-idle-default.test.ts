@@ -75,6 +75,7 @@ it("bounds four attempts then continues the same Session without replaying faile
               Effect.succeed({
                 model: faux.model,
                 retryable: () => false,
+                retryAfterLimit: true,
                 stream: (model, context, options) => {
                   attempts++;
                   if (attempts > 4) {
@@ -127,7 +128,7 @@ it("bounds four attempts then continues the same Session without replaying faile
     expect(failed.terminals.at(-1)?.outcome).toBe("failed");
     // Exactly the host's override, not Mule's default 60 s first-event deadline.
     expect(failed.terminals.at(-1)?.diagnostic).toMatch(
-      /failed 4 times on this conversation: Model first event timed out after 20 ms/u,
+      /failed 4 times on this conversation: The model did not answer in time, so this request was stopped\. Model first event timed out after 20 ms/u,
     );
     expect(followUpAssistantTurns).toEqual([]);
     expect(recovered.terminals.at(-1)?.outcome).toBe("completed");

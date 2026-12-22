@@ -417,6 +417,7 @@ describe("split-turn summaries (Node, faux)", () => {
       ({ role: "user", content: text, timestamp: 1 }) as const;
     const base = {
       firstKeptEntryId: "kept",
+      historyIds: [],
       messagesToSummarize: [],
       turnPrefixMessages: [message("prefix")],
       isSplitTurn: true,

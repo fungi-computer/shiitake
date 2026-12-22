@@ -148,6 +148,7 @@ type ModelAcquisition = Readonly<{
   refusal?: ShiitakeError;
   stream?: MuleStreamFunction;
   retryable: (message) => boolean;
+  retryAfterLimit?: boolean;
   retryAfterMs?: (message) => number | undefined;
   failureReason?: (message) => string | undefined;
   rejection?: (message) => ProviderRejection | undefined;

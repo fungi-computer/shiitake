@@ -59,6 +59,8 @@ export type ModelAcquisitionEffect = Readonly<{
   retryAfterMs?: (message: AssistantMessage) => number | undefined;
   /** Typed retry decision for this door's exact message; unknown means false. */
   retryable: (message: AssistantMessage) => boolean;
+  /** May a request cut off by a run's own limits be sent, and paid for, again? Absent means no. */
+  retryAfterLimit?: boolean;
   /** Owner-authored reason for this door's failure message, never SDK prose. */
   failureReason?: (message: AssistantMessage) => string | undefined;
   /** Bounded provider facts for this door's exact failure, never SDK prose. */

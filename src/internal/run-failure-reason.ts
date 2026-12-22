@@ -1,9 +1,12 @@
 import {
+  isContextOverflow,
   supplierCause,
   supplierCauseSentence,
   type MuleRunOutcome,
   type SupplierCause,
 } from "@fungi.computer/mule/effect";
+
+import { shorteningStoppedMessage } from "./compaction/compaction.js";
 
 /** Observations, not a classification of arbitrary provider error text. */
 export type UnavailableRunReason = Readonly<{
@@ -50,11 +53,22 @@ export function runSupplierCause(
   return cause.kind === "unknown" ? undefined : cause;
 }
 
-export function returnedFailureReason(run: MuleRunOutcome): string {
+/** Shown when shortening the chat was not possible or not enough. */
+const chatTooLongReason =
+  "This chat is too long for the model, and shortening it was not enough. Send a shorter message or fewer files, or start a new chat.";
+
+/** `shorteningStopped`: this message used up its tries to shorten the chat. */
+export function returnedFailureReason(
+  run: MuleRunOutcome,
+  shorteningStopped: () => boolean = () => false,
+): string {
   // The cause is a closed kind plus a numeric status. Pi errorMessage can
   // contain raw SDK messages and response bodies, so it is never read.
   const cause = runSupplierCause(run);
   if (cause !== undefined) return supplierCauseSentence(cause);
+  // Only the classification is taken from the text, never the text itself.
+  if (isContextOverflow(run.message))
+    return shorteningStopped() ? shorteningStoppedMessage : chatTooLongReason;
   return unavailableRunReason({
     runId: run.run.value,
     provider: run.message.provider,

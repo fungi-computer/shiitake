@@ -18,12 +18,16 @@ import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import {
   borrowedView,
   compact,
+  maxSummaryRequests,
   prepareCompaction,
   type CompactionCleanup,
   type CompactionPreparation,
   type CompactionResult,
   type RedactPrompt,
   type CompactionSourceEntry,
+  type SummaryJournal,
+  type SummaryPart,
+  type SummaryProgress,
 } from "./compaction.js";
 import {
   claimSlot,
@@ -250,17 +254,112 @@ type CompactionCheckpoint = NonNullable<
   ReturnType<typeof unsettledCompactionCheckpoint>
 >;
 
+type SelectionEntry = Extract<
+  StoredSessionRow["entry"],
+  { kind: "compaction_selection" }
+>;
+
+/** A stored history part still names the start of this history. */
+function standingHistory(
+  progress: SummaryProgress | undefined,
+  preparation: CompactionPreparation,
+): SummaryPart | undefined {
+  const history = progress?.history;
+  return history?.through !== undefined &&
+    preparation.historyIds[history.done - 1] === history.through
+    ? history
+    : undefined;
+}
+
+/**
+ * The history parts an earlier shortening finished before it failed. They hold
+ * until the next compaction moves the boundary, so they are not paid for again.
+ */
+function earlierHistory(
+  path: readonly StoredSessionRow[],
+  preparation: CompactionPreparation,
+  instructions: string | undefined,
+): SummaryPart | undefined {
+  for (let index = path.length - 1; index >= 0; index -= 1) {
+    const entry = path[index]?.entry;
+    if (entry?.kind === "compaction") return undefined;
+    if (
+      entry?.kind !== "compaction_selection" ||
+      entry.instructions !== instructions
+    )
+      continue;
+    const history = standingHistory(entry.progress, preparation);
+    if (history !== undefined) return history;
+  }
+  return undefined;
+}
+
+/** What this message's shortenings have asked for since the last that worked. */
+function summaryRequests(
+  path: readonly StoredSessionRow[],
+  workId: string,
+): number {
+  for (let index = path.length - 1; index >= 0; index -= 1) {
+    const entry = path[index]?.entry;
+    if (entry?.kind === "compaction") return 0;
+    if (entry?.kind === "compaction_selection" && entry.workId === workId)
+      return entry.progress?.requests ?? 1;
+  }
+  return 0;
+}
+
+/** This message has used up its tries: only a new message may shorten again. */
+export function shorteningStopped(
+  path: readonly StoredSessionRow[],
+  workId: string,
+): boolean {
+  return summaryRequests(path, workId) >= maxSummaryRequests;
+}
+
+/** Keeps a selection's progress beside it, redacted like every stored summary. */
+function selectionJournal(
+  input: CommitInput,
+  selection: SelectionEntry,
+  start: SummaryJournal["start"],
+): SummaryJournal {
+  const redactPart = async (part: SummaryPart) => ({
+    ...part,
+    summary: (
+      await Effect.runPromise(redactOwnedText(input.store, part.summary))
+    ).text,
+  });
+  return {
+    start,
+    save: async ({ requests, history, prefix }) => {
+      const progress = {
+        requests,
+        ...(history && { history: await redactPart(history) }),
+        ...(prefix && { prefix: await redactPart(prefix) }),
+      };
+      appendCompactionSelectionOwned(input.store, {
+        sessionId: input.sessionId,
+        entry: { ...selection, progress },
+      });
+    },
+  };
+}
+
 /** Pin only references and policy; source messages remain in their existing rows. */
 function pinSelection(
   input: CommitInput,
+  path: readonly StoredSessionRow[],
   preparation: CompactionPreparation,
   request: CommitRequest,
   contextRevision: string,
-): Effect.Effect<StoredSessionRow, ShiitakeError> {
-  const entry: Extract<
-    StoredSessionRow["entry"],
-    { kind: "compaction_selection" }
-  > = {
+): Effect.Effect<
+  Readonly<{ row: StoredSessionRow; journal: SummaryJournal }>,
+  ShiitakeError
+> {
+  const history = earlierHistory(path, preparation, request.instructions);
+  const requests = summaryRequests(path, input.workId) + 1;
+  const progress: SummaryProgress =
+    history === undefined ? { requests } : { requests, history };
+  const entry: SelectionEntry = {
     kind: "compaction_selection",
     workId: input.workId,
     trigger: request.trigger,
@@ -275,16 +374,19 @@ function pinSelection(
     prefixMessages: preparation.turnPrefixMessages.length,
     tokensBefore: preparation.tokensBefore,
     settings: preparation.settings,
+    progress,
+    ...(request.instructions !== undefined && {
+      instructions: request.instructions,
+    }),
   };
   return Effect.try({
-    try: () =>
-      appendCompactionSelectionOwned(input.store, {
+    try: () => ({
+      row: appendCompactionSelectionOwned(input.store, {
         sessionId: input.sessionId,
-        entry:
-          request.instructions === undefined
-            ? entry
-            : { ...entry, instructions: request.instructions },
+        entry,
       }),
+      journal: selectionJournal(input, entry, { ...progress, resumed: false }),
+    }),
     catch: () => runtimeFailure("Woodstock compaction selection append failed"),
   });
 }
@@ -387,6 +489,15 @@ function recoverCheckpoint(
             "The selected compaction model is unavailable",
           ),
         );
+      const { requests = 1, prefix } = checkpoint.progress ?? {};
+      const history = standingHistory(checkpoint.progress, preparation);
+      // Rows from before progress was stored had sent one request.
+      const journal = selectionJournal(input, checkpoint, {
+        requests,
+        ...(history && { history }),
+        ...(prefix && { prefix }),
+        resumed: true,
+      });
       result = yield* redactedSummary(input.store, (redact) =>
         compact(
           preparation,
@@ -401,6 +512,7 @@ function recoverCheckpoint(
               workId: input.workId,
               ...event,
             }),
+          journal,
         ),
       );
       yield* pinSummary(input, result, checkpoint, checkpoint.contextRevision);
@@ -508,6 +620,7 @@ function commitCompactionEffect(
     if (expected === undefined) return undefined;
     const selected = yield* pinSelection(
       input,
+      path,
       preparation,
       request,
       expected.id,
@@ -526,13 +639,14 @@ function commitCompactionEffect(
             workId: input.workId,
             ...event,
           }),
+        selected.journal,
       ),
     );
     const pinned = yield* pinSummary(input, result, request, expected.id);
     const receipt = yield* handOff(input, preparation, result, expected.id);
     return yield* appendSummary(
       input,
-      [...path, selected, pinned],
+      [...path, selected.row, pinned],
       result,
       request,
       expected.id,
@@ -740,12 +854,14 @@ function recordNotice(
 /**
  * Run one automatic compaction. A failure is recorded as a notice and the
  * caller keeps its current context; automatic compaction never fails a run.
+ * A message that used up its tries starts none: its notice already says so.
  */
 function autoCompaction(
   input: CommitInput,
   path: readonly StoredSessionRow[],
   request: CommitRequest,
 ): Effect.Effect<CompactionContext | undefined, ShiitakeError> {
+  if (shorteningStopped(path, input.workId)) return Effect.succeed(undefined);
   return Effect.result(commitCompaction(input, path, request)).pipe(
     Effect.flatMap((result) =>
       result._tag === "Success"
@@ -845,14 +961,18 @@ function forkBackground(
     sourceEntries(path, input.workId),
     input.settings,
   );
-  if (tail === undefined || preparation === undefined)
+  if (
+    tail === undefined ||
+    preparation === undefined ||
+    shorteningStopped(path, input.workId)
+  )
     return Effect.succeed(undefined);
-  return pinSelection(input, preparation, thresholdRequest, tail.id).pipe(
-    Effect.andThen(
+  return pinSelection(input, path, preparation, thresholdRequest, tail.id).pipe(
+    Effect.flatMap(({ journal }) =>
       claimSlot<BackgroundSummary, ShiitakeError>(
         input.store,
         scope,
-        (handBack) => summarize(input, preparation, tail.id, handBack),
+        (handBack) => summarize(input, preparation, journal, tail.id, handBack),
       ),
     ),
   );
@@ -862,6 +982,7 @@ function forkBackground(
 function summarize(
   input: SessionCompactionInput,
   preparation: CompactionPreparation,
+  journal: SummaryJournal,
   selectionTail: string,
   handBack: (summary: BackgroundSummary) => void,
 ): Effect.Effect<void, ShiitakeError> {
@@ -886,6 +1007,7 @@ function summarize(
             workId: input.workId,
             ...event,
           }),
+        journal,
       ),
     ).pipe(
       Effect.map((result) => {
@@ -1127,7 +1249,12 @@ function preRunMessages(
     return settleBackground(input, background, thresholdRequest, true).pipe(
       Effect.flatMap((placed) =>
         placed === undefined
-          ? preRunMessages(input, background)
+          ? // It wrote its progress and its notice since this run read the chat.
+            readPath(input.store, input.sessionId, input.workId).pipe(
+              Effect.flatMap((path) =>
+                preRunMessages({ ...input, path }, background),
+              ),
+            )
           : Effect.succeed(placed),
       ),
     );
