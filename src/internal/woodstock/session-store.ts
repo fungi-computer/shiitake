@@ -24,7 +24,11 @@ import type { ModelPreference } from "@fungi.computer/session-wire/model-prefere
 import type { ModelMessage, PromptCommand } from "@fungi.computer/session-wire";
 import type { AcceptedWork } from "@fungi.computer/session-wire/client-boundary";
 import { type Json } from "@fungi.computer/session-wire/extensions";
-import { sameHostMeta } from "@fungi.computer/session-wire/host-meta";
+import {
+  sameHostMeta,
+  mergeHostWorkMeta,
+  type HostMetaOptions,
+} from "@fungi.computer/session-wire/host-meta";
 import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import { compactionSummaryMessage } from "../compaction/utils.js";
 import {
@@ -51,6 +55,11 @@ import {
 } from "./session-entry.js";
 import { prepareSessionAttention } from "./session-attention.js";
 import { prepareWorkSenders } from "./work-senders.js";
+import {
+  prepareWorkMetadata,
+  resolveWorkMetadata,
+  recordWorkMetadata,
+} from "./work-metadata.js";
 import { prepareSessionDelegators } from "./session-delegator.js";
 import { copySessionGrants, prepareSessionGrants } from "./session-grants.js";
 import { prepareSessionInbox, touchSessionInbox } from "./session-inbox.js";
@@ -1239,6 +1248,7 @@ export function settleSessionControls(
     outcome: "completed" | "cancelled" | "failed" | "interrupted";
     diagnostic: string | undefined;
     enqueue: EnqueueAcceptedWork;
+    hostMeta?: HostMetaOptions | undefined;
   }>,
 ): void {
   owner.transactionSync(() => {
@@ -1274,6 +1284,29 @@ export function settleSessionControls(
         });
         continue;
       }
+      // A delivered control shares all causes of the turn that produced its result,
+      // including causes joined after this control was admitted.
+      recordWorkMetadata(
+        owner,
+        input.sessionId,
+        row.entry.workId,
+        mergeHostWorkMeta(
+          input.hostMeta,
+          resolveWorkMetadata(
+            owner,
+            input.sessionId,
+            row.entry.workId,
+            input.hostMeta,
+          ),
+          resolveWorkMetadata(
+            owner,
+            input.sessionId,
+            input.parentWorkId,
+            input.hostMeta,
+          ),
+          "continuation",
+        ),
+      );
       // Only a delivered control shares its failed parent's safe reason.
       // Late, unmaterialized work was requeued above and owns its own outcome.
       const diagnostic =
@@ -1617,6 +1650,7 @@ export function deleteStoredSession(
       // The inbox row references the Session; it goes in the same transaction.
       "DELETE FROM session_attention WHERE session_id = ?",
       "DELETE FROM session_work_senders WHERE session_id = ?",
+      "DELETE FROM session_work_metadata WHERE session_id = ?",
       "DELETE FROM session_tool_grants WHERE session_id = ?",
       "DELETE FROM session_inbox WHERE session_id = ?",
       "DELETE FROM session_creation_receipts WHERE session_id = ?",
@@ -2029,6 +2063,7 @@ function prepareSessionStoreInTransaction(owner: SqliteOwner): void {
   prepareSessionDocuments(owner);
   prepareSessionAttention(owner);
   prepareWorkSenders(owner);
+  prepareWorkMetadata(owner);
   prepareSessionDelegators(owner);
   prepareSessionGrants(owner);
   prepareSessionInbox(owner);
@@ -4608,6 +4643,7 @@ export function acceptSessionCommandOwned(
   enqueue: EnqueueAcceptedWork | undefined,
   targetWorkId?: string,
   reply?: VerifiedAgentReply,
+  hostMeta?: HostMetaOptions,
 ): AcceptedSessionCommand {
   const previous = readSessionCommandAdmissionByRequest(
     owner,
@@ -4666,6 +4702,23 @@ export function acceptSessionCommandOwned(
   const command = readSessionCommandAdmission(owner, sessionId, commandFactId);
   if (command === undefined)
     throw unavailable("Accepted Session command admission is unavailable");
+  recordWorkMetadata(owner, sessionId, commandFactId, meta);
+  if (targetWorkId !== undefined) {
+    const active = resolveWorkMetadata(
+      owner,
+      sessionId,
+      targetWorkId,
+      hostMeta,
+    );
+    const joined = mergeHostWorkMeta(hostMeta, active, meta);
+    recordWorkMetadata(owner, sessionId, targetWorkId, joined);
+    recordWorkMetadata(
+      owner,
+      sessionId,
+      commandFactId,
+      mergeHostWorkMeta(hostMeta, meta, joined, "continuation"),
+    );
+  }
   enqueue?.({
     jobId: commandFactId,
     sessionId,

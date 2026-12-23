@@ -29,7 +29,8 @@ afterEach(() => {
 const nodeHost: RedactionLawHost = async (input) => {
   const directory = mkdtempSync(join(tmpdir(), "shiitake-redaction-"));
   directories.push(directory);
-  const faux = fauxModel([]);
+  // Paced like a real reply, so a busy reader still sees it half done.
+  const faux = fauxModel([], { tokensPerSecond: 100 });
   faux.setResponses([...input.responses]);
   const fingerprints = createFingerprintSet(
     crypto.getRandomValues(new Uint8Array(32)),

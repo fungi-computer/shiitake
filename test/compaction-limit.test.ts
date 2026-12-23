@@ -1,5 +1,9 @@
 import { contentText } from "@earendil-works/pi-ai";
-import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
+import { directSandbox } from "@fungi.computer/mycelium/testing";
+import {
+  fauxAssistantMessage,
+  fauxToolCall,
+} from "@earendil-works/pi-ai/providers/faux";
 import { fauxModel } from "@fungi.computer/mule/testing";
 import { afterEach, expect, it, vi } from "vitest";
 import { makeCloudflareShiitake } from "../src/cloudflare.js";
@@ -22,8 +26,15 @@ afterEach(() => {
 const sessionId = "automatic";
 const stopped = "could not be shortened in 3 tries";
 
-/** A real Agent whose chat has outgrown the size its host accepts. */
-async function outgrownChat() {
+type Reply = ReturnType<typeof fauxAssistantMessage>;
+/** Real admitted work, with catalogue changes and provider checkpoints under test control. */
+async function outgrownChat(
+  script: {
+    summaryReply?: (paid: number) => Reply | Promise<Reply>;
+    answerReply?: () => Reply | Promise<Reply>;
+    toolReply?: () => string | Promise<string>;
+  } = {},
+) {
   const fixture = createNativeSqliteOwnerFixture();
   fixtures.push(fixture);
   vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -49,32 +60,44 @@ async function outgrownChat() {
           errorMessage: "This chat exceeds the context window of this model.",
         });
       if (!prompt.startsWith("<conversation>"))
-        return fauxAssistantMessage("ok");
+        return script.answerReply?.() ?? fauxAssistantMessage("ok");
       state.paid += 1;
+      if (script.summaryReply !== undefined)
+        return script.summaryReply(state.paid);
       if (state.summaries === "hang") await new Promise(() => undefined);
       return fauxAssistantMessage("summary");
     }),
   );
+  const options = {
+    extensions: noExtensions,
+    model: {
+      acquire: () =>
+        Promise.resolve({
+          model: { ...faux.model, contextWindow: state.contextWindow },
+          retryable: () => false,
+          stream: faux.stream,
+          release: () => Promise.resolve(),
+        }),
+    },
+    instructions: {
+      load: () => Promise.resolve({ revision: "limit-v1", text: "Reply." }),
+    },
+  };
+  const configured =
+    script.answerReply === undefined
+      ? options
+      : {
+          ...options,
+          tools: {
+            sandbox: directSandbox(async () => script.toolReply?.() ?? "ok"),
+          },
+        };
   const agent = await makeCloudflareShiitake(
     {
       storage: cloudflareStorageFixture(fixture.owner),
       waitUntil: () => undefined,
     },
-    {
-      extensions: noExtensions,
-      model: {
-        acquire: () =>
-          Promise.resolve({
-            model: { ...faux.model, contextWindow: state.contextWindow },
-            retryable: () => false,
-            stream: faux.stream,
-            release: () => Promise.resolve(),
-          }),
-      },
-      instructions: {
-        load: () => Promise.resolve({ revision: "limit-v1", text: "Reply." }),
-      },
-    },
+    configured,
   );
   const session = agent.session(sessionId);
   const say = (requestId: string, text: string) =>
@@ -98,7 +121,15 @@ async function outgrownChat() {
     await wake();
   }
   const rows = () => readSelectedPath(fixture.owner, { sessionId });
-  return { state, say, wake, restart, rows, read: () => session.read() };
+  return {
+    state,
+    say,
+    wake,
+    restart,
+    rows,
+    read: () => session.read(),
+    close: () => agent.close(),
+  };
 }
 
 it("stops automatic shortening for one message, whatever wakes it", async () => {
@@ -143,4 +174,132 @@ it.each([
   expect((await chat.read()).terminals.at(-1)).toMatchObject({
     outcome: "completed",
   });
+});
+
+it("uses the freshly recorded limit when a resumed summary spends its last failed try", async () => {
+  let release: (() => void) | undefined;
+  const held = new Promise<Reply>((resolve) => {
+    release = () => {
+      resolve(fauxAssistantMessage("late old summary"));
+    };
+  });
+  const chat = await outgrownChat({
+    summaryReply: (paid) =>
+      paid < 3
+        ? held
+        : fauxAssistantMessage("unfinished summary", { stopReason: "length" }),
+  });
+  try {
+    chat.state.contextWindow = 300_000;
+    const admitted = await chat.say("first", "next");
+    await chat.wake();
+    expect(chat.state.paid).toBe(1);
+    await chat.restart();
+    expect(chat.state.paid).toBe(2);
+    // No answer call has begun. Recovery spends the last try and fails, so
+    // pre-run must reread the newly stored count before it considers starting again.
+    await chat.restart();
+    expect(chat.state.paid).toBe(3);
+    expect((await chat.read()).terminals.at(-1)).toMatchObject({
+      commandId: admitted.commandId,
+      outcome: "completed",
+    });
+    expect(
+      JSON.stringify(
+        chat.rows().filter(({ entry }) => entry.kind === "compaction_notice"),
+      ),
+    ).toContain(stopped);
+    await chat.wake();
+    expect(chat.state.paid).toBe(3);
+  } finally {
+    const closing = chat.close();
+    release?.();
+    await closing;
+  }
+});
+
+it("does not start a background shortening after the same message spent its three failed tries", async () => {
+  let releaseAnswer: (() => void) | undefined;
+  const heldAnswer = new Promise<Reply>((resolve) => {
+    releaseAnswer = () => {
+      resolve(fauxAssistantMessage("late old answer"));
+    };
+  });
+  let releaseTool: (() => void) | undefined;
+  const heldTool = new Promise<string>((resolve) => {
+    releaseTool = () => {
+      resolve("ok");
+    };
+  });
+  let active = false;
+  let resumed = false;
+  let paid = 0;
+  const checkpoint = { answer: false, tool: false };
+  let initialAnswers = 0;
+  let resumedAnswers = 0;
+  let resumedTools = 0;
+  const toolTurn = () =>
+    fauxAssistantMessage(fauxToolCall("execute", { code: "noop()" }), {
+      stopReason: "toolUse",
+    });
+  const chat = await outgrownChat({
+    summaryReply: (call) => {
+      paid = call;
+      return fauxAssistantMessage("unfinished summary", {
+        stopReason: "length",
+      });
+    },
+    answerReply: () => {
+      if (!active) return fauxAssistantMessage("seeded");
+      if (!resumed && ++initialAnswers > 6)
+        return fauxAssistantMessage("fixture stopped");
+      if (!resumed && paid === 3) {
+        checkpoint.answer = true;
+        return heldAnswer;
+      }
+      if (resumed && ++resumedAnswers > 2) return fauxAssistantMessage("done");
+      return toolTurn();
+    },
+    toolReply: () => {
+      if (resumed && ++resumedTools === 2) {
+        checkpoint.tool = true;
+        return heldTool;
+      }
+      return "ok";
+    },
+  });
+  try {
+    chat.state.contextWindow = 300_000;
+    active = true;
+    const admitted = await chat.say("first", "next");
+    for (let delivery = 0; delivery < 4 && !checkpoint.answer; delivery += 1)
+      await chat.wake();
+    expect(chat.state.paid).toBe(3);
+    expect(checkpoint.answer).toBe(true);
+    // A catalogue update between acquisitions moves the same chat into the
+    // background band. It is still the same admitted message and spent budget.
+    chat.state.contextWindow = 325_000;
+    resumed = true;
+    await chat.restart();
+    for (let delivery = 0; delivery < 4 && !checkpoint.tool; delivery += 1)
+      await chat.wake();
+    expect(checkpoint.tool).toBe(true);
+    // Keep the main run alive in its real tool call while any ready summary runs.
+    await chat.wake();
+    expect(chat.state.paid).toBe(3);
+    releaseTool?.();
+    await chat.wake();
+    expect((await chat.read()).terminals.at(-1)).toMatchObject({
+      commandId: admitted.commandId,
+      outcome: "completed",
+    });
+    expect(chat.state.paid).toBe(3);
+  } finally {
+    const closing = chat.close();
+    releaseAnswer?.();
+    releaseTool?.();
+    // Drain the owned close grace while the fixture clock is still fake.
+    await vi.advanceTimersByTimeAsync(1_000);
+    await closing;
+  }
 });

@@ -374,6 +374,10 @@ export function openPromiseHost(
 ): Promise<
   Readonly<{
     agent: ShiitakeOwnerAgent;
+    readWorkMeta: (
+      sessionId: string,
+      commandId: string,
+    ) => Promise<Json | undefined>;
     readSettlement: (
       sessionId: string,
       commandId: string,
@@ -392,11 +396,13 @@ export function openPromiseHost(
         openHost(liftOptions(options, runtime), mailRoom),
       ),
     ),
-  ).then(({ agent, acceptMail, readSettlement }) =>
+  ).then(({ agent, acceptMail, readSettlement, readWorkMeta }) =>
     Object.freeze({
       agent: toPromiseOwner(agent),
       readSettlement: (sessionId: string, commandId: string) =>
         runSessionPromise(readSettlement(sessionId, commandId)),
+      readWorkMeta: (sessionId: string, commandId: string) =>
+        runSessionPromise(readWorkMeta(sessionId, commandId)),
       acceptMail: (
         mail: BirdDogMail,
         meta?: Json,

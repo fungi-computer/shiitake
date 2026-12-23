@@ -23,9 +23,9 @@ it("admits a typed heartbeat without advancing the durable cursor", () => {
   expect(parseSessionFrame('{"kind":"heartbeat"}')).toEqual({
     kind: "heartbeat",
   });
-  expect(() =>
+  expect(
     parseSessionFrame('{"kind":"heartbeat","cursor":"must-not-advance"}'),
-  ).toThrow();
+  ).toEqual({ kind: "heartbeat" });
 });
 
 it("drops a slow watcher's backlog once and resets without another publication", async () => {

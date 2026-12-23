@@ -71,6 +71,11 @@ export function make(
 
 /** Effect-native host composition with addressed mail kept off Session. */
 export type ShiitakeEffectHost = Readonly<{
+  /** Exact work provenance for host authority checks, including joined steers. */
+  readWorkMeta: (
+    sessionId: string,
+    commandId: string,
+  ) => Effect.Effect<HostJson | undefined, ShiitakeError>;
   /** Exact settled command facts; available only to the composing host. */
   readSettlement: (
     sessionId: string,

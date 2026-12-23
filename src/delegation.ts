@@ -10,7 +10,9 @@ import {
   agentDelegationRequestKey,
   delegationProvenance,
   delegationReplyMeta,
+  delegationReplyWorkMeta,
   delegationSendMeta,
+  delegationWorkMeta,
   settlementReadableBy,
   type AgentDelegationTask,
   type AgentGrant,
@@ -365,7 +367,12 @@ export class AgentDelegation {
     if (mail.reply?.outcome === "accepted")
       return this.recordAcceptedNotice(mail, valid);
     const admitted =
-      mail.replyTo.length > 0 ? { mail, reply: undefined } : authenticated;
+      mail.replyTo.length > 0
+        ? {
+            mail: { ...mail, meta: delegationWorkMeta(mail.meta) },
+            reply: undefined,
+          }
+        : authenticated;
     if (admitted === undefined) return "refused";
     return this.acceptAdmitted(admitted, address.scopeId, valid);
   }
@@ -497,6 +504,8 @@ export class AgentMail {
         DelegationIdentity | null | Promise<DelegationIdentity | null>;
       /** Only a typed disclosure refusal becomes undefined; missing settled facts must fail. */
       replySettlement: AgentReplySettlement;
+      /** Read the exact local settled work; never a model's envelope metadata. */
+      workMeta: ShiitakeHost["readWorkMeta"];
       /** Route a terminal reply for this sender through its Fleet admission. */
       onUndeliverable: (
         original: BirdDogMail,
@@ -609,9 +618,16 @@ export class AgentMail {
             for (const mail of replies) {
               const facts = await this.deps.replySettlement(mail);
               if (facts === undefined) continue;
+              if (mail.from.kind !== "agent")
+                throw new Error("Settled reply has no Agent");
+              const workMeta = await this.deps.workMeta(
+                mail.from.sessionId,
+                facts.terminal.commandId,
+              );
               admitted.push(
                 await this.envelope({
                   ...mail,
+                  meta: delegationReplyWorkMeta(workMeta),
                   content:
                     facts.terminal.outcome === "cancelled"
                       ? mail.content

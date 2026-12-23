@@ -1956,6 +1956,7 @@ it("agents.status shows an Agent that ended its turn with work still assigned, a
       ],
     },
     done: { parent: { ...person, name: "director" } },
+    later: { parent: { ...person, name: "director" } },
     stranger: {
       parent: { agentId: "other", sessionId: "other-session", name: "other" },
       extensions: { "botanical-session-goal": goalSlot("active", null) },
@@ -1967,6 +1968,7 @@ it("agents.status shows an Agent that ended its turn with work still assigned, a
     busy: "running",
     asks: "done",
     done: "done",
+    later: "unknown",
     stranger: "done",
   } as const;
   const agent: SessionAgent = {
@@ -2051,6 +2053,12 @@ it("agents.status shows an Agent that ended its turn with work still assigned, a
         title: "done",
         lastActivityAt: 2,
         state: "finished",
+      },
+      {
+        sessionId: "later",
+        title: "later",
+        lastActivityAt: 2,
+        state: "unknown",
       },
     ],
   });

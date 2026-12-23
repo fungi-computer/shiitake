@@ -702,7 +702,7 @@ export function openExtensionRuntime(
                       extensionId: id,
                       correlation: request.correlation ?? null,
                     },
-                    continuesWorkId: request.continuesWorkId,
+                    continuesWorkIds: request.continuesWorkIds,
                   });
                   return result.status === "accepted"
                     ? {

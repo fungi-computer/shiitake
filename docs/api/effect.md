@@ -14,6 +14,10 @@
 
 ```ts
 type ShiitakeEffectHost = Readonly<{
+  readWorkMeta: (
+    sessionId,
+    commandId,
+  ) => Effect.Effect<HostJson | undefined, ShiitakeError>;
   readSettlement: (
     sessionId,
     commandId,
@@ -179,7 +183,7 @@ type ShiitakeEffectOwner = SessionAgentEffect &
       ) => Effect.Effect<GrantsDeliveryResult, ShiitakeError>;
       read: (sessionId) => Effect.Effect<GrantsDelivery | null, ShiitakeError>;
     }>;
-    withMeta: (meta, inputSource?) => SessionAgentEffect;
+    withMeta: (meta, inputSource?, continuesWorkRefs?) => SessionAgentEffect;
   }>;
 ```
 
@@ -260,6 +264,7 @@ Construct the canonical Effect-native Shiitake scaffold.
 
 ```ts
 function openHost(options, mailRoom): Effect<Readonly<{
+  readWorkMeta: (sessionId, commandId) => Effect<Json | undefined, ShiitakeError>;
   readSettlement: (sessionId, commandId) => Effect<
      | Readonly<{
      acceptedSender: string | null;
@@ -295,12 +300,14 @@ Open the Effect-native host composition with addressed mail.
 
 #### Returns
 
-`Effect`\<`Readonly`\<\{ `readSettlement`: (`sessionId`, `commandId`) =>
-`Effect`\< \| `Readonly`\<\{ `acceptedSender`: `string` \| `null`; `delegator`:
-`string` \| `null`; `terminal`: `SessionTerminal`; `content`: `string`; `usage`:
-readonly `Pick`\<`AssistantMessage`, ... \| ... \| ...\>[]; `toolCalls`:
-`number`; `waitingOnYou`: readonly `Readonly`\<\{ `itemId`: ...; `kind`: ...;
-`summary`: ...; \}\>[]; \}\> \| `undefined`, `ShiitakeError`\>; `agent`:
+`Effect`\<`Readonly`\<\{ `readWorkMeta`: (`sessionId`, `commandId`) =>
+`Effect`\<`Json` \| `undefined`, `ShiitakeError`\>; `readSettlement`:
+(`sessionId`, `commandId`) => `Effect`\< \| `Readonly`\<\{ `acceptedSender`:
+`string` \| `null`; `delegator`: `string` \| `null`; `terminal`:
+`SessionTerminal`; `content`: `string`; `usage`: readonly
+`Pick`\<`AssistantMessage`, ... \| ... \| ...\>[]; `toolCalls`: `number`;
+`waitingOnYou`: readonly `Readonly`\<\{ `itemId`: ...; `kind`: ...; `summary`:
+...; \}\>[]; \}\> \| `undefined`, `ShiitakeError`\>; `agent`:
 [`ShiitakeEffectOwner`](#shiitakeeffectowner); `acceptMail`: (`mail`, `meta?`,
 `reply?`, `stageAcceptedNotice?`) => `Effect`\<`Readonly`\<\{ `status`:
 `"accepted"`; `commandId`: `string`; `sessionId?`: `string`; \}\>,

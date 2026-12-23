@@ -1,11 +1,9 @@
 import {
   isContextOverflow,
-  modelCallCause,
-  modelCallCauseSentence,
   supplierCause,
+  supplierCauseSentence,
   type MuleRunOutcome,
   type SupplierCause,
-  type ModelCallCause,
 } from "@fungi.computer/mule/effect";
 
 import { shorteningStoppedMessage } from "./compaction/compaction.js";
@@ -37,13 +35,12 @@ export function unavailableRunReason(
 
 /** A retry's reason: the host or supplier cause in words, else its identity. */
 export function retryFailureReason(
-  cause: ModelCallCause | undefined,
+  cause: SupplierCause | undefined,
   observations: Omit<UnavailableRunReason, "kind">,
-  phase: "retry" | "failed" = "retry",
 ): string {
   return cause === undefined || cause.kind === "unknown"
     ? unavailableRunReason(observations)
-    : modelCallCauseSentence(cause, phase);
+    : supplierCauseSentence(cause);
 }
 
 /** The classified supplier cause on a failed run, never an unclassified one. */
@@ -79,9 +76,9 @@ export function returnedFailureReason(
   const cause =
     run.message.modelFailure === undefined
       ? undefined
-      : modelCallCause(run.message.modelFailure.cause);
+      : supplierCause(run.message.modelFailure.cause);
   if (cause !== undefined && cause.kind !== "unknown")
-    return modelCallCauseSentence(cause, "failed");
+    return supplierCauseSentence(cause);
   // Only the classification is taken from the text, never the text itself.
   if (isContextOverflow(run.message))
     return chatTooLongReasons[shorteningState()];

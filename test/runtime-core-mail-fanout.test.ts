@@ -1,3 +1,9 @@
+import {
+  authorMeta,
+  FungiMessageMetaSchema,
+  mergeWorkMetadata,
+  messageWorkOrigin,
+} from "@fungi.computer/agar/agents";
 import { fauxModel } from "@fungi.computer/mule/testing";
 import * as Schema from "effect/Schema";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -1752,3 +1758,142 @@ it("an Agent a person made still reports nothing for its own turns", async () =>
     fixture.close();
   }
 });
+
+it.each(["missing", "damaged"] as const)(
+  "keeps older running work steerable with a %s provenance row",
+  async (row) => {
+    const fixture = createNativeSqliteOwnerFixture();
+    const runtime = manualRuntime();
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const model = fauxModel([
+      async () => {
+        entered();
+        await held;
+        return fauxAssistantMessage("Still working");
+      },
+      fauxAssistantMessage("Finished the steered work"),
+    ]);
+    let core: Effect.Success<ReturnType<typeof openRuntimeCore>> | undefined;
+    let turn: Promise<void> | undefined;
+    try {
+      core = await Effect.runPromise(
+        openRuntimeCore(
+          {
+            ...runtimeOptions(fixture.owner, runtime.runtime, model),
+            meta: {
+              schema: FungiMessageMetaSchema,
+              mergeWork: mergeWorkMetadata,
+            },
+          },
+          mailRoom([]).room,
+        ),
+      );
+      const session = core.agent
+        .withMeta(
+          authorMeta({
+            kind: "member",
+            id: "fixture-member",
+            name: "Fixture member",
+          }),
+          "person",
+        )
+        .session("saved-running-session");
+      const accepted = await Effect.runPromise(
+        session.send("Continue the existing work", {
+          requestId: "before-update",
+        }),
+      );
+      turn = runtime.reconcile();
+      await started;
+      if (row === "missing") {
+        // Pre-provenance releases never wrote this projection. The running command survives.
+        fixture.owner.sql.exec(
+          "DELETE FROM session_work_metadata WHERE session_id=? AND work_id=?",
+          "saved-running-session",
+          accepted.commandId,
+        );
+      } else {
+        fixture.owner.sql.exec(
+          "UPDATE session_work_metadata SET meta_json=? WHERE session_id=? AND work_id=?",
+          "{",
+          "saved-running-session",
+          accepted.commandId,
+        );
+      }
+      const steer = Effect.runPromise(
+        session.send("Adjust the existing work", {
+          requestId: "after-update-steer",
+          delivery: "steer",
+        }),
+      );
+      let memberSteerId: string | undefined;
+      const outsideSource = {
+        sessionId: "visitor-session",
+        bindingId: "visitor-binding",
+        provider: "web",
+      };
+      if (row === "damaged") {
+        await expect(steer).rejects.toMatchObject({ boundary: "store" });
+      } else {
+        const steered = await steer;
+        expect(steered).toMatchObject({ status: "accepted" });
+        memberSteerId = steered.commandId;
+        expect(
+          messageWorkOrigin(
+            await Effect.runPromise(
+              core.readWorkMeta("saved-running-session", accepted.commandId),
+            ),
+          ),
+        ).toEqual({ kind: "unknown" });
+        await Effect.runPromise(
+          core.agent
+            .withMeta({
+              workOrigin: { kind: "outside", sources: [outsideSource] },
+            })
+            .session("saved-running-session")
+            .send("Add the outside work", {
+              requestId: "later-outside-steer",
+              delivery: "steer",
+            }),
+        );
+      }
+      release();
+      await turn;
+      if (memberSteerId !== undefined) {
+        expect(
+          messageWorkOrigin(
+            await Effect.runPromise(
+              core.readWorkMeta("saved-running-session", memberSteerId),
+            ),
+          ),
+        ).toEqual({ kind: "unknown", sources: [outsideSource] });
+      }
+      expect(
+        (
+          await Effect.runPromise(
+            core.agent.session("saved-running-session").read(),
+          )
+        ).terminals,
+      ).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            commandId: accepted.commandId,
+            outcome: "completed",
+          }),
+        ]),
+      );
+    } finally {
+      release();
+      await turn;
+      await Effect.runPromise(core?.agent.close ?? Effect.void);
+      fixture.close();
+    }
+  },
+);

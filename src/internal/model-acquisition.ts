@@ -201,10 +201,8 @@ export function acquireOwnedModel<E, R>(
 
 /** Lift one host model source into the Effect runtime boundary. */
 export function adaptModelSource(source: ModelSource): ModelSourceEffect {
-  const acquire: ModelSourceEffect["acquire"] = ({ sessionId, preference }) =>
-    acquireModelPromise((signal) =>
-      source.acquire({ sessionId, preference, signal }),
-    );
+  const acquire: ModelSourceEffect["acquire"] = (input) =>
+    acquireModelPromise((signal) => source.acquire({ ...input, signal }));
   const describe = source.describe;
   return Object.freeze(
     describe === undefined

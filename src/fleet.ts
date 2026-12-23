@@ -27,7 +27,11 @@ import {
   agentNameSchema,
   authorMeta,
   type AuthorMeta,
+  type FungiWorkOrigin,
   FungiMessageMetaSchema,
+  FungiWorkOriginSchema,
+  messageWorkOrigin,
+  mergeWorkMetadata,
 } from "@fungi.computer/agar/agents";
 
 /** Inputs shared by Local and hosted delegation request identity. */
@@ -493,17 +497,20 @@ export type AuthenticatedDelegationReply = Readonly<{
   ancestors: readonly string[];
   maxDepth: number;
   reply: VerifiedAgentReply;
+  workOrigin?: FungiWorkOrigin;
 }>;
 
 /** The host metadata a delegated send carries, as JSON. */
 export type DelegationSendMeta = {
   author: AuthorMeta["author"];
+  workOrigin?: FungiWorkOrigin;
   delegation?: { ancestors: string[]; maxDepth: number };
 };
 
 /** The host metadata on one authenticated reply line, as JSON. */
 export type DelegationReplyMeta = Readonly<{
   author: AuthorMeta["author"];
+  workOrigin?: FungiWorkOrigin;
   delegation: Readonly<{
     ancestors: readonly string[];
     maxDepth: number;
@@ -539,27 +546,51 @@ export async function delegationProvenance(
 
 /**
  * The host metadata one delegated send carries: the sending Agent as author
- * and only the path inherited from the invoking line. A reply's verified facts
+ * and the work origin and path inherited from the invoking line. A reply's verified facts
  * stay on that reply's own line and never travel onward.
  */
 export function delegationSendMeta(
   sender: Readonly<{ id: string; name: string }>,
   invocationMeta?: Json,
 ): DelegationSendMeta {
-  const author = authorMeta({ ...sender, kind: "agent" });
-  const inherited =
-    invocationMeta === undefined
-      ? undefined
-      : FungiMessageMetaSchema.parse(invocationMeta).delegation;
-  return inherited === undefined
-    ? author
-    : {
-        ...author,
-        delegation: {
-          ancestors: [...inherited.ancestors],
-          maxDepth: inherited.maxDepth,
-        },
-      };
+  const inherited = mergeWorkMetadata(
+    undefined,
+    invocationMeta,
+    "continuation",
+  );
+  const meta: DelegationSendMeta = {
+    ...authorMeta({ ...sender, kind: "agent" }),
+  };
+  if (inherited?.workOrigin !== undefined)
+    meta.workOrigin = inherited.workOrigin;
+  if (inherited?.delegation !== undefined)
+    meta.delegation = inherited.delegation;
+  return meta;
+}
+
+const delegatedMailMetaSchema = z
+  .object({
+    // New senders attest known member work with null; old mail has no field.
+    workOrigin: FungiWorkOriginSchema.nullish(),
+  })
+  .catchall(z.json());
+
+/** Decode frozen Agent work mail; use this value on the admitted envelope and its metadata. */
+export function delegationWorkMeta(meta: Json | undefined): z.JSONType {
+  const { workOrigin, ...line } = delegatedMailMetaSchema.parse(meta ?? {});
+  return workOrigin === null
+    ? line
+    : { ...line, workOrigin: workOrigin ?? { kind: "unknown" } };
+}
+
+const replyWorkMetaSchema = z.strictObject({
+  // Null is a host-attested known member cause; a missing old envelope is unknown.
+  workOrigin: FungiWorkOriginSchema.nullable(),
+});
+
+/** Only the settling host stamps this from the accepted work's durable metadata. */
+export function delegationReplyWorkMeta(workMeta: Json | undefined) {
+  return { workOrigin: messageWorkOrigin(workMeta) ?? null };
 }
 
 /**
@@ -580,7 +611,7 @@ export function delegationReplyMeta(
           name: replierName,
           kind: "agent",
         });
-  return {
+  const meta: DelegationReplyMeta = {
     ...author,
     delegation: {
       ancestors: [...delegation.ancestors],
@@ -588,10 +619,14 @@ export function delegationReplyMeta(
       reply: delegation.reply,
     },
   };
+  return delegation.workOrigin === undefined
+    ? meta
+    : { ...meta, workOrigin: delegation.workOrigin };
 }
 
 const delegationMetadata = z.object({
   delegation: FungiMessageMetaSchema.shape.delegation,
+  workOrigin: FungiWorkOriginSchema.nullish(),
 });
 
 /**
@@ -723,6 +758,7 @@ export function createFleetCorrespondence(
           ? {}
           : { hostMeta: meta }),
       delegation,
+      workOrigin: messageWorkOrigin(meta) ?? null,
     };
     checkHostMeta(undefined, outgoingMeta);
     const input = JSON.stringify({
@@ -805,8 +841,8 @@ export function createFleetCorrespondence(
    * Session it was sent to, reach the Agent that sent it (any of its
    * Sessions), carry BirdDog's settlement facts and, once the send's
    * receipt is recorded, name that receipt's `commandId`. The result restores
-   * the caller's own delegation path and the verified reply; it never reads
-   * the reply's text or any settlement metadata.
+   * the caller's own delegation path and the verified reply. The settling
+   * host's origin can only narrow that work; reply text never grants authority.
    */
   function authenticateReply(
     mail: BirdDogMail,
@@ -875,7 +911,8 @@ export function createFleetCorrespondence(
       const sentResult = parseAccepted(row.receipt);
       if (sentResult.commandId !== mail.reply.commandId) return undefined;
     }
-    const path = delegationMetadata.parse(sent.meta).delegation;
+    const sentMeta = delegationMetadata.parse(delegationWorkMeta(sent.meta));
+    const path = sentMeta.delegation;
     if (path === undefined) return undefined;
     let reply: VerifiedAgentReply;
     if (mail.reply.outcome === "undeliverable") {
@@ -900,11 +937,26 @@ export function createFleetCorrespondence(
       const sessionId = mail.from.sessionId;
       reply = { agentId: mail.from.agentId, sessionId, ...mail.reply };
     }
-    return {
+    const meta: AuthenticatedDelegationReply = {
       ancestors: path.ancestors.slice(0, -1),
       maxDepth: path.maxDepth,
       reply,
     };
+    let returnedOrigin: FungiWorkOrigin | undefined;
+    if (reply.outcome !== "undeliverable") {
+      const returned = replyWorkMetaSchema.safeParse(mail.meta);
+      returnedOrigin = returned.success
+        ? (returned.data.workOrigin ?? undefined)
+        : { kind: "unknown" };
+    }
+    const joined = mergeWorkMetadata(
+      sentMeta.workOrigin == null
+        ? undefined
+        : { workOrigin: sentMeta.workOrigin },
+      returnedOrigin === undefined ? undefined : { workOrigin: returnedOrigin },
+      "continuation",
+    )?.workOrigin;
+    return joined === undefined ? meta : { ...meta, workOrigin: joined };
   }
   /** Bind an exhausted local Carrier row to its frozen sender correspondence. */
   function recordLocalUndeliverable(

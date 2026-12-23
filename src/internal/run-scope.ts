@@ -32,7 +32,6 @@ import { loadSessionRedaction, toolResultRedaction } from "./redaction.js";
 import type { InstructionSnapshot } from "./contracts.js";
 import type { ShiitakeEffectOptions } from "./effect-contracts.js";
 import type { CompactionHandoffV0, PromptSectionV0 } from "../extensions.js";
-import { type Json } from "@fungi.computer/session-wire/extensions";
 import {
   compactSession,
   shorteningState,
@@ -47,6 +46,7 @@ import {
   unavailableRunReason,
 } from "./run-failure-reason.js";
 import {
+  resolveWorkMetadata,
   isCompactCommand,
   appendCompactionNotice,
   unsettledCompactionCheckpoint,
@@ -157,6 +157,7 @@ function acquireRunModel(
     const acquire = options.model
       .acquire({
         sessionId,
+        commandId: prepared.command.entry.workId,
         preference: selected ? checkpoint.model : prepared.modelPreference,
       })
       .pipe(
@@ -182,6 +183,7 @@ function acquireRunModel(
             path = [...path, notice];
             return yield* options.model.acquire({
               sessionId,
+              commandId: prepared.command.entry.workId,
               preference: prepared.modelPreference,
             });
           });
@@ -295,7 +297,6 @@ function acquiredTools(
   options: ShiitakeEffectOptions,
   sessionId: string,
   workId: string,
-  meta: Json | undefined,
   instructions: Pick<InstructionSnapshot, "modules">,
   extensionModules: readonly ModuleRegistration[],
   extensionFileTools: readonly FileTool[],
@@ -310,8 +311,18 @@ function acquiredTools(
     return Effect.succeed([]);
   }
   return Effect.gen(function* () {
-    let session: CapabilitySession = { sessionId, commandId: workId };
-    if (meta !== undefined) session = { ...session, meta };
+    const session: CapabilitySession = {
+      sessionId,
+      commandId: workId,
+      get meta() {
+        return resolveWorkMetadata(
+          options.store,
+          sessionId,
+          workId,
+          options.meta,
+        );
+      },
+    };
     const runtimeOptions = {
       sources: toolSource.sources,
       session,
@@ -406,7 +417,6 @@ export function runAcceptedCommand(
         options,
         prepared.command.sessionId,
         prepared.command.entry.workId,
-        prepared.command.entry.meta,
         instructions,
         extensionModules,
         extensionFileTools,
@@ -662,10 +672,6 @@ export function runAcceptedCommand(
                   failureReason = (
                     failedModelAttempts > 1 &&
                     exit.value.modelLimitReason === undefined &&
-                    exit.value.message.modelFailure?.cause.code !==
-                      "ai_rate_limited" &&
-                    exit.value.message.modelFailure?.cause.code !==
-                      "ai_limit_unavailable" &&
                     acquired.rejection?.(exit.value.message)?.code !==
                       "usage-limit-reached"
                       ? `The model failed ${String(failedModelAttempts)} times on this conversation: ${cause}`

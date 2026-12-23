@@ -1,3 +1,15 @@
+import { AcceptedSchema } from "@fungi.computer/session-wire/client-wire";
+import * as Effect from "effect/Effect";
+import {
+  FungiMessageMetaSchema,
+  mergeWorkMetadata,
+  messageWorkOrigin,
+} from "@fungi.computer/agar/agents";
+import { makeHost } from "../src/index.js";
+import {
+  compatibilityRunDependencies,
+  createCompatibilityRuntimeHost,
+} from "./fixtures/native-sqlite-owner.fixture.js";
 import { expect, it } from "vitest";
 import {
   createAgentDirectory,
@@ -335,3 +347,150 @@ it("recalls accepted sessionless hosted work by its returned Session", async () 
     fixture.close();
   }
 });
+
+it.each([
+  "no-metadata",
+  "old-metadata",
+  "member",
+  "outside",
+  "unknown",
+] as const)(
+  "keeps pre-provenance Agent mail unknown and preserves current causes (%s)",
+  async (cause) => {
+    const fixture = createNativeSqliteOwnerFixture();
+    const runtime = createCompatibilityRuntimeHost();
+    const senderStore = createNativeSqliteOwnerFixture();
+    const host = await makeHost(
+      {
+        ...compatibilityRunDependencies(),
+        store: fixture.owner,
+        runtime: runtime.runtime,
+        meta: { schema: FungiMessageMetaSchema, mergeWork: mergeWorkMetadata },
+      },
+      { fanOut: () => Effect.void, postMail: () => Effect.void },
+    );
+    try {
+      const sessionId = await host.agent.createSession("older-mail-recipient");
+      const receiver = new AgentDelegation({
+        isOutsideSession: () => false,
+        storage: fixture.owner,
+        expiresAt: () => Date.now() + 60_000,
+        identity: () => ({ scopeId: "fixture-scope", agentId: "recipient" }),
+        directory: () => ({
+          list: () =>
+            Promise.resolve([
+              { agentId: "sender", name: "Fixture sender" },
+              { agentId: "recipient", name: "Fixture recipient" },
+            ]),
+          open: () => Promise.reject(new Error("No Agent borrow expected")),
+        }),
+        deliver: () => Promise.reject(new Error("No outgoing mail expected")),
+        prepare: () => Promise.resolve(),
+        stageAcceptedNotice: () => undefined,
+        accept: (mail, reply, stage) =>
+          host.acceptMail(mail, mail.meta, reply, stage),
+      });
+      // The released sender froze author/path but had no work-origin field.
+      let mail: BirdDogMail = {
+        key: "old-in-flight-mail",
+        from: { kind: "agent", agentId: "sender", sessionId: "sender-session" },
+        to: { kind: "agent", agentId: "recipient", sessionId },
+        replyTo: [
+          { kind: "agent", agentId: "sender", sessionId: "sender-session" },
+        ],
+        content: "Continue the controlled fixture work",
+        createdAt: 1,
+      };
+      if (cause === "old-metadata") {
+        mail = {
+          ...mail,
+          meta: {
+            author: { kind: "agent", id: "sender", name: "Fixture sender" },
+            delegation: { ancestors: ["sender"], maxDepth: 8 },
+          },
+        };
+      }
+      const outsideOrigin = {
+        kind: "outside",
+        sources: [
+          {
+            sessionId: "visitor-session",
+            bindingId: "website-binding",
+            provider: "web",
+          },
+        ],
+      };
+      if (cause === "member" || cause === "outside" || cause === "unknown") {
+        const producer = createFleetCorrespondence({
+          storage: senderStore.owner,
+          open: () => Promise.reject(new Error("Mail is already addressed")),
+          deliver: (produced) => {
+            mail = produced;
+            return Promise.resolve({
+              status: "accepted",
+              commandId: "transport-accepted",
+            });
+          },
+        });
+        let authority: AgentGrant = {
+          agents: ["sender", "recipient"],
+          actions: ["delegate"],
+          expiresAt: Date.now() + 60_000,
+          provenance: {
+            actor: "sender",
+            session: { agentId: "sender", sessionId: "sender-session" },
+          },
+        };
+        if (cause !== "member")
+          authority = {
+            ...authority,
+            meta: {
+              workOrigin:
+                cause === "outside" ? outsideOrigin : { kind: "unknown" },
+            },
+          };
+        await producer.start(authority, {
+          requestId: "new-in-flight-mail",
+          agentId: "recipient",
+          sessionId,
+          text: "Continue the controlled fixture work",
+        });
+      }
+      const result = await receiver.receive({
+        key: mail.key,
+        kind: "agentMail",
+        address: { scopeId: "fixture-scope", agentId: "recipient" },
+        event: mail,
+      });
+      const { receipt } = Schema.decodeUnknownSync(
+        Schema.Struct({
+          status: Schema.Literal("accepted"),
+          receipt: AcceptedSchema,
+        }),
+      )(result);
+      expect(
+        messageWorkOrigin(
+          await host.readWorkMeta(sessionId, receipt.commandId),
+        ),
+      ).toEqual(
+        cause === "member"
+          ? undefined
+          : cause === "outside"
+            ? outsideOrigin
+            : { kind: "unknown" },
+      );
+      expect(
+        await receiver.receive({
+          key: mail.key,
+          kind: "agentMail",
+          address: { scopeId: "fixture-scope", agentId: "recipient" },
+          event: mail,
+        }),
+      ).toEqual(result);
+    } finally {
+      await host.agent.close();
+      fixture.close();
+      senderStore.close();
+    }
+  },
+);

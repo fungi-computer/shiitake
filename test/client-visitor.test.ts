@@ -300,6 +300,25 @@ it("does not call a run failed while it retries or after it recovered", () => {
   ).toEqual(["The answer"]);
 });
 
+it("calls a run in an unknown state failed only once it has an ending", () => {
+  const open = answered([failed(undefined, "overloaded")], {
+    state: "unknown",
+  });
+  expect(agentTexts(open)).toEqual([]);
+  const ended: SessionSnapshot = {
+    ...open,
+    terminals: [
+      {
+        commandId: "own-command",
+        outcome: "failed",
+        sequence: 3,
+        diagnostic: null,
+      },
+    ],
+  };
+  expect(agentTexts(ended)).toEqual([neutralLine]);
+});
+
 it("leaves an operator's words and a cancelled answer as they are", () => {
   expect(
     visitorView(

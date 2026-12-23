@@ -134,7 +134,7 @@ it.each(["x".repeat(4_094), "é".repeat(2_047)])(
   },
 );
 
-it("refuses retired details on both snapshot and live/replay wire messages", () => {
+it("drops retired details from both snapshot and live/replay wire messages", () => {
   const message = {
     id: "old",
     sequence: 1,
@@ -142,11 +142,13 @@ it("refuses retired details on both snapshot and live/replay wire messages", () 
     value: { ...value, details: data },
   };
   const snapshot = sessionSnapshot();
-  expect(() =>
-    parseSessionSnapshot(JSON.stringify({ ...snapshot, messages: [message] })),
-  ).toThrow();
+  const current = [{ ...message, value }];
+  expect(
+    parseSessionSnapshot(JSON.stringify({ ...snapshot, messages: [message] }))
+      .messages,
+  ).toEqual(current);
   for (const delivery of ["live", "replay"])
-    expect(() =>
+    expect(
       parseSessionFrame(
         JSON.stringify({
           kind: "update",
@@ -160,7 +162,7 @@ it("refuses retired details on both snapshot and live/replay wire messages", () 
           attention: [],
         }),
       ),
-    ).toThrow();
+    ).toMatchObject({ messages: current });
 });
 
 it.each([

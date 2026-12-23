@@ -4,29 +4,47 @@ import { z } from "zod";
 import { reasoningLevels as modelReasoningLevels } from "@fungi.computer/session-wire/model-preference";
 
 /** Secret-free Agent catalog projection. A host owns availability and selection. */
-export const agentModelListSchema = z
+const costSchema = z.strictObject({
+  input: z.number().min(0).max(100_000),
+  output: z.number().min(0).max(100_000),
+});
+const entrySchema = z.strictObject({
+  providerId: z.string().min(1).max(256),
+  providerName: z.string().min(1).max(256),
+  id: z.string().min(1).max(256),
+  name: z.string().min(1).max(256),
+  reasoning: z.array(z.enum(modelReasoningLevels)).max(6).readonly(),
+  /** USD per million tokens; absent when the host publishes no price. */
+  cost: costSchema.optional(),
+  /** `provider/model` the entry is served from, when `id` is a product alias. */
+  upstream: z.string().min(3).max(512).optional(),
+});
+export const agentModelListSchema = z.array(entrySchema).max(1024).readonly();
+
+export type AgentModelList = z.output<typeof agentModelListSchema>;
+
+const isReasoningLevel = (
+  level: string,
+): level is (typeof modelReasoningLevels)[number] =>
+  modelReasoningLevels.some((known) => known === level);
+/**
+ * The same list as an App reads it from a host of a later release. A field or a
+ * reasoning level it does not know is left out, and every model stays.
+ */
+export const laterAgentModelListSchema = z
   .array(
-    z.strictObject({
-      providerId: z.string().min(1).max(256),
-      providerName: z.string().min(1).max(256),
-      id: z.string().min(1).max(256),
-      name: z.string().min(1).max(256),
-      reasoning: z.array(z.enum(modelReasoningLevels)).max(6).readonly(),
-      /** USD per million tokens; absent when the host publishes no price. */
-      cost: z
-        .strictObject({
-          input: z.number().min(0).max(100_000),
-          output: z.number().min(0).max(100_000),
-        })
-        .optional(),
-      /** `provider/model` the entry is served from, when `id` is a product alias. */
-      upstream: z.string().min(3).max(512).optional(),
+    z.object({
+      ...entrySchema.shape,
+      reasoning: z
+        .array(z.string().max(256))
+        .max(64)
+        .transform((levels) => levels.filter(isReasoningLevel))
+        .readonly(),
+      cost: z.object(costSchema.shape).optional(),
     }),
   )
   .max(1024)
   .readonly();
-
-export type AgentModelList = z.output<typeof agentModelListSchema>;
 
 /** Product order for providers without usage history. */
 export const popularProviderIds: readonly string[] = Object.freeze([

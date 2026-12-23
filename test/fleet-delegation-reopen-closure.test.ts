@@ -6,7 +6,11 @@ import { fauxModel } from "@fungi.computer/mule/testing";
 import * as Effect from "effect/Effect";
 import { expect, it } from "vitest";
 
-import { createFleetDelegation, type AgentGrant } from "../src/fleet.js";
+import {
+  createFleetDelegation,
+  delegationWorkMeta,
+  type AgentGrant,
+} from "../src/fleet.js";
 import { makeHost, type ShiitakeHost } from "../src/index.js";
 import {
   compatibilityRunDependencies,
@@ -96,7 +100,8 @@ it("reuses delegation admission and completed settlement across actual Agent and
         deliver: (mail) => {
           expect(mail.to.agentId).toBe("target");
           deliveries += 1;
-          return host.acceptMail(mail, mail.meta);
+          const meta = delegationWorkMeta(mail.meta);
+          return host.acceptMail({ ...mail, meta }, meta);
         },
         readSettlement: (agentId, sessionId, commandId) => {
           expect(agentId).toBe("target");

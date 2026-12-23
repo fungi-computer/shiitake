@@ -148,6 +148,8 @@
     "package/dist/internal/woodstock/store-migration.js",
     "package/dist/internal/woodstock/turn-lease.d.ts",
     "package/dist/internal/woodstock/turn-lease.js",
+    "package/dist/internal/woodstock/work-metadata.d.ts",
+    "package/dist/internal/woodstock/work-metadata.js",
     "package/dist/internal/woodstock/work-senders.d.ts",
     "package/dist/internal/woodstock/work-senders.js",
     "package/dist/model-list.d.ts",

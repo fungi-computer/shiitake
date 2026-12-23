@@ -8,6 +8,7 @@ import type { WithdrawResult } from "@fungi.computer/session-wire";
 import { type Json } from "@fungi.computer/session-wire/extensions";
 import {
   checkHostMeta,
+  mergeHostWorkMeta,
   type HostMetaOptions,
 } from "@fungi.computer/session-wire/host-meta";
 import { ShiitakeError } from "@fungi.computer/session-wire/errors";
@@ -21,6 +22,7 @@ import type { SqliteOwner } from "./contracts.js";
 import { publishOwnerObservation } from "./observation-kernel.js";
 import type { AttentionRecipient } from "@fungi.computer/session-wire/session-attention";
 import {
+  readWorkMetadata,
   AdmissionOriginSchema,
   acceptSessionCommandOwned,
   readSessionCommandAdmissionByRequest,
@@ -70,10 +72,14 @@ export type AdmitRequest = Readonly<{
   /** Synchronous owner-local side effect on first admission, in its transaction. */
   onAccepted?: (sessionId: string, commandId: string) => void;
   /**
-   * New work that continues earlier work in this Session (for example, the
-   * follow-up that delivers an answer) keeps that work's sender.
+   * Earlier Session works whose host causes this input continues (1–128).
+   * Their causes join; the first known sender remains the attention recipient.
    */
-  continuesWorkId?: string | undefined;
+  continuesWorkIds?: readonly (string | null)[] | undefined;
+  /** Host-qualified earlier work, resolved in the same admission transaction. */
+  continuesWorkRefs?:
+    | readonly (Readonly<{ sessionId: string; commandId: string }> | null)[]
+    | undefined;
 }>;
 
 /** Outcome of one door admission. */
@@ -127,14 +133,44 @@ type DecodedRequest = Readonly<{
   meta: Json | undefined;
   reply: VerifiedAgentReply | undefined;
   onAccepted: ((sessionId: string, commandId: string) => void) | undefined;
-  continuesWorkId: string | undefined;
+  continuesWorkIds: readonly (string | null)[] | undefined;
+  continuesWorkRefs:
+    | readonly (Readonly<{ sessionId: string; commandId: string }> | null)[]
+    | undefined;
 }>;
 
 const decodeOrigin = Schema.decodeUnknownResult(AdmissionOriginSchema, {
   onExcessProperty: "error",
 });
+// Covers the native approval delivery quantum (100), with a finite host boundary.
+const decodeContinuedWork = Schema.decodeUnknownResult(
+  Schema.UndefinedOr(
+    Schema.Array(
+      Schema.NullOr(
+        Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+      ),
+    ).check(Schema.isMinLength(1), Schema.isMaxLength(128)),
+  ),
+);
 const decodeExistingSessionCondition = Schema.decodeUnknownResult(
   Schema.UndefinedOr(Schema.Boolean),
+);
+const workReferenceId = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(256),
+);
+const decodeContinuedWorkRefs = Schema.decodeUnknownResult(
+  Schema.UndefinedOr(
+    Schema.Array(
+      Schema.NullOr(
+        Schema.Struct({
+          sessionId: workReferenceId,
+          commandId: workReferenceId,
+        }),
+      ),
+    ).check(Schema.isMinLength(1), Schema.isMaxLength(128)),
+  ),
+  { onExcessProperty: "error" },
 );
 
 const decodeVerifiedReply = Schema.decodeUnknownResult(
@@ -193,11 +229,20 @@ function workSender(
       // The host-authenticated author names the sender; mail.meta is the sender's own claim.
       name: messageAuthor(request.meta)?.name ?? mail.from.agentId,
     };
-  const continued =
-    request.continuesWorkId === undefined
-      ? undefined
-      : readWorkSender(owner, request.sessionId, request.continuesWorkId);
-  if (continued !== undefined) return continued;
+  for (const workId of request.continuesWorkIds ?? []) {
+    if (workId === null) continue;
+    const continued = readWorkSender(owner, request.sessionId, workId);
+    if (continued !== undefined) return continued;
+  }
+  for (const reference of request.continuesWorkRefs ?? []) {
+    if (reference === null) continue;
+    const continued = readWorkSender(
+      owner,
+      reference.sessionId,
+      reference.commandId,
+    );
+    if (continued !== undefined) return continued;
+  }
   return request.origin.kind === "extension"
     ? readSessionParent(owner, request.sessionId, createdBy)
     : readSessionMaker(owner, request.sessionId, createdBy);
@@ -247,7 +292,14 @@ export function openAdmissionDoor(
     mail: request.mail,
     reply: decodeReply(request),
     onAccepted: request.onAccepted,
-    continuesWorkId: request.continuesWorkId,
+    continuesWorkIds: requireDecoded(
+      decodeContinuedWork(request.continuesWorkIds),
+      "Continued work references are invalid",
+    ),
+    continuesWorkRefs: requireDecoded(
+      decodeContinuedWorkRefs(request.continuesWorkRefs),
+      "Continued host work references are invalid",
+    ),
     meta:
       request.meta === undefined
         ? undefined
@@ -302,11 +354,40 @@ export function openAdmissionDoor(
       !hasRecordedRunTerminal(input.owner, sessionId, head.jobId)
         ? head.jobId
         : undefined;
+    let meta = request.meta;
+    for (const reference of request.continuesWorkRefs ?? []) {
+      const previous =
+        reference === null
+          ? undefined
+          : readWorkMetadata(
+              input.owner,
+              reference.sessionId,
+              reference.commandId,
+            );
+      meta = mergeHostWorkMeta(
+        input.hostMeta,
+        meta,
+        previous?.meta,
+        previous === undefined ? "unknown" : "continuation",
+      );
+    }
+    for (const workId of request.continuesWorkIds ?? []) {
+      const previous =
+        workId === null
+          ? undefined
+          : readWorkMetadata(input.owner, sessionId, workId);
+      meta = mergeHostWorkMeta(
+        input.hostMeta,
+        meta,
+        previous?.meta,
+        previous === undefined ? "unknown" : "continuation",
+      );
+    }
     const accepted = acceptSessionCommandOwned(
       input.owner,
       sessionId,
       command,
-      request.meta,
+      meta,
       origin,
       input.contract(),
       targetWorkId === undefined
@@ -316,6 +397,7 @@ export function openAdmissionDoor(
         : undefined,
       targetWorkId,
       request.reply,
+      input.hostMeta,
     );
     if (accepted.delivery === "new" && targetWorkId === undefined) {
       const sender = workSender(input.owner, request, input.createdBy);

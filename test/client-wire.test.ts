@@ -1,11 +1,17 @@
+import * as Schema from "effect/Schema";
 import * as Arbitrary from "effect/Arbitrary";
 import * as Effect from "effect/Effect";
 import { expect, it } from "vitest";
+import {
+  parseExtensionStatuses,
+  SessionFrameSchema,
+} from "@fungi.computer/session-wire/client-wire";
 import { type Json } from "@fungi.computer/session-wire/extensions";
 
 import {
   parseAccepted,
   parseCancelResult,
+  parseLatestPendingPrompt,
   parseWithdrawResult,
   parseSessionSnapshot,
   parseSessionFrame,
@@ -110,15 +116,153 @@ it("appends progress once across overlaps, gaps and a truncated baseline", () =>
   ).toMatchObject({ text: "tail!", textOffset: 100, textTruncated: true });
 });
 
-it("decodes an activity-only Session frame", () => {
+it("reads a chat from a later release and drops what it does not know", () => {
+  const today = sessionSnapshot();
+  const { activity, pending } = today;
+  const later = {
+    ...today,
+    later: true,
+    activity: { ...activity, later: { nested: 1 } },
+    pending: { ...pending, later: [] },
+  };
+  expect(parseSessionSnapshot(JSON.stringify(later))).toEqual(
+    parseSessionSnapshot(JSON.stringify(today)),
+  );
+  const missing = JSON.stringify({ ...today, cursor: undefined });
+  expect(() => parseSessionSnapshot(missing)).toThrow();
+
   const frame = { kind: "activity", activity: runningActivity };
-  expect(parseSessionFrame(JSON.stringify(frame))).toEqual(frame);
+  expect(parseSessionFrame(JSON.stringify({ ...frame, later: true }))).toEqual(
+    frame,
+  );
   expect(() =>
-    parseSessionFrame(JSON.stringify({ ...frame, extra: true })),
+    parseSessionFrame(JSON.stringify({ kind: "activity" })),
   ).toThrow();
 });
 
-it("decodes bounded tool output and rejects excess wire keys", () => {
+/** One chat as a later host might send it, with one part replaced. */
+const readChat = (later: Readonly<Record<string, Json>>) =>
+  parseSessionSnapshot(JSON.stringify({ ...sessionSnapshot(), ...later }));
+const readActivity = (later: Readonly<Record<string, Json>>) => {
+  const activity = { ...sessionSnapshot().activity, ...later };
+  const read = readChat({ activity }).activity;
+  const frame = JSON.stringify({ kind: "activity", activity });
+  expect(parseSessionFrame(frame)).toEqual({
+    kind: "activity",
+    activity: read,
+  });
+  return read;
+};
+
+it("shows work in a phase or queue state it does not know as working, never as running or done", () => {
+  const queued = { state: "queued", commandId: "command" };
+  const working = { ...queued, runningWork: { phase: "thinking" } };
+  const phase = { ...queued, runningWork: { phase: "dreaming" } };
+  expect(readActivity({ queue: phase }).queue).toEqual(working);
+  const parked = { state: "parked", commandId: "command" };
+  expect(readActivity({ queue: parked }).queue).toEqual(working);
+  // Without a command nothing is known, so it is not idle either.
+  const unnamed = readActivity({ queue: { state: "parked" } });
+  expect(unnamed.queue).toEqual({ state: "unknown" });
+  // What a host sends keeps the closed list.
+  const sent = { kind: "activity", activity: unnamed };
+  expect(Schema.is(SessionFrameSchema)(sent)).toBe(false);
+  expect(readActivity({ compaction: { trigger: "tidy" } }).compaction).toBe(
+    null,
+  );
+  // A state it knows still needs its fields.
+  expect(() => readActivity({ queue: { state: "running" } })).toThrow();
+  expect(() => readActivity({ queue: { state: 1 } })).toThrow();
+});
+
+it("shows an ending it does not know as interrupted, never as completed", () => {
+  const terminal = {
+    commandId: "command",
+    outcome: "evaporated",
+    sequence: 1,
+    diagnostic: null,
+  };
+  expect(readChat({ terminals: [terminal] }).terminals).toEqual([
+    { ...terminal, outcome: "interrupted" },
+  ]);
+  expect(() =>
+    readChat({ terminals: [{ ...terminal, outcome: null }] }),
+  ).toThrow();
+});
+
+it("shows an answer that stopped for a reason it does not know as not finished", () => {
+  const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
+  const value = {
+    role: "assistant",
+    content: [{ type: "text", text: "Half an answer" }],
+    api: "faux",
+    provider: "faux",
+    model: "faux",
+    usage: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost,
+    },
+    stopReason: "tired",
+    timestamp: 1,
+  };
+  const message = { id: "message", sequence: 1, commandId: null, value };
+  expect(readChat({ messages: [message] }).messages).toEqual([
+    { ...message, value: { ...value, stopReason: "error" } },
+  ]);
+});
+
+it("leaves out a notice or diagnostic it does not know and keeps the others", () => {
+  const notice = {
+    id: "notice",
+    sequence: 1,
+    at: 1,
+    trigger: "manual",
+    result: "failed",
+    diagnostic: null,
+  };
+  const compactionNotices = [
+    { ...notice, result: "postponed" },
+    { ...notice, trigger: "tidy" },
+    notice,
+  ];
+  const failure = {
+    kind: "sandbox_failure",
+    ref: "failure",
+    executionId: "execution",
+    adapter: "local",
+    buildSha: null,
+    tag: "GuestThrew",
+    fields: {},
+    healthAlert: false,
+  };
+  const sandboxFailures = [{ ...failure, tag: "Melted" }, failure];
+  const marker = {
+    id: "marker",
+    sequence: 1,
+    at: 1,
+    tokensBefore: null,
+    tokensAfter: null,
+    trigger: "tidy",
+  };
+  const read = readChat({
+    compactionNotices,
+    sandboxFailures,
+    compactions: [marker],
+  });
+  expect(read.compactionNotices).toEqual([notice]);
+  expect(read.sandboxFailures).toEqual([failure]);
+  expect(read.compactions).toEqual([{ ...marker, trigger: null }]);
+  // One that misses a field is refused, whatever its result says.
+  const { id, ...withoutId } = { ...notice, result: "postponed" };
+  expect(id).toBe("notice");
+  expect(() => readChat({ compactionNotices: [withoutId] })).toThrow();
+});
+
+it("decodes bounded tool output and drops unknown wire keys", () => {
   const frame = {
     kind: "tool_output",
     activity: runningActivity,
@@ -133,17 +277,14 @@ it("decodes bounded tool output and rejects excess wire keys", () => {
     ],
   };
   expect(parseSessionFrame(JSON.stringify(frame))).toEqual(frame);
-  expect(() =>
-    parseSessionFrame(JSON.stringify({ ...frame, extra: true })),
-  ).toThrow();
-  expect(() =>
+  expect(
     parseSessionFrame(
       JSON.stringify({
         ...frame,
         toolOutput: [{ ...frame.toolOutput[0], extra: true }],
       }),
     ),
-  ).toThrow();
+  ).toEqual(frame);
   expect(() =>
     parseSessionFrame(
       JSON.stringify({
@@ -200,17 +341,92 @@ it("parses owner inbox state and unavailable rows in Session summaries", () => {
       title: "No state",
     },
     {
-      sessionId: "retired",
+      sessionId: "no-text",
       createdAt: 1,
       lastActivityAt: 2,
-      title: "Retired status",
-      state: "idle",
+      title: "A state that is no text",
+      state: 7,
     },
     { sessionId: "", state: "unavailable" },
+    { sessionId: "bare", state: "resting" },
   ])
     expect(() =>
       parseSessionSummaryPage(JSON.stringify({ sessions: [invalid] })),
     ).toThrow();
+});
+
+it("reads an extension in an unknown state as not active, and says why", () => {
+  const reason = "This version does not know the state it is in";
+  const running = { status: "running", revision: "r1", value: { on: true } };
+  const snapshot = {
+    ...sessionSnapshot({ sessionId: "later" }),
+    extensions: {
+      later: { status: "dreaming", revision: "r2", value: { on: true } },
+      running,
+    },
+  };
+  expect(parseSessionSnapshot(JSON.stringify(snapshot)).extensions).toEqual({
+    later: { status: "stopped", revision: "r2", reason },
+    running,
+  });
+  expect(() =>
+    parseSessionSnapshot(
+      JSON.stringify({
+        ...snapshot,
+        extensions: { bare: { status: "dreaming" } },
+      }),
+    ),
+  ).toThrow();
+  const status = {
+    id: "goal",
+    version: "1",
+    revision: "r1",
+    status: "running",
+    reason: null,
+    stoppedAt: null,
+  };
+  expect(
+    parseExtensionStatuses(
+      JSON.stringify([{ ...status, status: "dreaming" }, status]),
+    ),
+  ).toEqual([{ ...status, status: "stopped", reason }, status]);
+});
+
+it("keeps a waiting prompt whose delivery it does not know", () => {
+  const prompt = {
+    commandId: "c",
+    requestId: "r",
+    text: "Later",
+    delivery: "whisper",
+  };
+  const snapshot = {
+    ...sessionSnapshot({ sessionId: "later" }),
+    pending: { total: 1, prompts: [prompt], hasMore: false },
+  };
+  const read = { ...prompt, delivery: "unknown" };
+  expect(
+    parseSessionSnapshot(JSON.stringify(snapshot)).pending.prompts,
+  ).toEqual([read]);
+  expect(parseLatestPendingPrompt(JSON.stringify(prompt))).toEqual(read);
+  expect(() =>
+    parseLatestPendingPrompt(JSON.stringify({ ...prompt, delivery: 7 })),
+  ).toThrow();
+});
+
+it("lists a conversation in a state of a later host without claiming one", () => {
+  const known = {
+    sessionId: "known",
+    createdAt: 1,
+    lastActivityAt: 2,
+    title: "Known",
+    state: "done",
+  };
+  const later = { ...known, sessionId: "later", title: "Later" };
+  expect(
+    parseSessionSummaryPage(
+      JSON.stringify({ sessions: [{ ...later, state: "resting" }, known] }),
+    ).sessions,
+  ).toEqual([{ ...later, state: "unknown" }, known]);
 });
 
 it("requires the current admission projection instead of silently reading an old snapshot", () => {
@@ -332,8 +548,7 @@ it("requires the owner-issued id on a queued activity", () => {
   ).toThrow();
   for (const runningWork of [
     {},
-    { phase: "unknown" },
-    { phase: "" },
+    { phase: null },
     { kind: "host", lane: "delivery", jobId: "mail-1" },
   ])
     expect(() =>
@@ -455,7 +670,7 @@ it("carries an extension's advertised catalog through the Session wire", () => {
   expect(parseSessionSnapshot(JSON.stringify(snapshot))).toEqual(snapshot);
 });
 
-it("rejects undeclared diagnostic fields at snapshot and frame boundaries", () => {
+it("drops undeclared diagnostic fields at snapshot and frame boundaries", () => {
   const diagnostic = {
     kind: "sandbox_failure",
     ref: "failure-1",
@@ -484,7 +699,18 @@ it("rejects undeclared diagnostic fields at snapshot and frame boundaries", () =
     parseSessionSnapshot(JSON.stringify(snapshot)).sandboxFailures,
   ).toEqual([diagnostic]);
   expect(parseSessionFrame(JSON.stringify(update))).toEqual(update);
-  const invalidDiagnostic = { ...diagnostic, unexpected: true };
+  const laterDiagnostic = { ...diagnostic, unexpected: true };
+  const invalidDiagnostic = { ...diagnostic, healthAlert: "no" };
+  expect(
+    parseSessionSnapshot(
+      JSON.stringify({ ...snapshot, sandboxFailures: [laterDiagnostic] }),
+    ).sandboxFailures,
+  ).toEqual([diagnostic]);
+  expect(
+    parseSessionFrame(
+      JSON.stringify({ ...update, sandboxFailures: [laterDiagnostic] }),
+    ),
+  ).toEqual(update);
   expect(() =>
     parseSessionSnapshot(
       JSON.stringify({ ...snapshot, sandboxFailures: [invalidDiagnostic] }),

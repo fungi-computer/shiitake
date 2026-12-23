@@ -579,6 +579,7 @@ Cloudflare host inputs; the model owner resolves one frozen run selection.
 ```ts
 type CloudflareShiitake = ShiitakeOwnerAgent &
   Readonly<{
+    readWorkMeta: (sessionId, commandId) => Promise<Json | undefined>;
     busySync: () =>
       | Readonly<{
           kind: "session";

@@ -68,6 +68,12 @@ export type ShiitakeApi = Readonly<{
 
 /** Promise-facing host composition with addressed mail kept off Session. */
 export type ShiitakeHost = Readonly<{
+  /** Exact durable work cause; only the composing host reads this authority. */
+  readWorkMeta: (
+    sessionId: string,
+    commandId: string,
+  ) => Promise<HostJson | undefined>;
+
   /** Exact settled command facts; never a selected-lineage transcript query. */
   readSettlement: (
     sessionId: string,

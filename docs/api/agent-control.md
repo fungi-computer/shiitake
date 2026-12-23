@@ -430,6 +430,7 @@ const statusRow: ZodObject<
     lastActivityAt: ZodNumber;
     state: ZodEnum<{
       failed: "failed";
+      unknown: "unknown";
       waiting: "waiting";
       working: "working";
       stopped_with_work_assigned: "stopped_with_work_assigned";
@@ -460,6 +461,7 @@ const statusOutput: ZodObject<
           lastActivityAt: ZodNumber;
           state: ZodEnum<{
             failed: "failed";
+            unknown: "unknown";
             waiting: "waiting";
             working: "working";
             stopped_with_work_assigned: "stopped_with_work_assigned";

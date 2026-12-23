@@ -940,7 +940,7 @@ type SendInputV0 = Readonly<{
   }>;
   when: "now" | "idle";
   correlation?: string;
-  continuesWorkId?: string;
+  continuesWorkIds?: readonly (string | null)[];
 }>;
 ```
 

@@ -19,6 +19,7 @@ import {
 import { createSessionHttpRoutes } from "@fungi.computer/session-wire/http-routes";
 import {
   idleActivity,
+  queuedActivity,
   runningActivity,
   sessionSnapshot,
 } from "./fixtures/client.fixture.js";
@@ -137,6 +138,141 @@ function fixtureSlot(state: string) {
     },
   };
 }
+
+it("leaves out a passing frame of an unknown kind and reads the conversation again for a saved one, at most once in two seconds", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  FakeEventSource.current = undefined;
+  const reads: string[] = [];
+  vi.stubGlobal("fetch", (input: string | URL | Request) => {
+    reads.push(input instanceof Request ? input.url : input.toString());
+    return Promise.resolve(
+      Response.json(
+        sessionSnapshot({
+          sessionId: "later",
+          cursor: `read-${String(reads.length)}`,
+        }),
+      ),
+    );
+  });
+  const agent = createSessionClient({
+    baseUrl: "/api",
+    eventSource: FakeEventSource,
+  });
+  const pending = agent.session("later").watch();
+  try {
+    await vi.waitFor(() => {
+      expect(FakeEventSource.pending()).toBeDefined();
+    });
+    const source = FakeEventSource.created();
+    const later = (frame: Readonly<Record<string, string | number>>) => {
+      source.emitSerialized("frame", JSON.stringify(frame));
+    };
+    source.emit("snapshot", sessionSnapshot({ sessionId: "later" }));
+    const watch = await pending;
+    const changes = watch.changes[Symbol.asyncIterator]();
+    const next = async () => {
+      const result = await changes.next();
+      if (result.done === true) throw new Error("The watch ended");
+      return result.value.kind === "reset"
+        ? result.value.cursor
+        : result.value.kind;
+    };
+
+    later({ kind: "applause", loudness: 11 });
+    source.emit("frame", { kind: "activity", activity: runningActivity });
+    expect([await next(), await next()]).toEqual(["heartbeat", "activity"]);
+    expect(reads).toEqual([]);
+
+    // Three arrive together with a known one: one read answers them all.
+    for (let count = 0; count < 3; count += 1)
+      later({ kind: "footnote", cursor: `c-${String(count)}` });
+    source.emit("frame", { kind: "activity", activity: idleActivity });
+    expect([await next(), await next(), await next(), await next()]).toEqual([
+      "read-1",
+      "heartbeat",
+      "heartbeat",
+      "heartbeat",
+    ]);
+    expect(reads).toEqual(["/api/sessions/later?limit=200"]);
+
+    // A host that keeps sending them cannot cause a read for each.
+    later({ kind: "footnote", cursor: "c-3" });
+    const second = next();
+    await vi.advanceTimersByTimeAsync(1_900);
+    expect(reads).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await second).toBe("read-2");
+    expect(reads).toHaveLength(2);
+
+    // A known kind with wrong contents still ends the stream.
+    later({ kind: "activity" });
+    await expect(changes.next()).rejects.toThrow("Session frame is invalid");
+    await watch.close();
+  } finally {
+    await agent.close();
+    vi.useRealTimers();
+  }
+});
+
+it("does not put an older frame back over the conversation it read again", async () => {
+  FakeEventSource.current = undefined;
+  let release: () => void = () => undefined;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const fetch = vi.fn(async () => {
+    await released;
+    return Response.json(sessionSnapshot({ sessionId: "later", cursor: "c3" }));
+  });
+  vi.stubGlobal("fetch", fetch);
+  const agent = createSessionClient({
+    baseUrl: "/api",
+    eventSource: FakeEventSource,
+  });
+  const pending = agent.session("later").watch();
+  try {
+    await vi.waitFor(() => {
+      expect(FakeEventSource.pending()).toBeDefined();
+    });
+    const source = FakeEventSource.created();
+    source.emit("snapshot", sessionSnapshot({ sessionId: "later" }));
+    const watch = await pending;
+    const changes = watch.changes[Symbol.asyncIterator]();
+    const footnote = (cursor: string) => {
+      source.emitSerialized(
+        "frame",
+        JSON.stringify({ kind: "footnote", cursor }),
+      );
+    };
+    footnote("c1");
+    source.emit("frame", { kind: "activity", activity: runningActivity });
+    footnote("c3");
+    const first = changes.next();
+    // This one arrives while the read is on its way, so it still counts.
+    await vi.waitFor(() => {
+      expect(fetch).toHaveBeenCalledOnce();
+    });
+    source.emit("frame", {
+      kind: "activity",
+      activity: queuedActivity("next"),
+    });
+    release();
+    const frames = [await first];
+    for (let count = 0; count < 3; count += 1)
+      frames.push(await changes.next());
+    expect(
+      frames.map((next) => (next.done === true ? null : next.value)),
+    ).toEqual([
+      expect.objectContaining({ kind: "reset", cursor: "c3" }),
+      { kind: "heartbeat" },
+      { kind: "heartbeat" },
+      { kind: "activity", activity: queuedActivity("next") },
+    ]);
+    await watch.close();
+  } finally {
+    await agent.close();
+  }
+});
 
 it("neutral client sends one addressed command and parses its acceptance", async () => {
   let observed: Request | undefined;

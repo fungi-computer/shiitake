@@ -310,6 +310,7 @@ it.each(sizes)(
       refuses: (context) => tokens(context) > window,
     });
     expect(job).toMatchObject({ outcome: "completed", answers: steps + 1 });
+    // A useful shortening resets this message's failed-attempt count.
     expect(job.summaries).toBeGreaterThanOrEqual(fewest);
     expect(job.lost).toEqual([]);
     expect(job.said).toEqual([]);
@@ -395,6 +396,7 @@ it.each(sizes)(
       useless: true,
     });
     // Broken off, longer than the chat, broken off: each was paid for nothing.
+    // A new shortening inherits this same message's earlier failed attempts.
     expect(job.summaries).toBe(3);
     expect(job).toMatchObject({ outcome: "completed", answers: 21 });
     expect(job.said).toEqual([cutOffNotice, cutOffNotice, goesOn]);

@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import type * as Context from "effect/Context";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
@@ -42,8 +43,8 @@ import {
 } from "./session-context.js";
 import { loadSessionRedaction, redactOwned } from "./redaction.js";
 import {
-  parseSessionFrame,
-  parseSessionSnapshot,
+  SessionFrameSchema,
+  SessionSnapshotSchema,
 } from "@fungi.computer/session-wire/client-wire";
 import {
   compactionEntrySequence,
@@ -914,6 +915,16 @@ function redactedOutput<A extends object>(
   });
 }
 
+// What this engine sends is checked against its own release, so it stays strict.
+const ownFrame = Schema.decodeUnknownSync(
+  Schema.fromJsonString(SessionFrameSchema),
+  { onExcessProperty: "error" },
+);
+const ownSnapshot = Schema.decodeUnknownSync(
+  Schema.fromJsonString(SessionSnapshotSchema),
+  { onExcessProperty: "error" },
+);
+
 /** Shared live observation; Woodstock remains the bounded baseline and replay owner. */
 export function openSessionObservation(
   options: ShiitakeEffectOptions,
@@ -936,7 +947,7 @@ export function openSessionObservation(
           readSessionWithContext(options, runtime, sessionId, input),
         ),
         Effect.flatMap((snapshot) =>
-          redactedOutput(store, snapshot, parseSessionSnapshot),
+          redactedOutput(store, snapshot, ownSnapshot),
         ),
       ),
     subscribe: (sessionId: string, input: SubscribeOptions) =>
@@ -945,7 +956,7 @@ export function openSessionObservation(
           Effect.as(
             subscribeSession(options, runtime, feeds, sessionId, input).pipe(
               Stream.mapEffect((frame) =>
-                redactedOutput(store, frame, parseSessionFrame),
+                redactedOutput(store, frame, ownFrame),
               ),
             ),
           ),
@@ -955,14 +966,14 @@ export function openSessionObservation(
       loaded.pipe(
         Effect.andThen(watchSession(options, runtime, feeds, sessionId, input)),
         Effect.flatMap((watch) =>
-          redactedOutput(store, watch.snapshot, parseSessionSnapshot).pipe(
+          redactedOutput(store, watch.snapshot, ownSnapshot).pipe(
             Effect.map((snapshot): SessionEffectWatch =>
               Object.freeze({
                 ...watch,
                 snapshot,
                 changes: watch.changes.pipe(
                   Stream.mapEffect((frame) =>
-                    redactedOutput(store, frame, parseSessionFrame),
+                    redactedOutput(store, frame, ownFrame),
                   ),
                 ),
               }),

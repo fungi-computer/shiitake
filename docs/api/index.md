@@ -67,6 +67,7 @@ Public construction namespace for the Promise-facing durable harness.
 
 ```ts
 type ShiitakeHost = Readonly<{
+  readWorkMeta: (sessionId, commandId) => Promise<HostJson | undefined>;
   readSettlement: (
     sessionId,
     commandId,
@@ -431,7 +432,7 @@ type ShiitakeOwnerAgent = SessionAgent &
       deliver: (sessionId, delivery) => GrantsDeliveryResult;
       read: (sessionId) => GrantsDelivery | null;
     }>;
-    withMeta: (meta, inputSource?) => SessionAgent;
+    withMeta: (meta, inputSource?, continuesWorkRefs?) => SessionAgent;
   }>;
 ```
 
@@ -666,6 +667,7 @@ A native row is a scalar record; each query owner decodes its own projection.
 
 ```ts
 function makeHost(options, mailRoom): Promise<Readonly<{
+  readWorkMeta: (sessionId, commandId) => Promise<Json | undefined>;
   readSettlement: (sessionId, commandId) => Promise<
      | Readonly<{
      acceptedSender: string | null;
@@ -701,12 +703,13 @@ Construct the host-only Promise facade over the canonical Effect program.
 
 #### Returns
 
-`Promise`\<`Readonly`\<\{ `readSettlement`: (`sessionId`, `commandId`) =>
-`Promise`\< \| `Readonly`\<\{ `acceptedSender`: `string` \| `null`; `delegator`:
-`string` \| `null`; `terminal`: `SessionTerminal`; `content`: `string`; `usage`:
-readonly `Pick`\<`AssistantMessage`, ... \| ... \| ...\>[]; `toolCalls`:
-`number`; `waitingOnYou`: readonly `Readonly`\<\{ `itemId`: ...; `kind`: ...;
-`summary`: ...; \}\>[]; \}\> \| `undefined`\>; `agent`:
+`Promise`\<`Readonly`\<\{ `readWorkMeta`: (`sessionId`, `commandId`) =>
+`Promise`\<`Json` \| `undefined`\>; `readSettlement`: (`sessionId`, `commandId`)
+=> `Promise`\< \| `Readonly`\<\{ `acceptedSender`: `string` \| `null`;
+`delegator`: `string` \| `null`; `terminal`: `SessionTerminal`; `content`:
+`string`; `usage`: readonly `Pick`\<`AssistantMessage`, ... \| ... \| ...\>[];
+`toolCalls`: `number`; `waitingOnYou`: readonly `Readonly`\<\{ `itemId`: ...;
+`kind`: ...; `summary`: ...; \}\>[]; \}\> \| `undefined`\>; `agent`:
 [`ShiitakeOwnerAgent`](#shiitakeowneragent); `acceptMail`: (`mail`, `meta?`,
 `reply?`, `stageAcceptedNotice?`) => `Promise`\<`Readonly`\<\{ `status`:
 `"accepted"`; `commandId`: `string`; `sessionId?`: `string`; \}\>\>; \}\>\>

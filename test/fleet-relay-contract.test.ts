@@ -1,3 +1,18 @@
+import * as Schema from "effect/Schema";
+import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
+import { fauxModel } from "@fungi.computer/mule/testing";
+import {
+  FungiMessageMetaSchema,
+  mergeWorkMetadata,
+  messageWorkOrigin,
+} from "@fungi.computer/agar/agents";
+import { BirdDogMailSchema } from "@fungi.computer/bird-dog/effect";
+import { makeHost } from "../src/index.js";
+import { AgentMail } from "../src/delegation.js";
+import {
+  compatibilityRunDependencies,
+  createCompatibilityRuntimeHost,
+} from "./fixtures/native-sqlite-owner.fixture.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +22,7 @@ import { acceptedNotice } from "@fungi.computer/bird-dog/effect";
 import {
   createFleetCorrespondence,
   delegationReplyMeta,
+  delegationWorkMeta,
   type AgentDelegationTask,
   type AgentGrant,
 } from "../src/fleet.js";
@@ -500,3 +516,147 @@ it("5-C C2 retained control: an addressed send keeps its intent across a physica
   expect(sender.opens).toEqual([]);
   expect(sender.deliveries).toHaveLength(1);
 });
+
+it.each([true, false])(
+  "returns a child's host-produced work origin to member delegation (outside: %s)",
+  async (outside) => {
+    const senderStore = createNativeSqliteOwnerFixture();
+    const childStore = createNativeSqliteOwnerFixture();
+    const runtime = createCompatibilityRuntimeHost();
+    const posted: BirdDogMail[] = [];
+    let started: () => void = () => {
+      throw new Error("Model start is not initialized");
+    };
+    const start = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let release: () => void = () => {
+      throw new Error("Model release is not initialized");
+    };
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const model = fauxModel([
+      async () => {
+        started();
+        await blocked;
+        return fauxAssistantMessage("Child result");
+      },
+      fauxAssistantMessage("Child result after outside steer"),
+    ]);
+    const mail = new AgentMail({
+      storage: childStore.owner,
+      identity: () => ({ scopeId: "team", agentId: "child" }),
+      post: () => ({
+        send: (envelope) => {
+          posted.push(
+            Schema.decodeUnknownSync(BirdDogMailSchema)(envelope.event),
+          );
+        },
+        read: () => undefined,
+        deadLetters: () => ({ letters: [], nextCursor: undefined }),
+      }),
+      workMeta: (sessionId, commandId) =>
+        child.readWorkMeta(sessionId, commandId),
+      replySettlement: (reply) => {
+        if (
+          reply.from.kind !== "agent" ||
+          reply.reply === undefined ||
+          reply.reply.outcome === "undeliverable" ||
+          reply.reply.outcome === "accepted"
+        )
+          throw new Error("Expected a settled child reply");
+        return child.readSettlement(
+          reply.from.sessionId,
+          reply.reply.commandId,
+        );
+      },
+      onUndeliverable: () =>
+        Promise.reject(new Error("No transport failure is expected")),
+      drain: () => Promise.resolve(),
+      wake: () => Promise.resolve(),
+    });
+    const child = await makeHost(
+      {
+        ...compatibilityRunDependencies(),
+        store: childStore.owner,
+        runtime: runtime.runtime,
+        meta: { schema: FungiMessageMetaSchema, mergeWork: mergeWorkMetadata },
+        model: {
+          acquire: () =>
+            Promise.resolve({
+              model: model.model,
+              stream: model.stream,
+              retryable: () => false,
+              release: () => Promise.resolve(),
+            }),
+        },
+      },
+      mail.mailRoom(),
+    );
+    const sender = createFleetCorrespondence({
+      storage: senderStore.owner,
+      open: () => Promise.reject(new Error("No recipient selection is needed")),
+      deliver: (envelope) => {
+        const meta = delegationWorkMeta(envelope.meta);
+        return child.acceptMail({ ...envelope, meta }, meta);
+      },
+    });
+    let running: Promise<void> | undefined;
+    try {
+      const receipt = await sender.start(grant(), {
+        ...task,
+        sessionId: "child-session",
+      });
+      if (receipt.status !== "accepted")
+        throw new Error("Child did not accept delegated work");
+      running = runtime.runNext();
+      await start;
+      const workOrigin = {
+        kind: "outside" as const,
+        sources: [
+          {
+            sessionId: "visitor-session",
+            bindingId: "visitor-binding",
+            provider: "web",
+          },
+        ],
+      };
+      await child.agent
+        .withMeta(
+          outside
+            ? { workOrigin }
+            : { author: { kind: "member", id: "ada", name: "Ada" } },
+        )
+        .session("child-session")
+        .command({
+          type: "prompt",
+          requestId: "outside-steer",
+          text: "Also handle this visitor work",
+          delivery: "steer",
+        });
+      release();
+      await running;
+      // Reconciliation owns durable settlement fan-out, not a hand-built terminal receipt.
+      for (let tick = 0; tick < 10 && posted.length === 0; tick++) {
+        if (runtime.snapshot().state !== "pending") break;
+        await runtime.runNext();
+      }
+      const reply = posted.find((item) => item.reply?.outcome === "completed");
+      if (reply === undefined)
+        throw new Error("The real child did not produce its terminal reply");
+      const meta = sender.authenticateReply(reply);
+      if (meta === undefined)
+        throw new Error("The sender refused its authentic child reply");
+      expect(messageWorkOrigin(delegationReplyMeta(meta, "Child"))).toEqual(
+        outside ? workOrigin : undefined,
+      );
+    } finally {
+      release();
+      await running;
+      await child.agent.close();
+      childStore.close();
+      senderStore.close();
+    }
+  },
+);

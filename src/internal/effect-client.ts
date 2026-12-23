@@ -110,7 +110,17 @@ export function toPromiseOwner(owner: ShiitakeEffectOwner): ShiitakeOwnerAgent {
       read: (sessionId: string) =>
         runShiitakeSync(owner.grants.read(sessionId)),
     }),
-    withMeta: (meta: Json | undefined, inputSource?: InputSource) =>
-      toPromiseAgent(owner.withMeta(meta, inputSource), address),
+    withMeta: (
+      meta: Json | undefined,
+      inputSource?: InputSource,
+      continuesWorkRefs?: readonly (Readonly<{
+        sessionId: string;
+        commandId: string;
+      }> | null)[],
+    ) =>
+      toPromiseAgent(
+        owner.withMeta(meta, inputSource, continuesWorkRefs),
+        address,
+      ),
   });
 }

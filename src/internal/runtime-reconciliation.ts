@@ -1,3 +1,4 @@
+import type { HostMetaOptions } from "@fungi.computer/session-wire/host-meta";
 import type { TurnObserver } from "./turn-observation.js";
 import {
   agentJobFromInput,
@@ -299,6 +300,7 @@ function settleTargetedControls(
   store: SqliteOwner,
   watchdog: WatchdogRuntimeEffect,
   job: WatchdogSettledJob,
+  hostMeta: HostMetaOptions | undefined,
 ): Effect.Effect<void, ShiitakeError> {
   return Effect.gen(function* () {
     const payload = yield* decodeJob(job);
@@ -307,6 +309,7 @@ function settleTargetedControls(
     yield* settleControls(store, {
       sessionId: payload.work.sessionId,
       parentWorkId: job.jobId,
+      hostMeta,
       outcome,
       diagnostic: job.failureReason,
       enqueue: (work) => {
@@ -403,6 +406,7 @@ function settleCore(
   mailRoom: BirdDogEffect | undefined,
   records: readonly WatchdogSettledRecord[],
   observeTurn: TurnObserver | undefined,
+  hostMeta: HostMetaOptions | undefined,
 ): Effect.Effect<void, ShiitakeError> {
   return Effect.forEach(
     records,
@@ -423,7 +427,7 @@ function settleCore(
         // its content: the failed Watchdog settlement is all there is.
         if (!(yield* settledInRefusedSession(store, record.job))) {
           yield* repairWorkSettlement(store, record.job);
-          yield* settleTargetedControls(store, watchdog, record.job);
+          yield* settleTargetedControls(store, watchdog, record.job, hostMeta);
           yield* replyToMail(store, mailRoom, record.job);
         }
         yield* Effect.try({
@@ -447,6 +451,7 @@ export function reconcileRuntime(
     watchdog: WatchdogRuntimeEffect;
     store: SqliteOwner;
     observeTurn?: TurnObserver | undefined;
+    hostMeta?: HostMetaOptions | undefined;
     /** The `createdBy` on this Agent's own record, when another Agent made it. */
     createdBy?: string | undefined;
     mailRoom: BirdDogEffect | undefined;
@@ -527,6 +532,7 @@ export function reconcileRuntime(
         input.mailRoom,
         page.filter(({ sequence }) => sequence > coreCursor),
         input.observeTurn,
+        input.hostMeta,
       ),
     );
     const processed = yield* Effect.try({

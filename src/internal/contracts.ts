@@ -113,6 +113,8 @@ export type ModelSource = Readonly<{
   acquire: (
     input: Readonly<{
       sessionId: string;
+      /** Exact accepted work; absent for selection-only reads. */
+      commandId?: string;
       preference: ModelPreference | null;
       signal: AbortSignal;
     }>,
@@ -451,6 +453,11 @@ export type ShiitakeOwnerAgent = SessionAgent &
     withMeta: (
       meta: Json | undefined,
       inputSource?: InputSource,
+      /** Exact earlier works continued by this host notice, checked at admission. */
+      continuesWorkRefs?: readonly (Readonly<{
+        sessionId: string;
+        commandId: string;
+      }> | null)[],
     ) => SessionAgent;
   }>;
 

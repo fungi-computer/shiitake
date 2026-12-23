@@ -12,6 +12,7 @@ import {
   agentIds,
   delegationReplyMeta,
   delegationSendMeta,
+  delegationWorkMeta,
   settlementReadableBy,
   type AgentDelegationTask,
   type AgentGrant,
@@ -762,7 +763,7 @@ it("bounds ancestor peer ping-pong at the inherited depth limit with a typed ref
       await expect(fleets[sender].start(grant, task)).resolves.toMatchObject({
         status: "accepted",
       });
-      meta = z.json().parse(delivered.at(-1)?.meta);
+      meta = delegationWorkMeta(z.json().parse(delivered.at(-1)?.meta));
       sender = target;
     }
     expect(delivered.map((mail) => mail.to.agentId)).toEqual([
@@ -849,6 +850,8 @@ it("inherits the delegation depth cap across handoffs and refuses work at the li
     expect(reopened.authenticateReply(reply)).toEqual({
       ancestors: ["a"],
       maxDepth: 2,
+      // This saved reply has no host origin attestation; its cause stays unknown.
+      workOrigin: { kind: "unknown" },
       reply: {
         agentId: "c",
         sessionId: "c-session",

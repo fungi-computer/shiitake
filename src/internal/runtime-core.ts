@@ -22,6 +22,7 @@ import {
 import { openRuntimeCoordinator } from "./runtime-coordinator.js";
 import type { OwnerBusy } from "./runtime-coordinator.js";
 import {
+  resolveWorkMetadata,
   readCommandSettlement,
   prepareWoodstockSchema,
 } from "./woodstock/index.js";
@@ -33,6 +34,11 @@ export type RuntimeCore = Readonly<{
     sessionId: string,
     commandId: string,
   ) => Effect.Effect<CommandSettlement | undefined, ShiitakeError>;
+  /** Exact work provenance for host authority checks, including joined steers. */
+  readWorkMeta: (
+    sessionId: string,
+    commandId: string,
+  ) => Effect.Effect<Json | undefined, ShiitakeError>;
   /** Owner-local execution projection; never served by the remote client. */
   activeSessions: Effect.Effect<readonly string[]>;
   /** Synchronous archive blocker; the host supplies the enclosing transaction. */
@@ -78,10 +84,11 @@ export function openRuntimeCore(
       ...agent,
       prepareConfiguration: runtime.prepareConfiguration,
       grants: coordinator.grants,
-      withMeta: (meta, inputSource) =>
+      withMeta: (meta, inputSource, continuesWorkRefs) =>
         Object.freeze({
           ...agent,
-          session: coordinator.withMeta(meta, inputSource).session,
+          session: coordinator.withMeta(meta, inputSource, continuesWorkRefs)
+            .session,
         }),
     });
     return Object.freeze({
@@ -90,6 +97,28 @@ export function openRuntimeCore(
         runtime.assertOpen.pipe(
           Effect.andThen(
             readCommandSettlement(options.store, sessionId, commandId),
+          ),
+        ),
+      readWorkMeta: (sessionId, commandId) =>
+        runtime.assertOpen.pipe(
+          Effect.andThen(
+            Effect.try({
+              try: () =>
+                resolveWorkMetadata(
+                  options.store,
+                  sessionId,
+                  commandId,
+                  options.meta,
+                ),
+              catch: (cause) =>
+                new ShiitakeError(
+                  "store",
+                  "rejected",
+                  "Work metadata could not be read",
+                  undefined,
+                  cause,
+                ),
+            }),
           ),
         ),
       activeSessions: runtime.activeSessions,

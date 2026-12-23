@@ -78,7 +78,11 @@ export type ModelAcquisitionEffect = Readonly<{
 export type ModelSourceEffect = Readonly<{
   /** Acquire one selection and its request-scoped egress. */
   acquire: (
-    input: Readonly<{ sessionId: string; preference: ModelPreference | null }>,
+    input: Readonly<{
+      sessionId: string;
+      commandId?: string;
+      preference: ModelPreference | null;
+    }>,
   ) => Effect.Effect<ModelAcquisitionEffect, ShiitakeError>;
   /** Read the would-be selection's context window; absent leaves it unknown. */
   describe?: (
@@ -288,6 +292,11 @@ export type ShiitakeEffectOwner = SessionAgentEffect &
     withMeta: (
       meta: Json | undefined,
       inputSource?: InputSource,
+      /** Exact earlier works continued by this host notice, checked at admission. */
+      continuesWorkRefs?: readonly (Readonly<{
+        sessionId: string;
+        commandId: string;
+      }> | null)[],
     ) => SessionAgentEffect;
   }>;
 

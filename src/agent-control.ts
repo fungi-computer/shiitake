@@ -263,7 +263,7 @@ const sessionSummaryOutput = z.union([
     lastActivityAt: z.number(),
     settledAt: z.number().nullable(),
     title: z.string(),
-    state: z.enum(["needs_you", "running", "errored", "done"]),
+    state: z.enum(["needs_you", "running", "errored", "done", "unknown"]),
   }),
   z.strictObject({ sessionId: id, state: z.literal("unavailable") }),
 ]);
@@ -300,6 +300,8 @@ export const statusRow = z.strictObject({
     "waiting",
     "finished",
     "failed",
+    // A state of a later host, which is never reported as finished.
+    "unknown",
   ]),
   /** The work still assigned when the turn ended. */
   objective: z.string().exactOptional(),
@@ -668,6 +670,7 @@ function directedStatus(
     return { ...base, state: "waiting", waitingOn: "a person" };
   if (row.state === "running") return { ...base, state: "working" };
   if (row.state === "errored") return { ...base, state: "failed" };
+  if (row.state === "unknown") return { ...base, state: "unknown" };
   if (goal === null || goal === undefined)
     return { ...base, state: "finished" };
   const assigned = {
@@ -972,7 +975,7 @@ export function createAgentControlSource(
       if (session !== undefined)
         requestOperations.status = Mycelium.operation({
           replay: "safe",
-          description: `Say what each Session of one Agent you are responsible for is doing now: working, waiting (with waitingOn naming the Agent or person), stopped_with_work_assigned (it ended its turn while its goal is still open or paused; objective names the work and pausedBy a paused goal's cause), finished or failed. Every Session of an Agent you created is listed, from any of your Sessions; of any other Agent, only Sessions your Agent first delegated to by mail. At most ${String(statusSessionLimit)} among the ${String(statusReadLimit)} most relevant; truncated reports more. Follow a stopped Session up with agents.send or agents.goal.`,
+          description: `Say what each Session of one Agent you are responsible for is doing now: working, waiting (with waitingOn naming the Agent or person), stopped_with_work_assigned (it ended its turn while its goal is still open or paused; objective names the work and pausedBy a paused goal's cause), finished, failed or unknown (a state this version cannot read; never take it as finished). Every Session of an Agent you created is listed, from any of your Sessions; of any other Agent, only Sessions your Agent first delegated to by mail. At most ${String(statusSessionLimit)} among the ${String(statusReadLimit)} most relevant; truncated reports more. Follow a stopped Session up with agents.send or agents.goal.`,
           input: agentInput,
           output: statusOutput,
           execute: async ({ agentId }, context) =>

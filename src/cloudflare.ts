@@ -796,6 +796,11 @@ function effectOptions(
 /** Cloudflare host lifecycle; alarm forwarding stays outside the neutral client. */
 export type CloudflareShiitake = ShiitakeOwnerAgent &
   Readonly<{
+    /** Exact work provenance for host authority checks, including joined steers. */
+    readWorkMeta: (
+      sessionId: string,
+      commandId: string,
+    ) => Promise<Json | undefined>;
     /** Read durable queued/running Session or unresolved delegated work in the
      * host's SQLite transaction, immediately before changing archived state.
      * A confirmed remote settlement must be recorded locally first; unavailable
@@ -887,6 +892,7 @@ export function makeCloudflareShiitake(
         busySync,
         acceptMail,
         readSettlement,
+        readWorkMeta,
       }) => {
         const handle = toPromiseOwner(agent);
         try {
@@ -901,6 +907,8 @@ export function makeCloudflareShiitake(
           ...handle,
           readSettlement: (sessionId: string, commandId: string) =>
             runSessionPromise(readSettlement(sessionId, commandId)),
+          readWorkMeta: (sessionId: string, commandId: string) =>
+            runSessionPromise(readWorkMeta(sessionId, commandId)),
           acceptMail: (
             mail: BirdDogMail,
             meta?: Json,

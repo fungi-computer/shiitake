@@ -1,5 +1,44 @@
 # @fungi.computer/shiitake
 
+## 0.28.1
+
+### Patch Changes
+
+- Changes since 0.28.0:
+
+  - fix(hub): remove hosted ai call-count admission
+  - fix(agents): preserve approval channel labels and origin proofs
+  - fix(session-wire): say that an ended run failed in an unknown state
+  - fix(session-wire): do not read an unknown state of a chat's work as idle
+  - fix(session-wire): apply no older frame after a chat was read again
+  - fix(agent): keep pre-update work origins unknown
+  - fix(session-wire): show a waiting message whose delivery is not known here
+  - fix(session-wire): read an extension in an unknown state as not active
+  - fix(session-wire): keep a chat open when a frame of an unknown kind arrives
+  - fix(agar): show a conversation whose state this App does not know
+  - fix(shiitake): keep every model when one has an unknown reasoning level
+  - fix(session-wire): read a chat with a state or ending a later host added
+  - fix(grove): tell a closed seller from a removed App by its kind
+  - fix(agent): preserve outside causes in replies and approval receipts
+  - fix(agar): read answers of a later host without the fields we do not know
+  - fix(agent): retain host provenance across durable work
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.49.4
+  - @fungi.computer/carrier@0.5.1
+  - @fungi.computer/knapsack@0.6.4
+  - @fungi.computer/mule@0.4.14
+  - @fungi.computer/mycelium@0.6.35
+  - @fungi.computer/session-wire@0.0.83
+  - @fungi.computer/veil@0.14.17
+  - @fungi.computer/seam@0.2.30
+
 ## 0.28.0
 
 ### Minor Changes

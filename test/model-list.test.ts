@@ -3,6 +3,7 @@ import rawScores from "../src/model-scores.json" with { type: "json" };
 
 import {
   agentModelListSchema,
+  laterAgentModelListSchema,
   costLevel,
   jobCost,
   modelScore,
@@ -133,6 +134,37 @@ it("accepts a catalog entry with a price and rejects a negative one", () => {
   expect(agentModelListSchema.parse([entry])).toHaveLength(1);
   expect(() =>
     agentModelListSchema.parse([{ ...entry, cost: { input: -1, output: 2 } }]),
+  ).toThrow();
+});
+
+it("reads the models of a later host and drops what it does not know", () => {
+  const entry = {
+    providerId: "p",
+    providerName: "P",
+    id: "m",
+    name: "M",
+    reasoning: [],
+    cost: { input: 1, output: 2 },
+  };
+  expect(
+    laterAgentModelListSchema.parse([
+      { ...entry, later: true, cost: { ...entry.cost, later: 3 } },
+    ]),
+  ).toEqual([entry]);
+  expect(() =>
+    laterAgentModelListSchema.parse([
+      { ...entry, cost: { input: 1, later: 3 } },
+    ]),
+  ).toThrow();
+  // A level it does not know is not offered; the model is.
+  expect(
+    laterAgentModelListSchema.parse([
+      { ...entry, reasoning: ["low", "cosmic", "high"] },
+    ]),
+  ).toEqual([{ ...entry, reasoning: ["low", "high"] }]);
+  // What a host sends stays closed.
+  expect(() =>
+    agentModelListSchema.parse([{ ...entry, later: true }]),
   ).toThrow();
 });
 

@@ -479,6 +479,7 @@ export function openRuntimeCoordinator(
     });
     extensionsRef.current = extensions;
     const reconcile = reconcileRuntime({
+      hostMeta: options.meta,
       observeTurn: options.observeTurn,
       watchdog,
       store: options.store,

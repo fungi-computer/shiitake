@@ -1,3 +1,4 @@
+import type { HostMetaOptions } from "@fungi.computer/session-wire/host-meta";
 import type { SandboxFailureEvent } from "@fungi.computer/mycelium";
 import { type Json } from "@fungi.computer/session-wire/extensions";
 import type {
@@ -257,6 +258,7 @@ export function settleControls(
     outcome: "completed" | "cancelled" | "failed" | "interrupted";
     diagnostic: string | undefined;
     enqueue: EnqueueAcceptedWork;
+    hostMeta?: HostMetaOptions | undefined;
   }>,
 ): Effect.Effect<void, ShiitakeError> {
   return storeEffect(() => {
@@ -1222,15 +1224,11 @@ export function toLiveRetryEvent(
     };
   // Mule's retry text is Pi's private error body. Woodstock's retry journal
   // feeds status and recovery, not the owner's failed-turn conversation.
-  const safeReason = retryFailureReason(
-    event.cause,
-    {
-      runId: event.run.value,
-      provider: model.provider,
-      model: model.id,
-    },
-    event.type === "retry_scheduled" ? "retry" : "failed",
-  );
+  const safeReason = retryFailureReason(event.cause, {
+    runId: event.run.value,
+    provider: model.provider,
+    model: model.id,
+  });
   return event.type === "retry_scheduled"
     ? {
         type: "auto_retry_start",
@@ -1413,3 +1411,5 @@ export {
   type TurnSlot,
   type TurnLease,
 } from "./turn-lease.js";
+
+export { readWorkMetadata, resolveWorkMetadata } from "./work-metadata.js";

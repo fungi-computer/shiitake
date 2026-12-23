@@ -351,8 +351,13 @@ export type SendInputV0 = Readonly<{
   when: "now" | "idle";
   /** Stored with the admission and returned on `SettledRunV0.origin`. */
   correlation?: string;
-  /** This work continues earlier work of the Session and keeps its sender. */
-  continuesWorkId?: string;
+  /**
+   * The preceding Session works this input continues (1–128). Their host
+   * causes are joined; the first recorded sender remains its attention recipient.
+   * A null reference preserves an unknown earlier cause. Only the host supplies
+   * these references, never prompt or tool arguments.
+   */
+  continuesWorkIds?: readonly (string | null)[];
 }>;
 /** Door outcome for one extension admission. */
 export type SendResultV0 =
