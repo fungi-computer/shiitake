@@ -66,6 +66,7 @@ it.each([
       open: () => Promise.reject(new Error("No recipient read is needed")),
     };
     const sender = new AgentDelegation({
+      isOutsideSession: () => false,
       storage: fixture.owner,
       expiresAt: () => Date.now() + 60_000,
       identity: () => ({ scopeId: "team", agentId: "sender" }),
@@ -204,6 +205,7 @@ it("accepts recipient_left from the frozen correspondent after directory removal
       Promise.reject(new Error("no Agent should be opened for a reply")),
   };
   const receiver = new AgentDelegation({
+    isOutsideSession: () => false,
     storage: fixture.owner,
     expiresAt: () => Date.now() + 60_000,
     identity: () => ({ scopeId: "scope", agentId: parent.agentId }),
@@ -279,6 +281,7 @@ it("recalls accepted sessionless hosted work by its returned Session", async () 
       }),
   };
   const sender = new AgentDelegation({
+    isOutsideSession: () => false,
     storage: fixture.owner,
     expiresAt: () => Date.now() + 60_000,
     identity: () => ({ scopeId: "team", agentId: "sender" }),

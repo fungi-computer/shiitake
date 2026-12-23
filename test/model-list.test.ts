@@ -9,6 +9,7 @@ import {
   modelScoreSource,
   modelSortOrder,
   modelSorts,
+  publishedCost,
   smartsLevel,
   type RankedModel,
 } from "../src/model-list.js";
@@ -186,6 +187,16 @@ it.each([
   ["vercel", "tencent/hy4-flash", 22.3],
 ] as const)("keeps the published score for %s/%s", (provider, id, score) => {
   expect(modelScore(model(provider, id))).toBe(score);
+});
+
+it("keeps a long prompt's price out of the list, which older readers would refuse whole", () => {
+  // Grove is installed at its own version and decodes this list strictly.
+  const cost = {
+    input: 2,
+    output: 10,
+    tiers: [{ inputTokensAbove: 272_000, input: 4, output: 15 }],
+  };
+  expect(publishedCost(cost)).toEqual({ input: 2, output: 10 });
 });
 
 it("retains the indexed release that has no published API address", () => {

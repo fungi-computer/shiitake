@@ -4,6 +4,7 @@ import {
 } from "@earendil-works/pi-ai/providers/faux";
 import type { BirdDogMail } from "@fungi.computer/bird-dog";
 import { make as makeBirdDog } from "@fungi.computer/bird-dog/effect";
+import { textMarks } from "@fungi.computer/mule/assistant-text";
 import { fauxModel } from "@fungi.computer/mule/testing";
 import * as Effect from "effect/Effect";
 import { expect, it } from "vitest";
@@ -206,6 +207,31 @@ it.each([
     await fixture.host.drain();
     expect(fixture.posted).toHaveLength(2);
     expect(fixture.posted[1]?.content).toBe(expected);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it("a stretch does not report an earlier turn's refusal as its answer", async () => {
+  const fixture = await replyFixture(
+    [
+      {
+        ...fauxAssistantMessage("Your Team is out of credit"),
+        diagnostics: [{ type: textMarks.host, timestamp: 1 }],
+      },
+      fauxAssistantMessage(""),
+      fauxAssistantMessage(""),
+      fauxAssistantMessage(""),
+      fauxAssistantMessage(""),
+    ],
+    continuing,
+  );
+  try {
+    await fixture.start();
+    await fixture.host.drain();
+    expect(fixture.posted.at(-1)?.content).toBe(
+      "The delegated work ended completed without reply text.",
+    );
   } finally {
     await fixture.close();
   }

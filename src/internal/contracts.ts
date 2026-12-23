@@ -67,6 +67,14 @@ export type SqliteOwner = Omit<WatchdogSqliteOwner, "sql"> &
     storeName?: string;
   }>;
 
+/**
+ * `credit_on_hold`: other calls hold the payer's credit and may give it back.
+ * `credit_short`: the payer has too little credit for this call;
+ * `credit_short_smallest`: and no cheaper model exists.
+ */
+export type NotSentReason =
+  "credit_on_hold" | "credit_short" | "credit_short_smallest" | "refused";
+
 /** Acquired Pi model and optional explicit Pi stream function. */
 export type ModelAcquisition = Readonly<{
   /** Exact Pi model selected for this run. */
@@ -89,6 +97,8 @@ export type ModelAcquisition = Readonly<{
    * Unknown messages must return undefined.
    */
   failureReason?: (message: AssistantMessage) => string | undefined;
+  /** Why this door sent nothing for this message, so it cost nothing. */
+  notSent?: (message: AssistantMessage) => NotSentReason | undefined;
   /** Bounded provider facts for this door's exact failure, never SDK prose. */
   rejection?: (message: AssistantMessage) => ProviderRejection | undefined;
   /** Provider prose for this door's exact failed turn; never a diagnostic. */

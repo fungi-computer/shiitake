@@ -1,6 +1,7 @@
 import { muleTurnPhase } from "./turn-observation.js";
 import type { FileTool } from "@fungi.computer/knapsack";
 import {
+  type AssistantMessage,
   muleEffect,
   piCodingAgentRetryDefaults,
   type MuleEvent,
@@ -34,7 +35,7 @@ import type { CompactionHandoffV0, PromptSectionV0 } from "../extensions.js";
 import { type Json } from "@fungi.computer/session-wire/extensions";
 import {
   compactSession,
-  shorteningStopped,
+  shorteningState,
   runWithCompaction,
   type ManualCompactionOutcome,
 } from "./compaction/session-compaction.js";
@@ -106,6 +107,40 @@ function boundedRunFinalizer<E>(
       );
     }
   });
+}
+
+/**
+ * Extension prompt hooks may await a Promise that outlives an interruption. Let
+ * them finish within a finalizer's grace: only a hook that does not is undrained.
+ */
+function settledPromptSections<A, E>(
+  sections: (isInterrupted: () => boolean) => Effect.Effect<A, E>,
+  custody: RunCustody,
+): Effect.Effect<A, E> {
+  return Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* () {
+      let interrupted = false;
+      const fiber = yield* Effect.forkDetach(
+        restore(sections(() => interrupted || custody.isStopping())),
+      );
+      return yield* restore(Fiber.join(fiber)).pipe(
+        Effect.onInterrupt(() =>
+          Effect.gen(function* () {
+            // The hook can finish during grace, but its caller already stopped.
+            interrupted = true;
+            const settled = yield* Effect.raceFirst(
+              Fiber.await(fiber).pipe(Effect.as(true)),
+              Effect.sleep(runFinalizerGraceMs).pipe(Effect.as(false)),
+            );
+            if (!settled) {
+              custody.released = false;
+              fiber.interruptUnsafe();
+            }
+          }),
+        ),
+      );
+    }),
+  );
 }
 
 /** Both command and manual compaction own the same bounded model release. */
@@ -333,10 +368,9 @@ export function runAcceptedCommand(
   extensionFileTools: readonly FileTool[],
   compactionHandoff: CompactionHandoffV0 | undefined,
   custody: RunCustody,
-  promptSections?: () => Effect.Effect<
-    readonly PromptSectionV0[],
-    ShiitakeError
-  >,
+  promptSections?: (
+    isInterrupted: () => boolean,
+  ) => Effect.Effect<readonly PromptSectionV0[], ShiitakeError>,
 ) {
   return Effect.scoped(
     Effect.gen(function* () {
@@ -434,13 +468,19 @@ export function runAcceptedCommand(
         model: acquired.model,
         reasoning: prepared.modelPreference?.reasoning,
         stream: acquired.stream,
+        retryable: acquired.retryable,
+        notSent: acquired.notSent,
         observeTurn: options.observeTurn,
         handoff: compactionHandoff,
         settings,
         path,
         messages: prepared.messages,
         resuming: resume !== undefined,
-        run: (workingMessages, betweenTurns) => {
+        run: (workingMessages, betweenTurns, ownSummary) => {
+          /** The call was refused only for credit this run's summary holds. */
+          const waitsForSummary = (message: AssistantMessage) =>
+            acquired.notSent?.(message) === "credit_on_hold" &&
+            ownSummary.mayHaveHeldCredit();
           failedModelAttempts = 0;
           const continuation = resume;
           resume = undefined;
@@ -510,19 +550,14 @@ export function runAcceptedCommand(
             modelStreamIdleTimeoutMs: options.modelStreamIdleTimeoutMs,
             retry: options.retry ?? piCodingAgentRetryDefaults,
             retryAfterMs: acquired.retryAfterMs,
-            retryable: acquired.retryable,
+            retryable: (message) =>
+              acquired.retryable(message) || waitsForSummary(message),
             retryAfterLimit: acquired.retryAfterLimit,
             systemPrompt: instructions.text,
             prepareSystemPrompt: () =>
               (promptSections === undefined
                 ? Effect.succeed<readonly PromptSectionV0[]>([])
-                : promptSections().pipe(
-                    Effect.onInterrupt(() =>
-                      Effect.sync(() => {
-                        custody.released = false;
-                      }),
-                    ),
-                  )
+                : settledPromptSections(promptSections, custody)
               ).pipe(
                 Effect.map(
                   (sections) =>
@@ -573,12 +608,15 @@ export function runAcceptedCommand(
                 return Effect.void;
               if (event.type === "retry_finished" && !event.success)
                 failedModelAttempts = event.attempt + 1;
-              return recordLiveRetryEvent(
+              const recorded = recordLiveRetryEvent(
                 options.store,
                 accepted,
                 toLiveRetryEvent(event, acquired.model),
                 event.turn,
               );
+              return event.type === "retry_scheduled"
+                ? recorded.pipe(Effect.andThen(ownSummary.ended))
+                : recorded;
             },
           };
           const recover = options.tools?.recoverInterruptedTool;
@@ -613,7 +651,7 @@ export function runAcceptedCommand(
                     exit.value.modelLimitReason ??
                     acquired.failureReason?.(exit.value.message) ??
                     returnedFailureReason(exit.value, () =>
-                      shorteningStopped(
+                      shorteningState(
                         readSessionContextPath(options.store, {
                           sessionId: prepared.command.sessionId,
                           workId: prepared.command.entry.workId,
@@ -624,6 +662,10 @@ export function runAcceptedCommand(
                   failureReason = (
                     failedModelAttempts > 1 &&
                     exit.value.modelLimitReason === undefined &&
+                    exit.value.message.modelFailure?.cause.code !==
+                      "ai_rate_limited" &&
+                    exit.value.message.modelFailure?.cause.code !==
+                      "ai_limit_unavailable" &&
                     acquired.rejection?.(exit.value.message)?.code !==
                       "usage-limit-reached"
                       ? `The model failed ${String(failedModelAttempts)} times on this conversation: ${cause}`
@@ -696,6 +738,8 @@ export function runAcceptedCompaction(
         model: acquired.model,
         reasoning: prepared.modelPreference?.reasoning,
         stream: acquired.stream,
+        retryable: acquired.retryable,
+        notSent: acquired.notSent,
         observeTurn: options.observeTurn,
         handoff: compactionHandoff,
         settings: openCompactionSettings(options.compaction)(acquired.model),

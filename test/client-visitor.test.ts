@@ -1,4 +1,5 @@
 import { authorMeta } from "@fungi.computer/agar/agents";
+import { textMarks } from "@fungi.computer/mule/assistant-text";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { expect, it, vi } from "vitest";
 
@@ -6,6 +7,7 @@ import {
   parseSessionSnapshot,
   participantSnapshot,
   visitorSnapshot,
+  visitorView,
   type SessionSnapshot,
   type SessionWatch,
 } from "@fungi.computer/session-wire";
@@ -138,4 +140,243 @@ it("re-authorizes every 30-second heartbeat and closes a revoked visitor's watch
     await reader.cancel();
     vi.useRealTimers();
   }
+});
+
+type Reply = Extract<
+  SessionSnapshot["messages"][number]["value"],
+  { role: "assistant" }
+>;
+
+const neutralLine = "The Agent could not answer this. Please try again later.";
+const disputeText =
+  "A card payment for your Team is disputed. See https://hub.example/teams/team_private/billing";
+
+function failed(
+  text: string | undefined,
+  errorMessage: string,
+  more: Partial<Reply> = {},
+): Reply {
+  return {
+    ...fauxAssistantMessage(text ?? "", { stopReason: "error", errorMessage }),
+    content: text === undefined ? [] : [{ type: "text", text }],
+    ...more,
+  };
+}
+
+/** The visitor's question followed by these stored replies of the same run. */
+function answered(
+  replies: readonly Reply[],
+  queue: SessionSnapshot["activity"]["queue"] = { state: "idle" },
+): SessionSnapshot {
+  const base = snapshot();
+  const [question] = base.messages;
+  if (question === undefined) throw new Error("Missing visitor question");
+  return {
+    ...base,
+    messages: [
+      question,
+      ...replies.map((value, index) => ({
+        id: `reply-${String(index)}`,
+        sequence: index + 2,
+        commandId: "own-command",
+        value,
+      })),
+    ],
+    activity: { ...base.activity, queue },
+  };
+}
+
+/** What both visitor views say for the Agent, as a page would show it. */
+function agentTexts(value: SessionSnapshot): readonly string[] {
+  const lines = visitorView(value, "public-visitor")
+    .lines.filter(({ from }) => from === "agent")
+    .map(({ text }) => text);
+  const messages = visitorSnapshot(value, "public-visitor").messages.flatMap(
+    (message) =>
+      message.value.role === "assistant"
+        ? [
+            message.value.content
+              .map((part) => (part.type === "text" ? part.text : ""))
+              .join("")
+              .trim(),
+          ]
+        : [],
+  );
+  expect(messages).toEqual(lines);
+  return lines;
+}
+
+it.each([
+  ["a disputed payment", failed(disputeText, "credit_disputed")],
+  ["no credit", failed("Add credit to go on.", "insufficient_balance")],
+  [
+    "a missing key",
+    failed("Private key text", "key_not_connected: Private key text"),
+  ],
+  ["a refusal without a reason", failed("Private text", "denied")],
+  [
+    "a provider error",
+    failed(undefined, "503 private-upstream.example: overloaded", {
+      providerError: "private provider body",
+    }),
+  ],
+])("tells a visitor only that %s left no answer", (_name, reply) => {
+  const value = answered([reply]);
+  expect(agentTexts(value)).toEqual([neutralLine]);
+  const encoded = JSON.stringify([
+    visitorSnapshot(value, "public-visitor"),
+    visitorView(value, "public-visitor"),
+  ]);
+  expect(encoded).not.toMatch(
+    /disputed|credit|Private|_key_|upstream|provider body/u,
+  );
+});
+
+it.each([
+  "",
+  "Credit_Out",
+  "http_402",
+  "usage-limit-reached",
+  "billing.denied",
+  "denied : x",
+  " denied",
+  "denied\n",
+  "503 upstream.example: overloaded",
+])("hides unmarked text whose writer the error %j does not tell", (error) => {
+  expect(agentTexts(answered([failed(disputeText, error)]))).toEqual([
+    neutralLine,
+  ]);
+});
+
+const modelLimit =
+  "The model went silent, so this request was stopped. Model timed out";
+const marked = (type: string) => ({ diagnostics: [{ type, timestamp: 1 }] });
+
+it.each(["error", "aborted", "length", "stop", "toolUse"] as const)(
+  "never shows a host's words, even in a reply that ended with %s",
+  (stopReason) => {
+    const reply = failed(disputeText, modelLimit, {
+      ...marked(textMarks.host),
+      stopReason,
+    });
+    expect(agentTexts(answered([reply]))).toEqual([neutralLine]);
+    expect(
+      JSON.stringify(visitorSnapshot(answered([reply]), "public-visitor")),
+    ).not.toContain(textMarks.host);
+  },
+);
+
+it.each([
+  ["marked as the model's", "503 upstream.example", marked(textMarks.model)],
+  ["stopped by Mule before marks existed", modelLimit, {}],
+])("keeps an unfinished answer %s", (_name, errorMessage, marks) => {
+  const value = answered([failed("The first half", errorMessage, marks)]);
+  expect(agentTexts(value)).toEqual([`The first half\n\n${neutralLine}`]);
+  expect(
+    JSON.stringify(visitorSnapshot(value, "public-visitor")),
+  ).not.toContain(errorMessage);
+});
+
+it("keeps earlier replies of a run whose last model call was refused", () => {
+  expect(
+    agentTexts(
+      answered([
+        fauxAssistantMessage("Let me look that up."),
+        failed(disputeText, "credit_disputed"),
+      ]),
+    ),
+  ).toEqual(["Let me look that up.", neutralLine]);
+});
+
+it("does not call a run failed while it retries or after it recovered", () => {
+  const attempt = failed(undefined, "overloaded");
+  expect(
+    agentTexts(
+      answered([attempt], { state: "running", commandId: "own-command" }),
+    ),
+  ).toEqual([]);
+  expect(
+    agentTexts(answered([attempt, fauxAssistantMessage("The answer")])),
+  ).toEqual(["The answer"]);
+});
+
+it("leaves an operator's words and a cancelled answer as they are", () => {
+  expect(
+    visitorView(
+      answered([
+        failed("A person wrote this", "note", { provider: "operator" }),
+        {
+          ...fauxAssistantMessage("Half an answer"),
+          stopReason: "aborted",
+        },
+      ]),
+      "public-visitor",
+    ).lines.slice(1),
+  ).toMatchObject([
+    { from: "operator", text: "A person wrote this" },
+    { from: "agent", text: "Half an answer" },
+  ]);
+});
+
+it("never tells a visitor that shortening the chat failed, or why", () => {
+  const read: SessionSnapshot = {
+    ...answered([fauxAssistantMessage("The answer")]),
+    compactionNotices: [
+      {
+        id: "notice",
+        sequence: 9,
+        at: 1,
+        trigger: "threshold",
+        result: "failed",
+        diagnostic:
+          "The credit that is left does not cover shortening this chat.",
+      },
+    ],
+  };
+  expect(visitorSnapshot(read, "public-visitor")).not.toHaveProperty(
+    "compactionNotices",
+  );
+  expect(
+    JSON.stringify([
+      visitorSnapshot(read, "public-visitor"),
+      visitorView(read, "public-visitor"),
+    ]),
+  ).not.toMatch(/credit|shortening/u);
+});
+
+it("never streams a failed reply's stored text to a watching visitor", async () => {
+  const running = { state: "running", commandId: "own-command" } as const;
+  const after = answered([failed(disputeText, "credit_disputed")]);
+  const watch: SessionWatch = {
+    snapshot: answered([], running),
+    changes: (async function* () {
+      yield {
+        kind: "reset" as const,
+        reason: "history_unavailable" as const,
+        cursor: null,
+        baseline: { ...after, activity: { ...after.activity, queue: running } },
+      };
+      yield { kind: "activity" as const, activity: after.activity };
+      await Promise.resolve();
+    })(),
+    close: () => Promise.resolve(),
+  };
+  const sent = await new Response(
+    visitorStream({
+      watch,
+      visitorId: "public-visitor",
+      filter: (value) => value,
+      expiresAt: Date.now() + 60_000,
+      now: Date.now,
+      release: () => undefined,
+      canRead: () => Promise.resolve(true),
+      read: () => Promise.resolve(after),
+      onError: (event, cause) => {
+        throw new Error(event, { cause });
+      },
+    }),
+  ).text();
+  expect(sent).toContain("Visible question");
+  expect(sent).not.toContain("disputed");
+  expect(sent.split(neutralLine)).toHaveLength(2);
 });

@@ -1,9 +1,11 @@
 import {
   isContextOverflow,
+  modelCallCause,
+  modelCallCauseSentence,
   supplierCause,
-  supplierCauseSentence,
   type MuleRunOutcome,
   type SupplierCause,
+  type ModelCallCause,
 } from "@fungi.computer/mule/effect";
 
 import { shorteningStoppedMessage } from "./compaction/compaction.js";
@@ -33,14 +35,15 @@ export function unavailableRunReason(
   );
 }
 
-/** A retry's reason: the known supplier cause in words, else its identity. */
+/** A retry's reason: the host or supplier cause in words, else its identity. */
 export function retryFailureReason(
-  cause: SupplierCause | undefined,
+  cause: ModelCallCause | undefined,
   observations: Omit<UnavailableRunReason, "kind">,
+  phase: "retry" | "failed" = "retry",
 ): string {
   return cause === undefined || cause.kind === "unknown"
     ? unavailableRunReason(observations)
-    : supplierCauseSentence(cause);
+    : modelCallCauseSentence(cause, phase);
 }
 
 /** The classified supplier cause on a failed run, never an unclassified one. */
@@ -53,22 +56,35 @@ export function runSupplierCause(
   return cause.kind === "unknown" ? undefined : cause;
 }
 
-/** Shown when shortening the chat was not possible or not enough. */
-const chatTooLongReason =
-  "This chat is too long for the model, and shortening it was not enough. Send a shorter message or fewer files, or start a new chat.";
+/**
+ * `stopped`: this message used up its tries. `not_enough`: refused again right
+ * after a shortening. `open`: shortening follows, or was not possible.
+ */
+export type ShorteningState = "stopped" | "not_enough" | "open";
 
-/** `shorteningStopped`: this message used up its tries to shorten the chat. */
+/** Each sentence is true whether or not the message still goes on. */
+const chatTooLongReasons = {
+  stopped: shorteningStoppedMessage,
+  not_enough:
+    "This chat is too long for the model, and shortening it was not enough. Send a shorter message or fewer files, or start a new chat.",
+  open: "This chat is too long for the model. If it does not go on by itself, send a shorter message or fewer files, or start a new chat.",
+} satisfies Record<ShorteningState, string>;
+
 export function returnedFailureReason(
   run: MuleRunOutcome,
-  shorteningStopped: () => boolean = () => false,
+  shorteningState: () => ShorteningState = () => "open",
 ): string {
   // The cause is a closed kind plus a numeric status. Pi errorMessage can
   // contain raw SDK messages and response bodies, so it is never read.
-  const cause = runSupplierCause(run);
-  if (cause !== undefined) return supplierCauseSentence(cause);
+  const cause =
+    run.message.modelFailure === undefined
+      ? undefined
+      : modelCallCause(run.message.modelFailure.cause);
+  if (cause !== undefined && cause.kind !== "unknown")
+    return modelCallCauseSentence(cause, "failed");
   // Only the classification is taken from the text, never the text itself.
   if (isContextOverflow(run.message))
-    return shorteningStopped() ? shorteningStoppedMessage : chatTooLongReason;
+    return chatTooLongReasons[shorteningState()];
   return unavailableRunReason({
     runId: run.run.value,
     provider: run.message.provider,

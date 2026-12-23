@@ -642,6 +642,8 @@ export type AppendCompactionInput = Readonly<{
   trigger: CompactionTrigger;
   /** Estimated context tokens once this compaction is the boundary. */
   tokensAfter: number;
+  /** Whether that is enough shorter to count as one that worked. */
+  shortened: boolean;
   sessionId: string;
   expectedLeafId: string;
   workId: string;
@@ -4457,6 +4459,7 @@ function appendCompactionRow(
       resumesRun: input.resumesRun ?? false,
       tokensBefore: input.tokensBefore,
       tokensAfter: input.tokensAfter,
+      shortened: input.shortened,
       usage: input.usage,
       contextRevision: input.contextRevision,
     },

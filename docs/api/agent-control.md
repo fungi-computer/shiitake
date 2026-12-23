@@ -178,6 +178,7 @@ Host-only identity and admitted command metadata for one delegated send.
 ```ts
 type AgentControlDirectory = Readonly<{
   callerAgentId?: () => string;
+  isOutsideSession?: (sessionId) => boolean;
   list: (signal, options?) => Promise<readonly AgentControlAgent[]>;
   send?: (
     input,

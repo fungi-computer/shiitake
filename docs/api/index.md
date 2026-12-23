@@ -139,6 +139,19 @@ Synchronous SQL and transactions held by the surrounding runtime.
 
 ---
 
+### NotSentReason
+
+```ts
+type NotSentReason =
+  "credit_on_hold" | "credit_short" | "credit_short_smallest" | "refused";
+```
+
+`credit_on_hold`: other calls hold the payer's credit and may give it back.
+`credit_short`: the payer has too little credit for this call;
+`credit_short_smallest`: and no cheaper model exists.
+
+---
+
 ### ModelAcquisition
 
 ```ts
@@ -151,6 +164,7 @@ type ModelAcquisition = Readonly<{
   retryAfterLimit?: boolean;
   retryAfterMs?: (message) => number | undefined;
   failureReason?: (message) => string | undefined;
+  notSent?: (message) => NotSentReason | undefined;
   rejection?: (message) => ProviderRejection | undefined;
   providerError?: (message) => string | undefined;
   release: () => Promise<void>;

@@ -194,6 +194,7 @@ export type ExtensionRuntime = Readonly<{
   promptSections: (
     run: RunIdentityV0,
     captured: ReadonlySet<string>,
+    isInterrupted: () => boolean,
   ) => Effect.Effect<readonly PromptSectionV0[], ShiitakeError>;
   /** The captured participant's exclusive compaction handoff. */
   compactionHandoff: (
@@ -1777,11 +1778,12 @@ export function openExtensionRuntime(
             );
           return Object.freeze([...Option.getOrElse(result.value, () => [])]);
         }),
-      promptSections: (run, captured) =>
+      promptSections: (run, captured, isInterrupted) =>
         Effect.gen(function* () {
           const sections: PromptSectionV0[] = [];
           let totalBytes = 0;
           for (const member of running("prompt")) {
+            if (isInterrupted()) return yield* Effect.interrupt;
             if (!captured.has(member.admitted.id)) continue;
             const hook = member.hooks?.prompt;
             if (hook === undefined) {
@@ -1807,6 +1809,9 @@ export function openExtensionRuntime(
                 ),
               ),
             );
+            // A draining hook may fail after its run was stopped. That is not
+            // an extension defect to retain across the next owner/revision.
+            if (isInterrupted()) return yield* Effect.interrupt;
             if (Exit.isFailure(result)) {
               yield* recordStop(
                 member,

@@ -42,6 +42,7 @@ import {
   type DelegationReceipt,
   type CancelResult,
 } from "@fungi.computer/session-wire";
+import { visitorFailureLine } from "@fungi.computer/session-wire/client-visitor";
 import { decodeClientSessionCreationRequest } from "@fungi.computer/session-wire/client-boundary";
 import type { ShiitakeHost, VerifiedAgentReply } from "./index.js";
 import { type CommandSettlement } from "@fungi.computer/session-wire";
@@ -66,6 +67,29 @@ type AddressedAgentMail = Readonly<{
   mail: BirdDogMail;
 }>;
 
+type SettledAgentReply = Exclude<
+  VerifiedAgentReply,
+  { outcome: "undeliverable" }
+>;
+
+/** Work that ended by itself without a result may carry its host's reason. */
+function hasFailureReason(
+  reply: VerifiedAgentReply,
+): reply is SettledAgentReply {
+  return (
+    reply.outcome === "failed" ||
+    reply.outcome === "interrupted" ||
+    reply.outcome === "outcome_unknown"
+  );
+}
+
+/** The verified facts of a failed reply, without why it failed. */
+function withoutDiagnostic(reply: SettledAgentReply): SettledAgentReply {
+  const facts = { ...reply };
+  delete facts.diagnostic;
+  return facts;
+}
+
 /** Host-owned identity and admission around BirdDog's ordinary envelope. */
 export class AgentDelegation {
   constructor(
@@ -77,6 +101,11 @@ export class AgentDelegation {
       directory: () => AgentControlDirectory;
       deliver: (mail: BirdDogMail) => Promise<DelegationReceipt>;
       prepare: (mail: BirdDogMail) => Promise<void>;
+      /**
+       * Whether an outsider, such as a website visitor, talks in this Session
+       * of the Agent: a failed reply to it then carries no reason.
+       */
+      isOutsideSession: (sessionId: string) => boolean;
       /**
        * Synchronously stage the accepted notice in this recipient's durable
        * outbox, in the same transaction as acceptance.
@@ -254,8 +283,15 @@ export class AgentDelegation {
    * reply is Hub-authored. Its meta carries only the authenticated reply.
    */
   private async authenticatedReply(mail: BirdDogMail) {
-    const delegation = this.fleet().authenticateReply(mail);
-    if (delegation === undefined) return undefined;
+    const verified = this.fleet().authenticateReply(mail);
+    if (verified === undefined) return undefined;
+    const outside =
+      mail.to.sessionId !== undefined &&
+      this.deps.isOutsideSession(mail.to.sessionId);
+    const reasonless = outside && hasFailureReason(verified.reply);
+    const delegation = reasonless
+      ? { ...verified, reply: withoutDiagnostic(verified.reply) }
+      : verified;
     const scope = await this.scope(new AbortController().signal);
     const replier = scope.agents.find(
       ({ agentId }) => agentId === delegation.reply.agentId,
@@ -266,7 +302,12 @@ export class AgentDelegation {
       delegation,
       replier?.name ?? delegation.reply.agentId,
     );
-    return { mail: { ...mail, meta }, reply: delegation.reply };
+    let content = mail.content;
+    if (reasonless) content = visitorFailureLine;
+    // The sender's text names the member who cancelled.
+    else if (outside && verified.reply.outcome === "cancelled")
+      content = "The work was cancelled.";
+    return { mail: { ...mail, content, meta }, reply: delegation.reply };
   }
 
   private parseAddressedMail(

@@ -111,6 +111,7 @@ it.each(["watch", "subscribe"] as const)(
           trigger: "manual",
           tokensBefore: 100,
           tokensAfter: 40,
+          shortened: false,
           contextRevision: expectedLeafId,
           usage: {
             input: 1,

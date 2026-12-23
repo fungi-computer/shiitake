@@ -46,6 +46,7 @@ it("stores compaction model/data/head separately and derives context from model 
       trigger: "overflow",
       resumesRun: true,
       tokensAfter: 40,
+      shortened: false,
       head: kept.id,
       summary: retainedOutput({ text: "the summary" }),
       tokensBefore: 100,
@@ -68,6 +69,7 @@ it("stores compaction model/data/head separately and derives context from model 
         resumesRun: true,
         tokensBefore: 100,
         tokensAfter: 40,
+        shortened: false,
       },
     });
     const context = woodstock.buildSessionContext(

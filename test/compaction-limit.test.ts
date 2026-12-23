@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 const sessionId = "automatic";
-const stopped = "could not be shortened in 16 tries";
+const stopped = "could not be shortened in 3 tries";
 
 /** A real Agent whose chat has outgrown the size its host accepts. */
 async function outgrownChat() {
@@ -108,7 +108,7 @@ it("stops automatic shortening for one message, whatever wakes it", async () => 
   await chat.wake();
   for (let pass = 0; pass < 40; pass += 1) await chat.restart();
 
-  expect(chat.state.paid).toBe(16);
+  expect(chat.state.paid).toBe(3);
   const notices = chat
     .rows()
     .filter(({ entry }) => entry.kind === "compaction_notice");
@@ -126,7 +126,7 @@ it("stops automatic shortening for one message, whatever wakes it", async () => 
   expect((await chat.read()).terminals.at(-1)).toMatchObject({
     outcome: "completed",
   });
-  expect(chat.state.paid).toBeGreaterThan(16);
+  expect(chat.state.paid).toBeGreaterThan(3);
 });
 
 // Either way the model still takes the chat, so the message is answered.
@@ -139,7 +139,7 @@ it.each([
   await chat.say("first", "next");
   await chat.wake();
   for (let pass = 0; pass < 40; pass += 1) await chat.restart();
-  expect(chat.state.paid).toBe(16);
+  expect(chat.state.paid).toBe(3);
   expect((await chat.read()).terminals.at(-1)).toMatchObject({
     outcome: "completed",
   });

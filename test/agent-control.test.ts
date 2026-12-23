@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 import type {
@@ -1510,6 +1511,151 @@ it.each(["failed", "cancelled"] as const)(
         ? { commandId: "target", outcome, diagnostic: "provider refused" }
         : { commandId: "target", outcome },
     );
+  },
+);
+
+it.each([true, false])(
+  "tells why another Agent's work failed only to a member's Session (outside: %s)",
+  async (outside) => {
+    const diagnostic = "reason_unavailable: provider=private-provider";
+    const answer: SessionMessage = {
+      id: "answer",
+      sequence: 1,
+      commandId: "target",
+      value: {
+        ...fauxAssistantMessage("Earlier answer"),
+        provider: "openai",
+      },
+    };
+    const refusal: SessionMessage = {
+      id: "refusal",
+      sequence: 2,
+      commandId: "target",
+      value: {
+        ...fauxAssistantMessage("A card payment is disputed", {
+          stopReason: "error",
+          errorMessage: "credit_disputed",
+        }),
+        providerError: "private provider body",
+        modelFailure: {
+          provider: "private-provider",
+          cause: { code: "insufficient_credit" },
+        },
+        diagnostics: [{ type: "host_text", timestamp: 1 }],
+      },
+    };
+    // Kept as answers, yet each still carries why it ended.
+    const cutShort = (["aborted", "length"] as const).map(
+      (stopReason, index): SessionMessage => ({
+        ...refusal,
+        id: stopReason,
+        sequence: index + 4,
+        commandId: stopReason,
+        value: {
+          ...refusal.value,
+          ...fauxAssistantMessage(`Half an answer (${stopReason})`, {
+            stopReason,
+            errorMessage: "private stop reason",
+          }),
+          diagnostics: [{ type: "private_detail", timestamp: 1 }],
+        },
+      }),
+    );
+    const notice = {
+      id: "notice",
+      sequence: 6,
+      at: 1,
+      trigger: "threshold",
+      result: "failed",
+      diagnostic:
+        "The credit that is left does not cover shortening this chat.",
+    } as const;
+    const snapshot: SessionSnapshot = {
+      ...baseline,
+      messages: [answer, refusal, ...cutShort],
+      compactionNotices: [notice],
+      terminals: [
+        {
+          commandId: "target",
+          outcome: "failed",
+          sequence: 3,
+          diagnostic,
+          meta: { cancelledBy: "private_member" },
+        },
+      ],
+    };
+    const session: Session = {
+      ...testSession(undefined, () =>
+        Promise.resolve({
+          acceptedSender: null,
+          waitingOnYou: [],
+          delegator: null,
+          terminal: {
+            commandId: "target",
+            outcome: "failed",
+            sequence: 3,
+            diagnostic,
+          },
+          content: "A card payment is disputed",
+          usage: [],
+          toolCalls: 0,
+        }),
+      ),
+      read: () => Promise.resolve(snapshot),
+    };
+    const agent: SessionAgent = {
+      capabilities: allSessionCapabilities,
+      createSession: () => Promise.reject(new Error("unused")),
+      deleteSession: () => Promise.resolve(false),
+      listSessions: () => Promise.resolve({ sessions: [], next: undefined }),
+      extensions: {
+        list: () => Promise.resolve([]),
+        resume: () => Promise.reject(new Error("unused")),
+        call: () => Promise.reject(new Error("unused")),
+      },
+      session: () => session,
+      close: () => Promise.resolve(),
+    };
+    const seen: unknown[] = [];
+    await runAgentCode(
+      {
+        list: () => Promise.resolve([]),
+        isOutsideSession: () => outside,
+        open: () =>
+          Promise.resolve({ agent, release: () => Promise.resolve() }),
+      },
+      async (tools) => {
+        const { wait, read } = tools;
+        if (wait === undefined || read === undefined)
+          throw new Error("Agent tools missing");
+        const target = { agentId: "agent-a", sessionId: "session-a" };
+        seen.push(
+          await wait({ ...target, commandId: "target", timeoutMs: 1000 }),
+          await read(target),
+        );
+        return null;
+      },
+      "calling-session",
+    );
+    const [waited, page] = seen;
+    const neutral = "The Agent could not answer this. Please try again later.";
+    expect(waited).toEqual({
+      commandId: "target",
+      outcome: "failed",
+      diagnostic: outside ? neutral : diagnostic,
+    });
+    expect(JSON.stringify(page)).toContain("Earlier answer");
+    if (outside) {
+      expect(JSON.stringify(page)).toContain(neutral);
+      expect(JSON.stringify(seen)).not.toMatch(
+        /disputed|private|insufficient_credit|reason_unavailable|credit/u,
+      );
+      expect(JSON.stringify(page)).toContain("Half an answer (aborted)");
+      expect(JSON.stringify(page)).toContain("Half an answer (length)");
+      expect(page).toMatchObject({
+        compactionNotices: [{ ...notice, diagnostic: null }],
+      });
+    } else expect(page).toEqual(snapshot);
   },
 );
 

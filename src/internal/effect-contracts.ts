@@ -41,6 +41,7 @@ import type {
   SqliteOwner,
   StoragePressureCheck,
   CompactionOptions,
+  NotSentReason,
 } from "./contracts.js";
 
 import type { ModelPreference } from "@fungi.computer/session-wire/model-preference";
@@ -63,6 +64,8 @@ export type ModelAcquisitionEffect = Readonly<{
   retryAfterLimit?: boolean;
   /** Owner-authored reason for this door's failure message, never SDK prose. */
   failureReason?: (message: AssistantMessage) => string | undefined;
+  /** Why this door sent nothing for this message, so it cost nothing. */
+  notSent?: (message: AssistantMessage) => NotSentReason | undefined;
   /** Bounded provider facts for this door's exact failure, never SDK prose. */
   rejection?: (message: AssistantMessage) => ProviderRejection | undefined;
   /** Provider prose for this door's exact failed turn; never a diagnostic. */

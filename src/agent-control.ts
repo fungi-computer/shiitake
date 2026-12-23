@@ -28,6 +28,10 @@ import type {
 } from "@fungi.computer/session-wire";
 import { z } from "zod";
 import { ShiitakeError } from "@fungi.computer/session-wire/errors";
+import {
+  visitorFailureLine,
+  withoutFailureReasons,
+} from "@fungi.computer/session-wire/client-visitor";
 import { reportCatchFailure } from "@fungi.computer/session-wire/failure";
 import { AGENT_REPLY_TAG } from "./internal/woodstock/index.js";
 import { parseModelAddress } from "./model-preference.js";
@@ -519,6 +523,12 @@ export type AgentControlDirectory = Readonly<{
    */
   callerAgentId?: () => string;
   /**
+   * Whether an outsider, such as a website visitor, talks in this calling
+   * Session. Its tools then say that work failed, never why. Absent when the
+   * host has no such Sessions.
+   */
+  isOutsideSession?: (sessionId: string) => boolean;
+  /**
    * Return Agents authorized by the host's current project or Team scope.
    * Archived Agents are left out unless `archived` asks for only those.
    */
@@ -922,6 +932,9 @@ export function createAgentControlSource(
       signal.throwIfAborted();
       const sends = new WeakMap<InvocationContext, number>();
       const requestOperations: Record<string, OperationRegistration> = {};
+      const answersOutsider = () =>
+        session !== undefined &&
+        directory.isOutsideSession?.(session.sessionId) === true;
       if (answer !== undefined)
         requestOperations.answer = Mycelium.operation({
           replay: "unsafe",
@@ -1201,17 +1214,18 @@ export function createAgentControlSource(
                   output: jsonOutput,
                   execute: async (input, context) => {
                     const { agentId, sessionId, limit, before } = input;
+                    const page = await withAgent(
+                      directory,
+                      "read",
+                      agentId,
+                      context.signal,
+                      (agent) =>
+                        agent
+                          .session(sessionId)
+                          .read(pageOptions(limit, before)),
+                    );
                     return wireJson(
-                      await withAgent(
-                        directory,
-                        "read",
-                        agentId,
-                        context.signal,
-                        (agent) =>
-                          agent
-                            .session(sessionId)
-                            .read(pageOptions(limit, before)),
-                      ),
+                      answersOutsider() ? withoutFailureReasons(page) : page,
                     );
                   },
                 }),
@@ -1266,7 +1280,9 @@ export function createAgentControlSource(
                       outcome: settled.outcome,
                     };
                     if (settled.diagnostic !== null)
-                      result.diagnostic = settled.diagnostic.slice(0, 200);
+                      result.diagnostic = answersOutsider()
+                        ? visitorFailureLine
+                        : settled.diagnostic.slice(0, 200);
                     if (settled.outcome === "completed" && text.length > 0) {
                       result.text = text.slice(0, finalTextLimit);
                       result.truncated = text.length > finalTextLimit;

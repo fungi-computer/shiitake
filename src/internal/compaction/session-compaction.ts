@@ -18,8 +18,10 @@ import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import {
   borrowedView,
   compact,
+  goesOnUnshortenedMessage,
   maxSummaryRequests,
   prepareCompaction,
+  shorteningStoppedMessage,
   type CompactionCleanup,
   type CompactionPreparation,
   type CompactionResult,
@@ -36,12 +38,14 @@ import {
   takeSummary,
   type CompactionSlot,
 } from "./compaction-slot.js";
+import type { ShorteningState } from "../run-failure-reason.js";
 import {
   estimateContextTokens,
   estimateMessageTokens,
 } from "@earendil-works/pi-ai/utils/estimate";
 import {
   compactionSummaryMessage,
+  DEFAULT_COMPACTION_SETTINGS,
   shouldCompact,
   shouldCompactInBackground,
   type CompactionSettings,
@@ -70,6 +74,7 @@ import {
   type StoredSessionRow,
 } from "../woodstock/index.js";
 import type { SqliteOwner } from "../contracts.js";
+import type { ModelAcquisitionEffect } from "../effect-contracts.js";
 import type { ModelPreference } from "@fungi.computer/session-wire/model-preference";
 import {
   redactOwnedText,
@@ -180,6 +185,16 @@ export type BetweenTurns = (
   newMessageCount: number,
 ) => Effect.Effect<readonly Message[] | undefined, ShiitakeError>;
 
+/**
+ * This run's own background summary, for a call refused because other calls
+ * hold the credit: once the summary has ended, that call may go again.
+ */
+export type OwnSummary = Readonly<{
+  /** True once for each summary that could have held this run's credit. */
+  mayHaveHeldCredit: () => boolean;
+  ended: Effect.Effect<void>;
+}>;
+
 export type SessionCompactionInput = Readonly<{
   store: SqliteOwner;
   sessionId: string;
@@ -187,6 +202,8 @@ export type SessionCompactionInput = Readonly<{
   model: Model<Api>;
   reasoning?: ModelPreference["reasoning"];
   stream?: MuleStreamFunction | undefined;
+  retryable?: ModelAcquisitionEffect["retryable"] | undefined;
+  notSent?: ModelAcquisitionEffect["notSent"];
   cleanup?: CompactionCleanup | undefined;
   observeTurn?: TurnObserver | undefined;
   handoff?: CompactionHandoffV0 | undefined;
@@ -199,6 +216,7 @@ export type SessionCompactionInput = Readonly<{
   run: (
     messages: readonly Message[],
     betweenTurns: BetweenTurns,
+    ownSummary: OwnSummary,
   ) => Effect.Effect<MuleRunOutcome, ShiitakeError>;
 }>;
 
@@ -216,6 +234,8 @@ type CommitInput = Pick<
   | "model"
   | "reasoning"
   | "stream"
+  | "retryable"
+  | "notSent"
   | "handoff"
   | "settings"
   | "cleanup"
@@ -243,11 +263,29 @@ function tokensAfterCompaction(
     timestamp: Date.now(),
     entry,
   };
-  return buildSessionContext([...path, boundary], workId).reduce(
+  return messageTokens([...path, boundary], workId);
+}
+
+/** The chat's own size, without instructions and tools. */
+function messageTokens(
+  path: readonly StoredSessionRow[],
+  workId: string,
+): number {
+  return buildSessionContext(path, workId).reduce(
     (sum, message) => sum + estimateMessageTokens(message),
     0,
   );
 }
+
+/**
+ * What a shortening must take off to count as one that worked: the room Pi
+ * keeps free, or a small share of a window too small for that. With less, each
+ * answer could pay for one more without end.
+ */
+const leastShortened = (contextWindow: number) =>
+  contextWindow >= 128_000
+    ? DEFAULT_COMPACTION_SETTINGS.reserveTokens
+    : contextWindow / 40;
 
 /** The selection or completed summary a crash could leave pinned. */
 type CompactionCheckpoint = NonNullable<
@@ -294,14 +332,15 @@ function earlierHistory(
   return undefined;
 }
 
-/** What this message's shortenings have asked for since the last that worked. */
+/** What this message has paid for summaries since the last that worked. */
 function summaryRequests(
   path: readonly StoredSessionRow[],
   workId: string,
 ): number {
   for (let index = path.length - 1; index >= 0; index -= 1) {
     const entry = path[index]?.entry;
-    if (entry?.kind === "compaction") return 0;
+    // One that made the chat hardly shorter counts like one that failed.
+    if (entry?.kind === "compaction" && entry.data.shortened === true) return 0;
     if (entry?.kind === "compaction_selection" && entry.workId === workId)
       return entry.progress?.requests ?? 1;
   }
@@ -309,11 +348,47 @@ function summaryRequests(
 }
 
 /** This message has used up its tries: only a new message may shorten again. */
-export function shorteningStopped(
+function shorteningStopped(
   path: readonly StoredSessionRow[],
   workId: string,
 ): boolean {
   return summaryRequests(path, workId) >= maxSummaryRequests;
+}
+
+/**
+ * Pi's rule for its one recovery (agent-session.ts:1293): any answer that is
+ * neither an error nor cut short makes the next refusal a new one.
+ */
+function answers(message: Message): boolean {
+  return (
+    message.role === "assistant" &&
+    message.stopReason !== "error" &&
+    message.stopReason !== "length"
+  );
+}
+
+/** This message's last shortening, while no answer has come after it. */
+function unansweredShortening(
+  path: readonly StoredSessionRow[],
+  workId: string,
+) {
+  for (let index = path.length - 1; index >= 0; index -= 1) {
+    const entry = path[index]?.entry;
+    if (entry?.kind === "message" && answers(entry.value)) return undefined;
+    if (entry?.kind === "compaction" && entry.workId === workId) return entry;
+  }
+  return undefined;
+}
+
+/** What shortening has come to when the model refuses this message's chat. */
+export function shorteningState(
+  path: readonly StoredSessionRow[],
+  workId: string,
+): ShorteningState {
+  if (shorteningStopped(path, workId)) return "stopped";
+  return unansweredShortening(path, workId) === undefined
+    ? "open"
+    : "not_enough";
 }
 
 /** Keeps a selection's progress beside it, redacted like every stored summary. */
@@ -330,6 +405,12 @@ function selectionJournal(
   });
   return {
     start,
+    notSent: (response) => input.notSent?.(response),
+    // The door gives back what a clean supplier refusal held.
+    free: (response) =>
+      input.notSent?.(response) !== undefined ||
+      input.retryable?.(response) === true ||
+      isContextOverflow(response),
     save: async ({ requests, history, prefix }) => {
       const progress = {
         requests,
@@ -751,6 +832,9 @@ function compactionRow(
     resumesRun: request.resumesRun,
     trigger: request.trigger,
     tokensAfter,
+    shortened:
+      messageTokens(path, input.workId) - tokensAfter >=
+      leastShortened(input.model.contextWindow),
     expectedLeafId: expected.id,
     workId: input.workId,
     head: result.firstKeptEntryId,
@@ -851,22 +935,66 @@ function recordNotice(
   );
 }
 
+/** Say once that shortening has stopped, when the run goes on without it. */
+function noteStopped(
+  input: CommitInput,
+  path: readonly StoredSessionRow[],
+  trigger: CompactionTrigger,
+): Effect.Effect<void, ShiitakeError> {
+  // Past the limit the run ends, and its own failure says so.
+  if (trigger !== "threshold" || !shorteningStopped(path, input.workId))
+    return Effect.void;
+  for (let index = path.length - 1; index >= 0; index -= 1) {
+    const entry = path[index]?.entry;
+    if (entry?.workId !== input.workId) continue;
+    if (
+      entry.kind === "compaction_notice" &&
+      entry.result === "failed" &&
+      entry.diagnostic === goesOnUnshortenedMessage
+    )
+      return Effect.void;
+    if (entry.kind === "compaction_selection") break;
+  }
+  return writeNotice(input, {
+    sessionId: input.sessionId,
+    workId: input.workId,
+    trigger,
+    result: "failed",
+    diagnostic: goesOnUnshortenedMessage,
+  });
+}
+
+/** Record an automatic compaction that failed, and whether it was the last. */
+function recordAutoFailure(
+  input: CommitInput,
+  trigger: CompactionTrigger,
+  failure: ShiitakeError,
+): Effect.Effect<void, ShiitakeError> {
+  const noted = readPath(input.store, input.sessionId, input.workId).pipe(
+    Effect.flatMap((path) => noteStopped(input, path, trigger)),
+  );
+  return trigger === "threshold" && failure.message === shorteningStoppedMessage
+    ? noted
+    : recordNotice(input, trigger, failure).pipe(Effect.andThen(noted));
+}
+
 /**
  * Run one automatic compaction. A failure is recorded as a notice and the
  * caller keeps its current context; automatic compaction never fails a run.
- * A message that used up its tries starts none: its notice already says so.
+ * A message that used up its tries starts none.
  */
 function autoCompaction(
   input: CommitInput,
   path: readonly StoredSessionRow[],
   request: CommitRequest,
 ): Effect.Effect<CompactionContext | undefined, ShiitakeError> {
-  if (shorteningStopped(path, input.workId)) return Effect.succeed(undefined);
+  if (shorteningStopped(path, input.workId))
+    return noteStopped(input, path, request.trigger).pipe(Effect.as(undefined));
   return Effect.result(commitCompaction(input, path, request)).pipe(
     Effect.flatMap((result) =>
       result._tag === "Success"
         ? Effect.succeed(result.success)
-        : recordNotice(input, request.trigger, result.failure).pipe(
+        : recordAutoFailure(input, request.trigger, result.failure).pipe(
             Effect.as(undefined),
           ),
     ),
@@ -903,6 +1031,8 @@ type BackgroundSlot = CompactionSlot<BackgroundSummary, ShiitakeError>;
 type BackgroundCompaction = {
   readonly scope: Scope.Scope;
   slot: BackgroundSlot | undefined;
+  /** The summary a refused call has already waited for: once is enough. */
+  waitedFor: BackgroundSlot | undefined;
   stopped: boolean;
   /** A summary a crash left pinned: placed without another model call. */
   recovered: CompactionCheckpoint | undefined;
@@ -1057,9 +1187,11 @@ function settleBackground(
         Effect.flatMap((placed) => {
           if (placed._tag === "Success") return Effect.succeed(placed.success);
           background.stopped = true;
-          return recordNotice(input, recovered.trigger, placed.failure).pipe(
-            Effect.as(undefined),
-          );
+          return recordAutoFailure(
+            input,
+            recovered.trigger,
+            placed.failure,
+          ).pipe(Effect.as(undefined));
         }),
       );
     }
@@ -1088,7 +1220,7 @@ function settleBackground(
         background.stopped = true;
         return placed._tag === "Success"
           ? Effect.succeed(undefined)
-          : recordNotice(input, "threshold", placed.failure).pipe(
+          : recordAutoFailure(input, "threshold", placed.failure).pipe(
               Effect.as(undefined),
             );
       }),
@@ -1378,6 +1510,25 @@ function betweenTurns(
     });
 }
 
+function ownSummary(background: BackgroundCompaction): OwnSummary {
+  return {
+    // The slot stays until the next between-turn point, so a summary that
+    // ended just after the refusal still counts.
+    mayHaveHeldCredit: () => {
+      const { slot } = background;
+      if (slot === undefined || slot === background.waitedFor) return false;
+      background.waitedFor = slot;
+      return true;
+    },
+    // It is placed at the next between-turn point, as if nobody had waited.
+    ended: Effect.suspend(() =>
+      background.slot?.fiber === undefined
+        ? Effect.void
+        : Fiber.await(background.slot.fiber).pipe(Effect.asVoid),
+    ),
+  };
+}
+
 /** Run terminal outcomes through post-threshold and one-time recovery policy. */
 function postRunOutcome(
   input: SessionCompactionInput,
@@ -1386,12 +1537,9 @@ function postRunOutcome(
 ): Effect.Effect<MuleRunOutcome, ShiitakeError> {
   return Effect.gen(function* () {
     let current = initial;
-    let recoveryAttempted = initial.path.some(
-      ({ entry }) =>
-        entry.kind === "compaction" &&
-        entry.workId === input.workId &&
-        entry.data.resumesRun,
-    );
+    let recoveryAttempted =
+      unansweredShortening(initial.path, input.workId)?.data.resumesRun ===
+      true;
     for (;;) {
       const working: WorkingContext = {
         path: current.path,
@@ -1401,8 +1549,10 @@ function postRunOutcome(
       const outcome = yield* input.run(
         working.messages,
         betweenTurns(input, working, background),
+        ownSummary(background),
       );
       const recovery = classifyRecovery(outcome, input.model);
+      if (outcome.messages.some(answers)) recoveryAttempted = false;
       const retry = recovery.retry && !recoveryAttempted;
       // A summary still running when the run ends is waited for and placed
       // first; it then stands in for the post-run compaction.
@@ -1455,6 +1605,7 @@ export function runWithCompaction(
     const background: BackgroundCompaction = {
       scope: yield* Effect.scope,
       slot: undefined,
+      waitedFor: undefined,
       stopped: false,
       recovered: unsettledCompactionCheckpoint(input.path),
     };
@@ -1483,6 +1634,8 @@ export function compactSession(
     | "model"
     | "reasoning"
     | "stream"
+    | "retryable"
+    | "notSent"
     | "cleanup"
     | "observeTurn"
     | "handoff"

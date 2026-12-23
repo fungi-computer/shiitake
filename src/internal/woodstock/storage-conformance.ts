@@ -151,6 +151,7 @@ function compact(owner: SqliteOwner, sessionId: string, head: string) {
     workId: sessionIds.work.generate(),
     trigger: "threshold",
     tokensAfter: 10,
+    shortened: false,
     head,
     // Conformance rows are synthetic retained bytes, not Session output.
     summary: retainedOutput({ text: "summary" }),

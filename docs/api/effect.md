@@ -44,6 +44,7 @@ type ModelAcquisitionEffect = Readonly<{
   retryable: (message) => boolean;
   retryAfterLimit?: boolean;
   failureReason?: (message) => string | undefined;
+  notSent?: (message) => NotSentReason | undefined;
   rejection?: (message) => ProviderRejection | undefined;
   providerError?: (message) => string | undefined;
   release: Effect.Effect<void, ShiitakeError>;
@@ -500,6 +501,12 @@ Re-exports [InstructionSource](index.md#instructionsource)
 ### ModelAcquisition
 
 Re-exports [ModelAcquisition](index.md#modelacquisition)
+
+---
+
+### NotSentReason
+
+Re-exports [NotSentReason](index.md#notsentreason)
 
 ---
 

@@ -151,16 +151,17 @@ it("goes on from its finished parts when the pass keeps ending", async () => {
     ...Array.from({ length: 8 }, () => long),
     "recent",
   ]);
-  // Every part is cut off once before it is answered.
-  const cutOnce = () => (paid.length % 2 === 1 ? "hang" : "answer");
+  // The first two parts are each cut off once before they are answered.
+  const cut = [0, 2];
+  const cutOnce = () => (cut.includes(paid.length - 1) ? "hang" : "answer");
   let passes = 0;
   while ((await shorten("work", cutOnce)) === "cut") passes += 1;
 
   // Only the cut requests repeat: an answered part is never asked again.
-  const parts = paid.filter((_, index) => index % 2 === 1);
+  const parts = paid.filter((_, index) => !cut.includes(index));
   expect(parts.join("")).toBe("abcdefgh");
-  expect(paid).toHaveLength(2 * parts.length);
-  expect(passes).toBe(parts.length);
+  expect(paid.slice(0, 4)).toEqual([parts[0], parts[0], parts[1], parts[1]]);
+  expect(passes).toBe(cut.length);
   const compaction = read().find(({ entry }) => entry.kind === "compaction");
   // The fixture reports ten output tokens for each answered part.
   expect(compaction?.entry).toMatchObject({
@@ -179,12 +180,10 @@ it("stops for good after a fixed number of requests, however often it restarts",
     passes += 1;
     if (passes > 40) throw new Error("shortening has no end");
   }
-  expect(paid).toHaveLength(16);
+  expect(paid).toHaveLength(3);
   const notice = read().at(-1)?.entry;
   expect(notice).toMatchObject({ kind: "compaction_notice", result: "failed" });
-  expect(JSON.stringify(notice)).toContain(
-    "could not be shortened in 16 tries",
-  );
+  expect(JSON.stringify(notice)).toContain("could not be shortened in 3 tries");
 });
 
 it("cuts one message that is too long for the summary and keeps it whole in the chat", async () => {
@@ -204,15 +203,13 @@ it("does not pay again for the parts of a shortening that failed", async () => {
   expect(paid).toEqual(["ab", "cd", "cd"]);
 });
 
-it("keeps the last part it paid for when its requests run out", async () => {
-  // Twenty prompts, one to a request: more than one shortening may send.
+it("counts only requests that came to nothing, not finished parts", async () => {
+  // Twenty prompts, one to a request, all in one shortening.
   const { paid, shorten } = await chat([
     ...Array.from({ length: 20 }, () => "x".repeat(50_000)),
     "recent",
   ]);
-  expect(await shorten("first", () => "answer")).toBe("Failure");
-  expect(paid).toHaveLength(16);
-  expect(await shorten("second", () => "answer")).toBe("Success");
+  expect(await shorten("work", () => "answer")).toBe("Success");
   expect(paid.join("")).toBe("abcdefghijklmnopqrst");
 });
 

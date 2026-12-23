@@ -321,6 +321,12 @@ const StoredSessionEntrySchema = Schema.Union([
       tokensBefore: Schema.Number,
       /** Estimated context tokens right after this compaction. */
       tokensAfter: Schema.optionalKey(Schema.Number),
+      /**
+       * Whether that is enough shorter than just before to count as a
+       * shortening that worked. Both sizes are estimated from the same
+       * messages; `tokensBefore` may also count instructions and tools.
+       */
+      shortened: Schema.optionalKey(Schema.Boolean),
       usage,
       contextRevision: boundedId,
       /**
@@ -357,7 +363,7 @@ const StoredSessionEntrySchema = Schema.Union([
     /** Written again before each further request; the newest row stands. */
     progress: Schema.optionalKey(
       Schema.Struct({
-        requests: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+        requests: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
         history: Schema.optionalKey(summaryPart),
         prefix: Schema.optionalKey(summaryPart),
       }),

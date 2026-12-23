@@ -170,13 +170,13 @@ describe("manual /compact (Node, node:sqlite, faux)", () => {
       });
       await settle(run);
       // The second turn splits: a history summary, then its turn prefix.
-      // Pi adds the focus to the history summary only.
+      // Pi adds the focus to both.
       const summary = run.requests.filter(isSummaryRequest);
       expect(summary).toHaveLength(2);
-      expect(userText(summary[0])).toContain(
-        "Additional focus: keep every API name",
-      );
-      expect(userText(summary[1])).not.toContain("Additional focus");
+      for (const request of summary)
+        expect(userText(request)).toContain(
+          "Additional focus: keep every API name",
+        );
       const snapshot = await agent.session(sessionId).read();
       expect(snapshot.compactions?.[0]).toMatchObject({ trigger: "manual" });
     } finally {

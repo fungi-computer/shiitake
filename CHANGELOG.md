@@ -1,5 +1,45 @@
 # @fungi.computer/shiitake
 
+## 0.28.0
+
+### Minor Changes
+
+- Changes since 0.27.12:
+
+  - fix(shiitake): keep interrupted prompt extensions available on restart
+  - fix(shiitake): drain prompt hooks during an orderly stop
+  - fix: distinguish team ai capacity from supplier failures
+  - fix(hub): keep who denied, who cancelled and browser credit from visitors
+  - fix(shiitake): do not name who cancelled work to a visitor's Agent
+  - fix(session-wire): drop every failure reason a visitor's Agent could read
+  - fix(session-wire): record whose words a failed reply holds
+  - fix(shiitake): keep a long prompt's price out of the Agent model list
+  - fix(shiitake): load Pi's output limit with the first summary, not at startup
+  - fix(session-wire): keep failure reasons from website visitors
+  - fix(shiitake): let a small window shorten as often as it needs
+  - fix(shiitake): count every shortening that worked, not three in one message
+  - fix(shiitake): refuse an empty summary and say when shortening stops
+  - fix(shiitake): keep summaries from stopping a job or its credit
+  - fix(shiitake): shorten again in one message once the model has answered
+  - fix(shiitake): accept a model without a long prompt price
+  - feat(billing): charge a very long prompt at its supplier's long price
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.49.3
+  - @fungi.computer/carrier@0.5.0
+  - @fungi.computer/mule@0.4.13
+  - @fungi.computer/session-wire@0.0.82
+  - @fungi.computer/veil@0.14.16
+  - @fungi.computer/knapsack@0.6.3
+  - @fungi.computer/seam@0.2.29
+  - @fungi.computer/mycelium@0.6.34
+
 ## 0.27.12
 
 ### Patch Changes

@@ -492,6 +492,7 @@ function commitLaterCompaction(run: Run): void {
     resumesRun: false,
     tokensBefore: 1,
     tokensAfter: 1,
+    shortened: false,
     usage,
     contextRevision: leaf.id,
   });

@@ -94,6 +94,7 @@ function asEffectAcquisition(
     | "retryable"
     | "retryAfterLimit"
     | "rejection"
+    | "notSent"
   > = {
     model: acquisition.model,
     release,
@@ -111,6 +112,8 @@ function asEffectAcquisition(
     shared = { ...shared, providerError: acquisition.providerError };
   if (acquisition.rejection !== undefined)
     shared = { ...shared, rejection: acquisition.rejection };
+  if (acquisition.notSent !== undefined)
+    shared = { ...shared, notSent: acquisition.notSent };
   if (acquisition.stream === undefined)
     return acquisition.retryAfterMs === undefined
       ? Object.freeze(shared)

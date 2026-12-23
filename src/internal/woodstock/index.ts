@@ -19,7 +19,10 @@ import type {
   SessionExtensionSlots,
   SessionSnapshot,
 } from "@fungi.computer/session-wire";
-import { assistantTextBlocks } from "@fungi.computer/mule/assistant-text";
+import {
+  assistantTextBlocks,
+  textWriter,
+} from "@fungi.computer/mule/assistant-text";
 import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import {
   decodeClientReadOptions,
@@ -362,10 +365,17 @@ function assistantText(message: AssistantMessage): string {
   return assistantTextBlocks(message.content).join("").trim();
 }
 
-/** Read the last exact completed assistant text produced by accepted work. */
+/**
+ * Read the last assistant text produced by accepted work. `answersOnly` leaves
+ * out a host's own words, such as a refusal, which are no answer.
+ */
 export function readSettlementContent(
   owner: SqliteOwner,
-  input: Readonly<{ sessionId: string; commandFactId: string }>,
+  input: Readonly<{
+    sessionId: string;
+    commandFactId: string;
+    answersOnly?: boolean;
+  }>,
 ): Effect.Effect<string, ShiitakeError> {
   return storeEffect(() => {
     const admission = readSessionCommandAdmission(
@@ -383,6 +393,8 @@ export function readSettlementContent(
     for (let index = entries.length - 1; index >= 0; index -= 1) {
       const entry = entries[index]?.entry;
       if (entry?.kind === "message" && entry.value.role === "assistant") {
+        if (input.answersOnly === true && textWriter(entry.value) === "host")
+          continue;
         const text = assistantText(entry.value);
         if (text !== "") return text;
       }
@@ -402,6 +414,8 @@ export function readSettlementStretchContent(
       const content = yield* readSettlementContent(owner, {
         sessionId: input.sessionId,
         commandFactId,
+        // An earlier turn's refusal is not what this later turn answered.
+        answersOnly: commandFactId !== input.commandFactId,
       });
       if (content !== "") return content;
       const currentId: string = commandFactId;
@@ -1208,11 +1222,15 @@ export function toLiveRetryEvent(
     };
   // Mule's retry text is Pi's private error body. Woodstock's retry journal
   // feeds status and recovery, not the owner's failed-turn conversation.
-  const safeReason = retryFailureReason(event.cause, {
-    runId: event.run.value,
-    provider: model.provider,
-    model: model.id,
-  });
+  const safeReason = retryFailureReason(
+    event.cause,
+    {
+      runId: event.run.value,
+      provider: model.provider,
+      model: model.id,
+    },
+    event.type === "retry_scheduled" ? "retry" : "failed",
+  );
   return event.type === "retry_scheduled"
     ? {
         type: "auto_retry_start",

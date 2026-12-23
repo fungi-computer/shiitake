@@ -8,6 +8,8 @@ import type {
   Message,
   UserMessage,
 } from "@fungi.computer/mule/effect";
+import { estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate";
+import { contentText } from "@earendil-works/pi-ai/utils/text";
 import * as Schema from "effect/Schema";
 import { assistantTextBlocks } from "@fungi.computer/mule/assistant-text";
 
@@ -122,19 +124,12 @@ function truncateForSummary(text: string): string {
   return `${text.slice(0, TOOL_RESULT_MAX_CHARS)}\n\n[... ${remainingCharacters} more characters truncated]`;
 }
 
-const encoder = new TextEncoder();
-
-/** One message's text, cut until its size in a request body fits `maxBytes`. */
-function fitMessage(text: string, maxBytes: number): string {
-  let kept = text.length;
-  for (;;) {
-    const size = encoder.encode(JSON.stringify(text.slice(0, kept))).length;
-    if (size <= maxBytes || kept === 0) break;
-    kept = Math.min(kept - 1, Math.floor((kept * maxBytes) / size));
-  }
-  return kept === text.length
-    ? text
-    : `${text.slice(0, kept)}\n\n[... ${String(text.length - kept)} more characters truncated]`;
+/** One message's text, cut to `maxTokens` by Pi's estimate. */
+function fitMessage(text: string, maxTokens: number): string {
+  const tokens = estimateTextTokens(text);
+  if (tokens <= maxTokens) return text;
+  const kept = Math.floor((text.length * maxTokens) / tokens);
+  return `${text.slice(0, kept)}\n\n[... ${String(text.length - kept)} more characters truncated]`;
 }
 
 /** Pi v0.84.4's summary serialization, retained as a separate walk. */
@@ -172,15 +167,15 @@ function serializeToolResultMessage(
   return content ? `[Tool result]: ${truncateForSummary(content)}` : undefined;
 }
 
-/** `maxMessageBytes` cuts each longer message; the stored chat keeps it whole. */
+/** `maxMessageTokens` cuts each longer message; the stored chat keeps it whole. */
 export function serializeConversation(
   messages: readonly Message[],
-  maxMessageBytes = Number.POSITIVE_INFINITY,
+  maxMessageTokens = Number.POSITIVE_INFINITY,
 ): string {
   return messages
     .flatMap((message) => {
       const text = serializeMessage(message);
-      return text === undefined ? [] : [fitMessage(text, maxMessageBytes)];
+      return text === undefined ? [] : [fitMessage(text, maxMessageTokens)];
     })
     .join("\n\n");
 }
@@ -241,7 +236,7 @@ export const DEFAULT_COMPACTION_SETTINGS: CompactionSettings = {
   backgroundTokens: 32768,
 };
 
-export const SUMMARIZATION_SYSTEM_PROMPT = `You are a context summarization assistant. Your task is to read a conversation between a user and an AI coding assistant, then produce a structured summary following the exact format specified.
+export const SUMMARIZATION_SYSTEM_PROMPT = `You are a context summarization assistant. Your task is to read a conversation between a user and an AI assistant, then produce a structured summary following the exact format specified.
 
 Do NOT continue the conversation. Do NOT respond to any questions in the conversation. ONLY output the structured summary.`;
 
@@ -346,7 +341,10 @@ export function summaryFailure(
   }
   if (response.stopReason === "length")
     return `${label} failed: generation hit the token cap and the summary is incomplete`;
-  return response.content.some((part) => part.type === "toolCall")
-    ? `${label} attempted to call a tool`
+  if (response.content.some((part) => part.type === "toolCall"))
+    return `${label} attempted to call a tool`;
+  // Not in Pi 1.11.0: an empty summary would replace the task and every result.
+  return contentText(response.content).trim() === ""
+    ? `${label} failed: the answer had no text`
     : undefined;
 }

@@ -1,3 +1,4 @@
+import type { NotSentReason } from "../contracts.js";
 import type { TurnPhase } from "../turn-observation.js";
 /** Content-free observations from one summary provider attempt. */
 export type SummaryObserver = (
@@ -24,6 +25,7 @@ import type {
 // Leaf helpers, not Pi's root entry, which also evaluates its validators.
 import {
   estimateContextTokens,
+  estimateTextTokens,
   estimateMessageTokens,
 } from "@earendil-works/pi-ai/utils/estimate";
 import { retryAssistantCall } from "@earendil-works/pi-ai/utils/retry";
@@ -371,27 +373,36 @@ const RETRY_POLICY: RetryPolicy = {
   baseDelayMs: 2000,
 };
 
-function completeSummarization(
+async function completeSummarization(
   model: Model<Api>,
   context: Context,
   options: SimpleStreamOptions,
   streamFn: MuleStreamFunction | undefined,
   observe: SummaryObserver | undefined,
-  beforeRequest: () => Promise<void>,
+  ledger: SummaryLedger,
 ) {
+  const input = normalizeContext(context);
+  // Loaded with the first summary: it brings Pi's model code, which must stay
+  // out of a Worker's startup.
+  const { clampMaxTokensToContext } =
+    await import("@earendil-works/pi-ai/api/simple-options");
   const requestOptions = {
     ...options,
+    // The output Pi asks for: the model's own limit, or what the prompt leaves
+    // of the window. A smaller one cuts off a thinking model, and that summary
+    // is paid for and thrown away (Pi #9512).
+    maxTokens: clampMaxTokensToContext(model, input, model.maxTokens),
     cacheRetention: "none" as const,
     sessionId: options.sessionId ?? uuidv7(),
   };
   let attempt = 0;
   return retryAssistantCall(
     async () => {
-      await beforeRequest();
+      await ledger.beforeRequest(requestOptions.signal);
       observe?.({ phase: "model_request", attempt: ++attempt });
       const stream = await (streamFn ?? streamModel)(
         model,
-        normalizeContext(context),
+        input,
         requestOptions,
       );
       let first = true;
@@ -403,7 +414,9 @@ function completeSummarization(
         // Pi owns result accumulation; no model content enters the observation.
         if (event.type === "done" || event.type === "error") break;
       }
-      return stream.result();
+      const response = await stream.result();
+      ledger.answered(response);
+      return response;
     },
     RETRY_POLICY,
     requestOptions.signal,
@@ -432,7 +445,7 @@ type Messages = CompactionPreparation["messagesToSummarize"];
 function historyPrompt(
   messages: Messages,
   previousSummary: string,
-  maxMessageBytes: number,
+  maxMessageTokens: number,
   instructions: string | undefined,
 ): string {
   const hasPreviousSummary = previousSummary.length > 0;
@@ -443,19 +456,20 @@ function historyPrompt(
     instructions === undefined
       ? basePrompt
       : `${basePrompt}\n\nAdditional focus: ${instructions}`;
-  return `<conversation>\n${serializeConversation(messages, maxMessageBytes)}\n</conversation>\n\n${hasPreviousSummary ? `<previous-summary>\n${previousSummary}\n</previous-summary>\n\n` : ""}${focused}`;
+  return `<conversation>\n${serializeConversation(messages, maxMessageTokens)}\n</conversation>\n\n${hasPreviousSummary ? `<previous-summary>\n${previousSummary}\n</previous-summary>\n\n` : ""}${focused}`;
 }
 
 function prefixPrompt(
   messages: Messages,
   previousSummary: string,
-  maxMessageBytes: number,
+  maxMessageTokens: number,
+  instructions: string | undefined,
 ): string {
   const earlier =
     previousSummary.length > 0
       ? `# Checkpoint of the messages before these\n${previousSummary}\n\n`
       : "";
-  return `${earlier}# Conversation\n${serializeConversation(messages, maxMessageBytes)}\n\n# Instructions\n${TURN_PREFIX_SUMMARIZATION_PROMPT}`;
+  return `${earlier}# Conversation\n${serializeConversation(messages, maxMessageTokens)}\n\n# Instructions\n${TURN_PREFIX_SUMMARIZATION_PROMPT}${instructions === undefined ? "" : `\n\nAdditional focus: ${instructions}`}`;
 }
 
 /** The host's Vault redaction of one summary prompt, before any model sees it. */
@@ -475,7 +489,8 @@ export type SummaryPart = Readonly<{
 
 /** One shortening's stored state: what it has asked for and what it has. */
 export type SummaryProgress = Readonly<{
-  /** Requests that may have cost something, the next one included. */
+  /** Requests that may have cost something for nothing, since the last shortening
+   * that worked. */
   requests: number;
   history?: SummaryPart;
   prefix?: SummaryPart;
@@ -486,16 +501,24 @@ export type SummaryJournal = Readonly<{
   /** `resumed`: its last counted request was already sent by an earlier pass. */
   start: SummaryProgress & Readonly<{ resumed: boolean }>;
   save: (progress: SummaryProgress) => Promise<void>;
+  /** Why the model's door sent nothing for this answer, if it did not. */
+  notSent: (response: AssistantMessage) => NotSentReason | undefined;
+  /** Refused before it was sent, or by the supplier before any output. */
+  free: (response: AssistantMessage) => boolean;
 }>;
 
 /**
- * Requests shortening may send for one message of the person: every restart,
- * retry and further shortening of that message shares them.
+ * Summary requests one message of the person may pay for in a row for nothing:
+ * without a finished part, or for a summary that made the chat hardly shorter.
+ * Restarts, retries and further shortenings of it share them.
  */
-export const maxSummaryRequests = 16;
+export const maxSummaryRequests = 3;
 export const shorteningStoppedMessage = `This chat could not be shortened in ${String(maxSummaryRequests)} tries, so it stopped to save credit. Send a message to try again, or start a new chat.`;
 
-/** Counts every request before it is sent and keeps every finished part. */
+/** The same moment while the message's own work goes on. */
+export const goesOnUnshortenedMessage = `This chat could not be shortened in ${String(maxSummaryRequests)} tries. The Agent goes on, but answers cost more as the chat grows. Send a message to try again, or start a new chat.`;
+
+/** Counts every request before it is sent, and takes it back if it was free. */
 function summaryLedger(journal: SummaryJournal | undefined) {
   let progress: SummaryProgress = {
     requests: 1,
@@ -503,10 +526,17 @@ function summaryLedger(journal: SummaryJournal | undefined) {
   };
   // The first request is counted by the selection row itself.
   let counted = journal?.start.resumed !== true;
+  let unsaved = false;
+  const save = async () => {
+    unsaved = false;
+    await journal?.save(progress);
+  };
   return {
     finished: (kind: "history" | "prefix") => progress[kind],
     finish: (kind: "history" | "prefix", part: SummaryPart) => {
-      progress = { ...progress, [kind]: part };
+      // It was worth its cost; what failed before it still counts.
+      const requests = Math.max(0, progress.requests - 1);
+      progress = { ...progress, requests, [kind]: part };
     },
     beforeRequest: async (signal: AbortSignal | undefined) => {
       signal?.throwIfAborted();
@@ -516,16 +546,18 @@ function summaryLedger(journal: SummaryJournal | undefined) {
       }
       const spent = progress.requests >= maxSummaryRequests;
       if (!spent) progress = { ...progress, requests: progress.requests + 1 };
-      await journal?.save({
-        requests: progress.requests,
-        ...(progress.history && { history: progress.history }),
-        ...(progress.prefix && { prefix: progress.prefix }),
-      });
+      await save();
       if (spent) throw new Error(shorteningStoppedMessage);
     },
-    /** Refused for its size: nothing was made, so nothing was paid. */
-    refused: () => {
-      counted = true;
+    answered: (response: AssistantMessage) => {
+      if (journal?.free(response) !== true) return;
+      progress = { ...progress, requests: Math.max(0, progress.requests - 1) };
+      unsaved = true;
+    },
+    notSent: (response: AssistantMessage) => journal?.notSent(response),
+    /** Shortening ended without a result: keep what its last answer changed. */
+    failed: async () => {
+      if (unsaved) await save();
     },
   };
 }
@@ -533,7 +565,7 @@ function summaryLedger(journal: SummaryJournal | undefined) {
 type SummaryLedger = ReturnType<typeof summaryLedger>;
 
 /** The smallest a message is cut to before its refusal is final. */
-const minMessageBytes = 8_000;
+const minMessageTokens = 2_000;
 
 /**
  * Summarize in one request, or in several when that is too long: each part
@@ -551,13 +583,13 @@ async function summarizeInParts(
   request: (
     messages: Messages,
     previousSummary: string,
-    maxMessageBytes: number,
+    maxMessageTokens: number,
   ) => Promise<AssistantMessage>,
 ): Promise<Pick<SummaryPart, "summary" | "usage"> | undefined> {
   const { messages, ids } = source;
   let part = ledger.finished(kind);
   let take = messages.length;
-  let maxMessageBytes = Number.POSITIVE_INFINITY;
+  let maxMessageTokens = Number.POSITIVE_INFINITY;
   while ((part?.done ?? 0) < messages.length) {
     const from = part?.done ?? 0;
     const chosen = messages.slice(from, from + take);
@@ -566,28 +598,29 @@ async function summarizeInParts(
       response = await request(
         chosen,
         part?.summary ?? previousSummary,
-        maxMessageBytes,
+        maxMessageTokens,
       );
     } catch (error) {
       if (!(error instanceof SummaryInputTooLong)) throw error;
-      ledger.refused();
       /** Cut longer messages shorter; false when none was long enough. */
-      const cutTo = (bytes: number) => {
-        const before = serializeConversation(chosen, maxMessageBytes);
-        maxMessageBytes = Math.max(minMessageBytes, Math.floor(bytes));
-        return serializeConversation(chosen, maxMessageBytes) !== before;
+      const cutTo = (tokens: number) => {
+        const before = serializeConversation(chosen, maxMessageTokens);
+        maxMessageTokens = Math.max(minMessageTokens, Math.floor(tokens));
+        return serializeConversation(chosen, maxMessageTokens) !== before;
       };
-      // A quarter of the window leaves room for the earlier summary, also
-      // where a host counts bytes against a smaller limit.
+      // A quarter of the window leaves room for the earlier summary.
       if (
-        maxMessageBytes === Number.POSITIVE_INFINITY &&
+        maxMessageTokens === Number.POSITIVE_INFINITY &&
         cutTo(contextWindow / 4)
       )
         continue;
       if (chosen.length > 1) take = Math.ceil(chosen.length / 2);
       else if (
         !cutTo(
-          Math.min(maxMessageBytes, serializeConversation(chosen).length) / 2,
+          Math.min(
+            maxMessageTokens,
+            estimateTextTokens(serializeConversation(chosen)),
+          ) / 2,
         )
       )
         throw error;
@@ -609,9 +642,19 @@ async function summarizeInParts(
   return part;
 }
 
+/** Each fits a notice. */
+const noCreditMessages = {
+  credit_on_hold:
+    "This chat was not shortened, because calls that are still running hold your credit. Nothing was charged for it. Try again in a few minutes.",
+  credit_short:
+    "The credit that is left does not cover shortening this chat. Nothing was charged for it. Add credit, switch to a cheaper model, or start a new chat.",
+  // No model is cheaper.
+  credit_short_smallest:
+    "The credit that is left does not cover shortening this chat. Nothing was charged for it. Add credit, or start a new chat.",
+} satisfies Record<Exclude<NotSentReason, "refused">, string>;
+
 async function summarize(
   model: Model<Api>,
-  maxTokens: number,
   signal: AbortSignal | undefined,
   prompt: string,
   label: string,
@@ -620,16 +663,18 @@ async function summarize(
   observe: SummaryObserver | undefined,
   ledger: SummaryLedger,
 ): Promise<AssistantMessage> {
-  const options: SimpleStreamOptions =
-    signal === undefined ? { maxTokens } : { maxTokens, signal };
+  const options: SimpleStreamOptions = signal === undefined ? {} : { signal };
   const response = await completeSummarization(
     model,
     buildContext(await redact(prompt)),
     options,
     streamFn,
     observe,
-    () => ledger.beforeRequest(signal),
+    ledger,
   );
+  const notSent = ledger.notSent(response);
+  if (notSent !== undefined && notSent !== "refused")
+    throw new Error(noCreditMessages[notSent]);
   const failureMessage = summaryFailure(response, label);
   if (failureMessage !== undefined)
     throw isContextOverflow(response)
@@ -641,7 +686,6 @@ async function summarize(
 function historySummary(
   preparation: CompactionPreparation,
   model: Model<Api>,
-  maxTokens: number,
   signal: AbortSignal | undefined,
   instructions: string | undefined,
   redact: RedactPrompt,
@@ -655,12 +699,16 @@ function historySummary(
     preparation.previousSummary ?? "",
     model.contextWindow,
     ledger,
-    (messages, previousSummary, maxMessageBytes) =>
+    (messages, previousSummary, maxMessageTokens) =>
       summarize(
         model,
-        maxTokens,
         signal,
-        historyPrompt(messages, previousSummary, maxMessageBytes, instructions),
+        historyPrompt(
+          messages,
+          previousSummary,
+          maxMessageTokens,
+          instructions,
+        ),
         "Summarization",
         redact,
         streamFn,
@@ -674,6 +722,7 @@ function prefixSummary(
   preparation: CompactionPreparation,
   model: Model<Api>,
   signal: AbortSignal | undefined,
+  instructions: string | undefined,
   redact: RedactPrompt,
   streamFn: MuleStreamFunction | undefined,
   observe: SummaryObserver | undefined,
@@ -685,15 +734,11 @@ function prefixSummary(
     "",
     model.contextWindow,
     ledger,
-    (messages, previousSummary, maxMessageBytes) =>
+    (messages, previousSummary, maxMessageTokens) =>
       summarize(
         model,
-        Math.min(
-          Math.floor(0.5 * preparation.settings.reserveTokens),
-          model.maxTokens > 0 ? model.maxTokens : Number.POSITIVE_INFINITY,
-        ),
         signal,
-        prefixPrompt(messages, previousSummary, maxMessageBytes),
+        prefixPrompt(messages, previousSummary, maxMessageTokens, instructions),
         "Turn prefix summarization",
         redact,
         streamFn,
@@ -751,36 +796,41 @@ async function compactPromise(
   journal: SummaryJournal | undefined,
 ): Promise<CompactionResult> {
   const ledger = summaryLedger(journal);
-  const maxTokens = Math.min(
-    Math.floor(0.8 * preparation.settings.reserveTokens),
-    model.maxTokens > 0 ? model.maxTokens : Number.POSITIVE_INFINITY,
-  );
-  // Pi runs the two summaries one after the other: in order, and never two
-  // concurrent calls against a single-concurrency provider (Pi #5536).
-  const historyResult = await historySummary(
-    preparation,
-    model,
-    maxTokens,
-    signal,
-    instructions,
-    redact,
-    streamFn,
-    observe,
-    ledger,
-  );
-  const turnPrefixResult =
-    preparation.isSplitTurn && preparation.turnPrefixMessages.length > 0
-      ? await prefixSummary(
-          preparation,
-          model,
-          signal,
-          redact,
-          streamFn,
-          observe,
-          ledger,
-        )
-      : undefined;
-  return composeCompactionResult(preparation, historyResult, turnPrefixResult);
+  try {
+    // Pi runs the two summaries one after the other: in order, and never two
+    // concurrent calls against a single-concurrency provider (Pi #5536).
+    const historyResult = await historySummary(
+      preparation,
+      model,
+      signal,
+      instructions,
+      redact,
+      streamFn,
+      observe,
+      ledger,
+    );
+    const turnPrefixResult =
+      preparation.isSplitTurn && preparation.turnPrefixMessages.length > 0
+        ? await prefixSummary(
+            preparation,
+            model,
+            signal,
+            instructions,
+            redact,
+            streamFn,
+            observe,
+            ledger,
+          )
+        : undefined;
+    return composeCompactionResult(
+      preparation,
+      historyResult,
+      turnPrefixResult,
+    );
+  } catch (error) {
+    await ledger.failed();
+    throw error;
+  }
 }
 
 /** Run scope owns both the release budget and the incomplete-cleanup observation. */

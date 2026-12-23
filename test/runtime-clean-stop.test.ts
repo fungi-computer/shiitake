@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { fauxModel } from "@fungi.computer/mule/testing";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
@@ -6,6 +9,8 @@ import * as Fiber from "effect/Fiber";
 import { afterEach, expect, it, vi } from "vitest";
 import { make } from "../src/effect.js";
 import { Shiitake } from "../src/index.js";
+import { defineExtension } from "../src/extensions.js";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
 import type { RuntimeHostEffect } from "../src/effect.js";
 import { type ShiitakeError } from "@fungi.computer/session-wire/errors";
 
@@ -363,3 +368,166 @@ it("does not claim drain while foreign instruction acquisition is still pending"
     fixture.close();
   }
 });
+
+it.each([true, false])(
+  "hands a run back when the stop lands while its extension prompt is built: hook settles=%s",
+  async (settles) => {
+    const fixture = createNativeSqliteOwnerFixture();
+    const runtime = createCompatibilityRuntimeHost();
+    const faux = fauxModel([]);
+    let markStarted: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    let finishSection: () => void = () => undefined;
+    const section = new Promise<void>((resolve) => {
+      finishSection = resolve;
+    });
+    const id = ExtensionId.make("test-slow-prompt");
+    const agent = await Shiitake.make({
+      store: fixture.owner,
+      runtime: runtime.runtime,
+      extensions: {
+        roster: [
+          defineExtension({ id, version: "1.0.0" }).define({
+            // Skills reads its catalog here, through a Promise Effect cannot see.
+            prompt: () =>
+              Effect.promise(async () => {
+                markStarted();
+                await section;
+                return [{ name: "guide", text: "Section" }];
+              }),
+          }),
+        ],
+        grants: [{ id, capabilities: ["prompt"] }],
+      },
+      instructions: {
+        load: () => Promise.resolve({ revision: "stop", text: "Answer." }),
+      },
+      model: {
+        acquire: () =>
+          Promise.resolve({
+            model: faux.model,
+            stream: faux.stream,
+            retryable: () => false,
+            release: () => Promise.resolve(),
+          }),
+      },
+    });
+    try {
+      const accepted = await agent
+        .session("prompt")
+        .send("Wait", { requestId: "prompt" });
+      const result = runtime.runNext().then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      await started;
+      const closing = agent.close();
+      if (settles) {
+        finishSection();
+        await expect(closing).resolves.toBeUndefined();
+        expect(await result).toBeUndefined();
+      } else {
+        // A hook that never settles is still no proof of a drain.
+        await expect(closing).rejects.toMatchObject({
+          message: "Runtime execution did not drain",
+        });
+        expect(await result).toBeDefined();
+      }
+      expect(
+        fixture.owner.sql
+          .exec(
+            "SELECT state, recovery_count FROM watchdog_jobs WHERE job_id = ?",
+            accepted.commandId,
+          )
+          .one(),
+      ).toEqual({ state: settles ? "queued" : "running", recovery_count: 0 });
+      expect(faux.state.callCount).toBe(0);
+    } finally {
+      finishSection();
+      fixture.close();
+    }
+  },
+);
+
+it.each([true, false])(
+  "keeps a prompt failure durable only when its run was not stopped: stopped=%s",
+  async (stopped) => {
+    const directory = await mkdtemp(join(tmpdir(), "shiitake-prompt-stop-"));
+    const databasePath = join(directory, "agent.sqlite");
+    let fixture = createNativeSqliteOwnerFixture(databasePath);
+    let markStarted: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    let finishSection: () => void = () => undefined;
+    const section = new Promise<void>((resolve) => {
+      finishSection = resolve;
+    });
+    const faux = fauxModel([]);
+    const id = ExtensionId.make("test-rejecting-prompt");
+    const extension = defineExtension({ id, version: "1.0.0" }).define({
+      prompt: () =>
+        Effect.promise(async () => {
+          markStarted();
+          await section;
+          throw new Error("Prompt source closed");
+        }),
+    });
+    const open = (runtime: ReturnType<typeof createCompatibilityRuntimeHost>) =>
+      Shiitake.make({
+        store: fixture.owner,
+        runtime: runtime.runtime,
+        extensions: {
+          roster: [extension],
+          grants: [{ id, capabilities: ["prompt"] }],
+        },
+        instructions: {
+          load: () => Promise.resolve({ revision: "stop", text: "Answer." }),
+        },
+        model: {
+          acquire: () =>
+            Promise.resolve({
+              model: faux.model,
+              stream: faux.stream,
+              retryable: () => false,
+              release: () => Promise.resolve(),
+            }),
+        },
+      });
+    const runtime = createCompatibilityRuntimeHost();
+    let agent = await open(runtime);
+    try {
+      const revision = (await agent.extensions.list())[0]?.revision;
+      await agent
+        .session("prompt")
+        .send("Wait", { requestId: "reject-prompt" });
+      const result = runtime.runNext();
+      await started;
+      const closing = stopped ? agent.close() : undefined;
+      finishSection();
+      await result;
+      await closing;
+      expect(faux.state.callCount).toBe(0);
+      await agent.close();
+      fixture.close();
+      // A new SQLite owner and runtime must read the persisted status at the
+      // exact same extension revision, not repair it with a version bump.
+      fixture = createNativeSqliteOwnerFixture(databasePath);
+      agent = await open(createCompatibilityRuntimeHost());
+      expect(await agent.extensions.list()).toMatchObject([
+        {
+          id,
+          revision,
+          status: stopped ? "running" : "stopped",
+        },
+      ]);
+    } finally {
+      finishSection();
+      await agent.close();
+      fixture.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+);

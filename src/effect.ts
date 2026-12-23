@@ -23,6 +23,7 @@ export type {
   InstructionSnapshot,
   InstructionSource,
   ModelAcquisition,
+  NotSentReason,
   ModelDescription,
   ModelSource,
   RuntimeHost,
