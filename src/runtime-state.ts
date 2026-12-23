@@ -25,5 +25,7 @@ export type CloudflareShiitakeState = Readonly<{
   id?: Readonly<{
     /** The identity as text, used to name the store in refusals. */
     toString: () => string;
+    /** The name it was reached by, when the host gives one. */
+    name?: string | undefined;
   }>;
 }>;

@@ -1083,12 +1083,14 @@ export abstract class ShiitakeOwner<
       this.alarmFailures += 1;
       const attempt = this.alarmFailures;
       const retryInMs = alarmRetryDelayMs(attempt);
+      const object = this.ctx.id?.name ?? this.ctx.id?.toString();
       await runSessionPromise(
         Effect.logError("shiitake_alarm_failed").pipe(
           Effect.annotateLogs({
             cause: error instanceof Error ? error.message : String(error),
             attempt,
             retryInMs,
+            object,
           }),
         ),
       );
@@ -1105,6 +1107,7 @@ export abstract class ShiitakeOwner<
                   ? rearmError.message
                   : String(rearmError),
               attempt,
+              object,
             }),
           ),
         );

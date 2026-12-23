@@ -1,5 +1,22 @@
 # @fungi.computer/shiitake
 
+## 0.27.12
+
+### Patch Changes
+
+- Changes since 0.27.11:
+
+  - fix(tooling): alert when a store stays locked
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.49.2
+  - @fungi.computer/knapsack@0.6.2
+  - @fungi.computer/mycelium@0.6.33
+  - @fungi.computer/session-wire@0.0.81
+  - @fungi.computer/veil@0.14.15
+
 ## 0.27.11
 
 ### Patch Changes

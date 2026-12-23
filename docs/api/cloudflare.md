@@ -653,6 +653,7 @@ type CloudflareShiitakeState = Readonly<{
   waitUntil: (task) => void;
   id?: Readonly<{
     toString: () => string;
+    name?: string;
   }>;
 }>;
 ```

@@ -43,6 +43,7 @@ type AlarmFailureLog = Readonly<{
   cause: string | undefined;
   attempt: number | undefined;
   retryInMs: number | undefined;
+  object: string | undefined;
 }>;
 
 const AlarmLogArguments = Schema.Tuple([
@@ -52,6 +53,7 @@ const AlarmLogArguments = Schema.Tuple([
     cause: Schema.optional(Schema.String),
     attempt: Schema.optional(Schema.Number),
     retryInMs: Schema.optional(Schema.Number),
+    object: Schema.optional(Schema.String),
   }),
 ]);
 const decodeAlarmLogArguments = Schema.decodeUnknownSync(AlarmLogArguments);
@@ -65,6 +67,7 @@ const parseAlarmFailureLog = flow(
       cause: annotations.cause,
       attempt: annotations.attempt,
       retryInMs: annotations.retryInMs,
+      object: annotations.object,
     };
   },
 );
@@ -801,6 +804,7 @@ it("alarm failure re-arms with backoff", async () => {
     waitUntil: (task) => {
       tasks.push(task);
     },
+    id: { toString: () => "0af3", name: "agent-backoff" },
   };
   const faux = fauxModel([]);
   faux.setResponses([fauxAssistantMessage("alarm recovery completed")]);
@@ -857,7 +861,11 @@ it("alarm failure re-arms with backoff", async () => {
       .map((args) => parseAlarmFailureLog(args))
       .filter((entry) => entry.event === "shiitake_alarm_failed");
     expect(failureLogs).toHaveLength(2);
-    expect(failureLogs[0]).toMatchObject({ attempt: 1 });
+    // The line names which object failed, for whoever is told about it.
+    expect(failureLogs[0]).toMatchObject({
+      attempt: 1,
+      object: "agent-backoff",
+    });
     expect(failureLogs[1]).toMatchObject({ attempt: 2 });
     // The runtime wraps the storage rejection in its own ShiitakeError; the
     // cause field still carries that message through to the structured log.
