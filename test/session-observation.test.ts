@@ -418,7 +418,7 @@ it("keeps a wake received during replay paging from stalling the queued Session"
     await agent.close();
     fixture.close();
   }
-}, 20_000);
+});
 
 it("retains execution-change wakes during the registration window", async () => {
   const fixture = createNativeSqliteOwnerFixture();

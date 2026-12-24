@@ -11,7 +11,7 @@ import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { fauxModel } from "@fungi.computer/mule/testing";
 import { directSandbox } from "@fungi.computer/mycelium/testing";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
 
 import { Shiitake } from "../src/index.js";
 import { SUMMARIZATION_SYSTEM_PROMPT } from "../src/internal/compaction/utils.js";
@@ -23,7 +23,6 @@ import {
 } from "./fixtures/native-sqlite-owner.fixture.js";
 
 // Every call reads and stores a long chat.
-vi.setConfig({ testTimeout: 60_000 });
 
 const fixtures: ReturnType<typeof createNativeSqliteOwnerFixture>[] = [];
 afterEach(() => {

@@ -197,7 +197,6 @@ it.each([false, true])(
       progressFrames: observed.progressFrames - control.progressFrames,
     }).toEqual({ snapshotReads: 0, contextReads: 0, progressFrames: 0 });
   },
-  60_000,
 );
 
 it.each([

@@ -462,7 +462,7 @@ it("excludes stale usage through the persisted Session caller", async () => {
     await reopenedAgain?.close();
     scenario.fixture.close();
   }
-}, 30_000);
+});
 
 it("compacts without an installed handoff consumer", async () => {
   const fixture = createNativeSqliteOwnerFixture();

@@ -581,7 +581,7 @@ it("(a) keeps the run going while the summary is held and places it at the next 
     await agent.close();
     scenario.fixture.close();
   }
-}, 30_000);
+});
 
 it("(b) drops a held summary as a stale notice when a later head was committed", async () => {
   let committed = false;
@@ -616,7 +616,7 @@ it("(b) drops a held summary as a stale notice when a later head was committed",
     await agent.close();
     scenario.fixture.close();
   }
-}, 30_000);
+});
 
 it("(c) cancelling the run settles its selection without a placed summary, notice or activity", async () => {
   const cancelPoint = deferred();
@@ -682,7 +682,7 @@ it("(c) cancelling the run settles its selection without a placed summary, notic
     await agent.close();
     scenario.fixture.close();
   }
-}, 30_000);
+});
 
 it("(d) crossing the blocking threshold while the summary is held joins it: one summary request", async () => {
   let heldAtCrossing = false;
@@ -734,7 +734,7 @@ it("(d) crossing the blocking threshold while the summary is held joins it: one 
     await agent.close();
     scenario.fixture.close();
   }
-}, 30_000);
+});
 
 it("(e) reads no context path between fork and release", async () => {
   const scenario = harness({ script: releaseAfterTwoHeldTurns() });
@@ -754,7 +754,7 @@ it("(e) reads no context path between fork and release", async () => {
     await agent.close();
     scenario.fixture.close();
   }
-}, 30_000);
+});
 
 it("(f) hands the fork-time arrays to the Zookeeper handoff once", async () => {
   // 3000 kept tokens cut at the first assistant turn: a split turn, so the
@@ -794,7 +794,7 @@ it("(f) hands the fork-time arrays to the Zookeeper handoff once", async () => {
     await agent.close();
     scenario.fixture.close();
   }
-}, 30_000);
+});
 
 it("a summary model error records the failed notice and keeps the context", async () => {
   const scenario = harness({
@@ -815,7 +815,7 @@ it("a summary model error records the failed notice and keeps the context", asyn
     await agent.close();
     scenario.fixture.close();
   }
-}, 30_000);
+});
 
 it("a handoff failure records the failed notice, keeps the context and starts no second attempt", async () => {
   const scenario = harness({
@@ -843,7 +843,7 @@ it("a handoff failure records the failed notice, keeps the context and starts no
     await agent.close();
     scenario.fixture.close();
   }
-}, 30_000);
+});
 
 it("a run that ends while its summary runs waits for it and places it after the terminal", async () => {
   const scenario = harness({
@@ -877,7 +877,7 @@ it("a run that ends while its summary runs waits for it and places it after the 
     await agent.close();
     scenario.fixture.close();
   }
-}, 30_000);
+});
 
 /** Tool turns until the summary is held, then one overflowed reply. */
 function overflowWhileHeld(): Script & { overflowed: () => boolean } {
@@ -929,7 +929,7 @@ it("an overflow while a fitting summary runs joins it and resumes the run from i
     await agent.close();
     scenario.fixture.close();
   }
-}, 30_000);
+});
 
 it("an overflow whose background summary would still be over is not placed: insufficient, then the ordinary recovery", async () => {
   const script = overflowWhileHeld();
@@ -970,7 +970,7 @@ it("an overflow whose background summary would still be over is not placed: insu
     await agent.close();
     scenario.fixture.close();
   }
-}, 30_000);
+});
 
 it("a blocking join whose summary would still be over records insufficient, then the blocking compaction places its own", async () => {
   let heldAtCrossing = false;
@@ -1033,7 +1033,7 @@ it("a blocking join whose summary would still be over records insufficient, then
     await agent.close();
     scenario.fixture.close();
   }
-}, 30_000);
+});
 
 it("a head that moves during the handoff is caught inside the append: stale, no entry", async () => {
   let committed = false;
@@ -1066,7 +1066,7 @@ it("a head that moves during the handoff is caught inside the append: stale, no 
     await agent.close();
     scenario.fixture.close();
   }
-}, 30_000);
+});
 
 it("(e) the summarized prefix is unreachable when placement reads the context again", async () => {
   const scenario = harness({
@@ -1083,7 +1083,7 @@ it("(e) the summarized prefix is unreachable when placement reads the context ag
     await agent.close();
     scenario.fixture.close();
   }
-}, 30_000);
+});
 
 it("a store failure in the head check is recorded with its own boundary", async () => {
   const scenario = harness({
@@ -1103,7 +1103,7 @@ it("a store failure in the head check is recorded with its own boundary", async 
     await agent.close();
     scenario.fixture.close();
   }
-}, 30_000);
+});
 
 it("two triggers on one owner never make two concurrent summary requests", async () => {
   let triggersWhileHeld = 0;
@@ -1128,7 +1128,7 @@ it("two triggers on one owner never make two concurrent summary requests", async
     await agent.close();
     scenario.fixture.close();
   }
-}, 30_000);
+});
 
 it("an unclamped background threshold below zero is gated by keepRecentTokens, as in Pi (generation.ts:322-339)", async () => {
   // A 30K window with the default 16384 reserve blocks above 13616 tokens; the
@@ -1200,7 +1200,7 @@ it("an unclamped background threshold below zero is gated by keepRecentTokens, a
     await agent.close();
     fixture.close();
   }
-}, 30_000);
+});
 
 /** Every compaction entry's stored receipt, and the whole store's text. */
 function storedReceipts(scenario: Harness) {
@@ -1229,7 +1229,7 @@ it("stores the receipt in the entry that places a background summary", async () 
     await agent.close();
     scenario.fixture.close();
   }
-}, 30_000);
+});
 
 it("stores the receipt in the entry that resumes an overflowed run", async () => {
   const script = overflowWhileHeld();
@@ -1248,7 +1248,7 @@ it("stores the receipt in the entry that resumes an overflowed run", async () =>
     await agent.close();
     scenario.fixture.close();
   }
-}, 30_000);
+});
 
 it("keeps no receipt for a summary dropped as insufficient; only the committed entry's is stored", async () => {
   const scenario = harness({
@@ -1271,7 +1271,7 @@ it("keeps no receipt for a summary dropped as insufficient; only the committed e
     await agent.close();
     scenario.fixture.close();
   }
-}, 30_000);
+});
 
 it("keeps no receipt for a summary that goes stale inside the append", async () => {
   const scenario = harness({
@@ -1291,4 +1291,4 @@ it("keeps no receipt for a summary that goes stale inside the append", async () 
     await agent.close();
     scenario.fixture.close();
   }
-}, 30_000);
+});

@@ -888,7 +888,7 @@ it("does not re-fan mail or re-deliver settled runs after a cold reopen", async 
   } finally {
     fixture.close();
   }
-}, 30_000);
+});
 
 it("delivers a settled run exactly once when the process dies before the extension commit", async () => {
   const fixture = createNativeSqliteOwnerFixture();

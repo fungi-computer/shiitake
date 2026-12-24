@@ -569,7 +569,7 @@ it("drains an active provider before releasing the Node owner and resumes withou
   } finally {
     await reopened.close();
   }
-}, 10_000);
+});
 
 it("keeps Session passes moving while delivery is held and joins delivery on close", async () => {
   let releaseDelivery: () => void = () => undefined;

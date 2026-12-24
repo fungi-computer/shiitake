@@ -368,7 +368,7 @@ describe("auto-compaction failures surface (Node, node:sqlite, faux)", () => {
       await agent.close();
       run.fixture.close();
     }
-  }, 30_000);
+  });
 });
 
 describe("summary serialization (Pi parity)", () => {

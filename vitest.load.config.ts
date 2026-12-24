@@ -1,3 +1,4 @@
+import { hangLimits } from "../../tooling/repository/scripts/test-limits.mjs";
 import { defineConfig } from "vitest/config";
 
 import unit from "./vitest.config.js";
@@ -5,6 +6,7 @@ import unit from "./vitest.config.js";
 export default defineConfig({
   ...unit,
   test: {
+    ...hangLimits,
     ...unit.test,
     // Keep forced-overflow allocation outside the measured load workload.
     fileParallelism: false,

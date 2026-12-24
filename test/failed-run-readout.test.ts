@@ -70,4 +70,4 @@ it("reads failed run terminals for support without any prompt, reply or tool con
     fixture.close();
     rmSync(directory, { recursive: true, force: true });
   }
-}, 20_000);
+});

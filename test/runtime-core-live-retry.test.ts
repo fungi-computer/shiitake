@@ -259,7 +259,7 @@ it("keeps retained Pi retry inside one Watchdog execution and records it", async
   } finally {
     fixture.close();
   }
-}, 20_000);
+});
 
 it("settles exhausted provider retries as a typed stopped cause", async () => {
   const fixture = createNativeSqliteOwnerFixture();
@@ -382,7 +382,7 @@ it("settles exhausted provider retries as a typed stopped cause", async () => {
     logs.mockRestore();
     fixture.close();
   }
-}, 30_000);
+});
 
 it("finishes the owned typed retry before the cancelled run settles", async () => {
   const fixture = createNativeSqliteOwnerFixture();
@@ -608,7 +608,7 @@ it("does not admit a retried message whose own run terminal failed", async () =>
   } finally {
     fixture.close();
   }
-}, 20_000);
+});
 
 /** One run whose post-turn steering read fails, and what it left behind. */
 async function runWithSteeringFailure() {
