@@ -129,7 +129,7 @@ export class ExtensionStateError extends Data.TaggedError(
 
 /** The door refused an extension admission. */
 export class AdmissionError extends Data.TaggedError("AdmissionError")<{
-  reason: "invalid" | "conflict" | "closed" | "archived";
+  reason: "invalid" | "conflict" | "closed" | "archived" | "session_absent";
   message: string;
 }> {}
 
@@ -318,6 +318,8 @@ export type RunOriginV0 = Readonly<{
   extensionId: ExtensionId;
   correlation: string | null;
 }>;
+/** Where a person's messages stand relative to one run. */
+export type PersonInputV0 = Readonly<{ joined: boolean; waiting: boolean }>;
 /** One settled run joined by core with its terminal and admission origin. */
 export type SettledRunV0 = Readonly<{
   /** Watchdog settled-record sequence; delivery is ascending. */
@@ -484,7 +486,10 @@ export type ExtensionContextV0<
   ) => Effect.Effect<SendResultV0, AdmissionError, ExtensionTx>;
   timers: TimersV0;
   attention: AttentionV0;
-  /** Committed selected Session position, or zero before its first entry. Requires state. */
+  /**
+   * Committed selected Session position, or zero before its first entry. Fails
+   * with `session_absent` for a Session that does not exist. Requires state.
+   */
   sessionPosition: (
     sessionId: string,
   ) => Effect.Effect<number, ExtensionStateError, ExtensionRead>;
@@ -501,6 +506,28 @@ export type ExtensionContextV0<
   hasPendingInput: (
     run: Pick<RunIdentityV0, "sessionId" | "workId">,
   ) => Effect.Effect<boolean, ExtensionStateError, ExtensionRead>;
+  /**
+   * What a person said around one run: `joined` when their message started it
+   * or was delivered into it, `waiting` when one still waits behind it.
+   * Requires run_tools.
+   */
+  personInput: (
+    run: Pick<RunIdentityV0, "sessionId" | "workId">,
+  ) => Effect.Effect<PersonInputV0, ExtensionStateError, ExtensionRead>;
+  /**
+   * Whether work this extension sent still waits or runs. False once it has
+   * settled or its Session is deleted. Requires send.
+   */
+  workUnsettled: (
+    run: Pick<RunIdentityV0, "sessionId" | "workId">,
+  ) => Effect.Effect<boolean, ExtensionStateError, ExtensionRead>;
+  /**
+   * Take back work this extension sent while it still waits. False once it
+   * started, and for work another owner sent. Requires send.
+   */
+  withdrawWork: (
+    run: Pick<RunIdentityV0, "sessionId" | "workId">,
+  ) => Effect.Effect<boolean, ExtensionStateError, ExtensionTx>;
   /**
    * The Agent Session that sent this run, or null when a person (or the host)
    * did. Attention an extension raises for the run waits on it first.

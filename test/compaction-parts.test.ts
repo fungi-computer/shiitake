@@ -186,6 +186,23 @@ it("stops for good after a fixed number of requests, however often it restarts",
   expect(JSON.stringify(notice)).toContain("could not be shortened in 3 tries");
 });
 
+it("ends a retried request as its recorded result did", async () => {
+  const { read, paid, shorten } = await chat([long, "recent"]);
+  expect(await shorten("work", () => "fail")).toBe("Failure");
+  const requests = paid.length;
+  expect(read().at(-1)?.entry).toMatchObject({
+    kind: "compaction_notice",
+    result: "failed",
+  });
+
+  // The process ended before the work settled, so the same work runs again.
+  expect(await shorten("work", () => "answer")).toBe("Failure");
+  expect(paid).toHaveLength(requests);
+
+  expect(await shorten("later", () => "answer")).toBe("Success");
+  expect(await shorten("later", () => "fail")).toBe("Success");
+});
+
 it("cuts one message that is too long for the summary and keeps it whole in the chat", async () => {
   // Each quote mark takes two bytes in a request, so this is over the limit alone.
   const quotes = '"'.repeat(40_000);

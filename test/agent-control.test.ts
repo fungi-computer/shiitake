@@ -553,6 +553,13 @@ it("carries a send's goal to the directory only when it opens a new Session", as
       await send({ ...base, requestId: "plain", text: "Lane" });
       await send({
         ...base,
+        requestId: "again",
+        sessionId: "child-session",
+        text: "Ask again",
+        goal: false,
+      });
+      await send({
+        ...base,
         requestId: "existing",
         sessionId: "child-session",
         text: "More",
@@ -583,9 +590,16 @@ it("carries a send's goal to the directory only when it opens a new Session", as
         text: "Lane",
         delivery: "followUp",
       },
+      {
+        agentId: "machine-child",
+        sessionId: "child-session",
+        requestId: "again",
+        text: "Ask again",
+        delivery: "followUp",
+      },
     ]);
     expect(refusals).toEqual([
-      "goal applies only to a send that opens a new Session",
+      "goal applies only to a send that opens a new Session. Leave goal out to send to this one.",
     ]);
   } finally {
     await lease.release();

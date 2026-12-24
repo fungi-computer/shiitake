@@ -1,313 +1,356 @@
 {
-  "asOf": "2026-12-19",
+  "asOf": "2026-12-24",
   "scores": {
     "amazon-bedrock": {
-      "anthropic.claude-fable-5-2": 61.6,
-      "anthropic.claude-haiku-5-5": 34.1,
+      "anthropic.claude-fable-5-2": 61.9,
+      "anthropic.claude-haiku-5-5": 34.2,
       "anthropic.claude-opus-5-5": 55.1,
-      "anthropic.claude-sonnet-5-5": 52.0,
+      "anthropic.claude-sonnet-5-5": 52.2,
       "openai.gpt-6-luna": 24.4,
-      "openai.gpt-6.1-terra": 47.0,
-      "openai.gpt-6.2-sol": 53.8
+      "openai.gpt-6.1-terra": 47.1,
+      "openai.gpt-6.2-sol": 53.8,
+      "openai.gpt-6.3-astra": 61.5
     },
     "ant-ling": {
       "Ling-3.2-flash": 29.5
     },
     "anthropic": {
-      "claude-fable-5-2": 61.6,
-      "claude-haiku-5-5": 34.1,
+      "claude-fable-5-2": 61.9,
+      "claude-haiku-5-5": 34.2,
       "claude-opus-5-5": 55.1,
-      "claude-sonnet-5-5": 52.0
+      "claude-opus-5-6": 65.2,
+      "claude-sonnet-5-5": 52.2,
+      "claude-sonnet-5-6": 59.3
     },
     "azure": {
       "gpt-6-luna": 24.4,
-      "gpt-6.1-terra": 47.0,
+      "gpt-6.1-terra": 47.1,
       "gpt-6.2-sol": 53.8,
       "gpt-6.3-astra": 61.5
     },
     "baseten": {
-      "deepseek-ai/DeepSeek-V4.1-Flash": 37.7,
-      "moonshotai/Kimi-K3.1-Pro": 43.1,
+      "deepseek-ai/DeepSeek-V4.1-Flash-1214": 39.6,
+      "moonshotai/Kimi-K3.1-Pro": 43.2,
       "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B": 12.5,
       "zai-org/GLM-5.3-Flash": 25.9,
       "zai-org/GLM-5.4": 37.2
     },
+    "cerebras": {
+      "inkling-2-small": 27.9
+    },
     "cloudflare-ai-gateway": {
-      "claude-fable-5-2": 61.6,
-      "claude-haiku-5-5": 34.1,
+      "claude-fable-5-2": 61.9,
+      "claude-haiku-5-5": 34.2,
       "claude-opus-5-5": 55.1,
-      "claude-sonnet-5-5": 52.0,
+      "claude-sonnet-5-5": 52.2,
       "gpt-6-luna": 24.4,
-      "gpt-6.1-terra": 47.0,
+      "gpt-6.1-terra": 47.1,
       "gpt-6.2-sol": 53.8,
-      "workers-ai/@cf/thinkingmachines/inkling-2-small": 27.8,
+      "gpt-6.3-astra": 61.5,
+      "workers-ai/@cf/deepseek-ai/deepseek-v4.1-flash-1214": 39.6,
+      "workers-ai/@cf/thinkingmachines/inkling-2-small": 27.9,
       "workers-ai/@cf/zai-org/glm-5.3-flash": 25.9
     },
     "cloudflare-workers-ai": {
-      "@cf/thinkingmachines/inkling-2-small": 27.8,
+      "@cf/deepseek-ai/deepseek-v4.1-flash-1214": 39.6,
+      "@cf/thinkingmachines/inkling-2-small": 27.9,
       "@cf/zai-org/glm-5.3-flash": 25.9
     },
     "cohere": {
       "north-mini-code-1-0": 3.3
     },
     "deepseek": {
-      "deepseek-flash": 37.7
+      "deepseek-flash": 39.6
     },
     "fireworks": {
-      "accounts/fireworks/models/deepseek-v4p1-flash": 37.7,
+      "accounts/fireworks/models/deepseek-v4p1-flash-1214": 39.6,
       "accounts/fireworks/models/glm-5p3-flash": 25.9,
       "accounts/fireworks/models/inkling-2-mini": 19.0,
-      "accounts/fireworks/models/inkling-2-small": 27.8,
-      "accounts/fireworks/models/kimi-k3p1-pro": 43.1,
-      "accounts/fireworks/models/qwen4-max": 39.2
+      "accounts/fireworks/models/inkling-2-small": 27.9,
+      "accounts/fireworks/models/kimi-k3p1-pro": 43.2,
+      "accounts/fireworks/models/minimax-m4": 43.4,
+      "accounts/fireworks/models/qwen4-max": 39.4
     },
     "github-copilot": {
-      "claude-fable-5.2": 61.6,
-      "claude-haiku-5.5": 34.1,
+      "claude-fable-5.2": 61.9,
+      "claude-haiku-5.5": 34.2,
       "claude-opus-5.5": 55.1,
-      "claude-sonnet-5.5": 52.0,
-      "gemini-4-carbon": 55.1,
-      "gemini-4-hydrogen": 49.9,
-      "gemini-4-neon": 59.1,
+      "claude-sonnet-5.5": 52.2,
+      "gemini-4-carbon": 55.3,
+      "gemini-4-hydrogen": 50.9,
+      "gemini-4-neon": 59.4,
+      "gemini-helium": 55.3,
       "gpt-6-luna": 24.4,
-      "gpt-6.1-terra": 47.0,
+      "gpt-6.1-terra": 47.1,
       "gpt-6.2-sol": 53.8,
-      "grok-4.7": 34.0
+      "gpt-6.3-astra": 61.5,
+      "grok-4.7": 34.4,
+      "kimi-k3.1-pro": 43.2
     },
     "google": {
-      "gemini-4-carbon": 55.1,
-      "gemini-4-hydrogen": 49.9,
-      "gemini-4-neon": 59.1
+      "gemini-4-carbon": 55.3,
+      "gemini-4-hydrogen": 50.9,
+      "gemini-4-neon": 59.4,
+      "gemini-helium": 55.3
     },
     "google-ai-ultra": {
-      "gemini-4-carbon": 55.1,
-      "gemini-4-hydrogen": 49.9,
-      "gemini-4-neon": 59.1
+      "gemini-4-carbon": 55.3,
+      "gemini-4-hydrogen": 50.9,
+      "gemini-4-neon": 59.4,
+      "gemini-helium": 55.3
     },
     "google-vertex": {
-      "gemini-4-carbon": 55.1,
-      "gemini-4-hydrogen": 49.9,
-      "gemini-4-neon": 59.1
+      "gemini-4-carbon": 55.3,
+      "gemini-4-hydrogen": 50.9,
+      "gemini-4-neon": 59.4
     },
     "huggingface": {
-      "Qwen/Qwen4-35B-A3B": 23.9,
-      "XiaomiMiMo/MiMo-V2.6-Pro-RL": 27.4,
-      "deepseek-ai/DeepSeek-V4.1-Flash": 37.7,
+      "Qwen/Qwen4-35B-A3B": 24.0,
+      "XiaomiMiMo/MiMo-V2.6-Pro-RL": 27.5,
+      "deepseek-ai/DeepSeek-V4.1-Flash-1214": 39.6,
+      "meta-models/Muse-Glimmer-1.5-30B": 31.0,
       "mistralai/Mistral-Large-4-1T-A52B": 24.4,
-      "moonshotai/Kimi-K3.1-Pro": 43.1,
+      "mistralai/NemoChonk-Flash-422B-A24B-Preview": 36.7,
+      "mistralai/NemoChonk-Nano-95B-A7B-Preview": 33.5,
+      "moonshotai/Kimi-K3.1-Pro": 43.2,
       "thinkingmachines/Inkling-2-Mini": 19.0,
-      "thinkingmachines/Inkling-2-Small": 27.8,
+      "thinkingmachines/Inkling-2-Small": 27.9,
       "zai-org/GLM-5.3-Flash": 25.9
     },
     "kimi-coding": {
-      "k3.1-pro": 43.1
+      "k3.1-pro": 43.2
     },
     "meta": {
-      "muse-ember-1.1": 37.1,
-      "muse-wonder-1.0": 39.9
+      "muse-ember-1.1": 37.4,
+      "muse-wonder-1.0": 40.3
     },
     "minimax": {
-      "MiniMax-M4": 42.7
+      "DeepSeek-Flash": 39.6,
+      "MiniMax-M4": 43.4
     },
     "minimax-cn": {
-      "MiniMax-M4": 42.7
+      "DeepSeek-Flash": 39.6,
+      "MiniMax-M4": 43.4
     },
     "mistral": {
+      "mistral-5-flash": 36.7,
+      "mistral-5-nano": 33.5,
       "mistral-large-4": 24.4,
       "zai-glm-5-3-flash": 25.9,
       "zai-glm-5-4": 37.2
     },
     "moonshotai": {
-      "kimi-k3.1-pro": 43.1
+      "kimi-k3.1-pro": 43.2
     },
     "moonshotai-cn": {
-      "kimi-k3.1-pro": 43.1
+      "kimi-k3.1-pro": 43.2
     },
     "nvidia": {
-      "deepseek-ai/deepseek-v4.1-flash": 37.7,
       "mistralai/mistral-large-4-1t-a52b": 24.4,
-      "moonshotai/kimi-k3.1-pro": 43.1,
+      "moonshotai/kimi-k3.1-pro": 43.2,
+      "qwen/qwen4-35b-a3b": 24.0,
       "thinkingmachines/inkling-2-mini": 19.0,
-      "thinkingmachines/inkling-2-small": 27.8,
+      "thinkingmachines/inkling-2-small": 27.9,
       "z-ai/glm-5.3-flash": 25.9
     },
     "openai": {
       "gpt-6-luna": 24.4,
-      "gpt-6.1-terra": 47.0,
+      "gpt-6.1-terra": 47.1,
       "gpt-6.2-sol": 53.8,
       "gpt-6.3-astra": 61.5
     },
     "openai-codex": {
       "gpt-6-luna": 24.4,
-      "gpt-6.1-terra": 47.0,
+      "gpt-6.1-terra": 47.1,
       "gpt-6.2-sol": 53.8,
       "gpt-6.3-astra": 61.5
     },
     "opencode": {
-      "claude-fable-5-2": 61.6,
-      "claude-haiku-5-5": 34.1,
+      "claude-fable-5-2": 61.9,
+      "claude-haiku-5-5": 34.2,
       "claude-opus-5-5": 55.1,
-      "claude-sonnet-5-5": 52.0,
-      "deepseek-v4.1-flash": 37.7,
-      "gemini-4-carbon": 55.1,
-      "gemini-4-hydrogen": 49.9,
-      "gemini-4-neon": 59.1,
+      "claude-opus-5-6": 65.2,
+      "claude-sonnet-5-5": 52.2,
+      "claude-sonnet-5-6": 59.3,
+      "deepseek-v4.1-flash": 39.6,
+      "gemini-4-carbon": 55.3,
+      "gemini-4-hydrogen": 50.9,
+      "gemini-4-neon": 59.4,
+      "gemini-helium": 55.3,
       "glm-5.3-flash": 25.9,
       "gpt-6-luna": 24.4,
       "gpt-6.2-sol": 53.8,
       "gpt-6.3-astra": 61.5,
-      "grok-4.7": 34.0,
-      "kimi-k3.1-pro": 43.1,
+      "grok-4.7": 34.4,
+      "kimi-k3.1-pro": 43.2,
       "mistral-large-4": 24.4,
-      "muse-wonder-1.0": 39.9
+      "muse-ember-1.1": 37.4,
+      "muse-wonder-1.0": 40.3,
+      "nemotron-3.5-super-vl": 12.5
     },
     "opencode-go": {
-      "claude-haiku-5-5": 34.1,
-      "deepseek-v4.1-flash": 37.7,
+      "claude-haiku-5-5": 34.2,
+      "deepseek-v4.1-flash": 39.6,
       "glm-5.3-flash": 25.9,
       "glm-5.4": 37.2,
       "gpt-6-luna": 24.4,
-      "grok-4.7": 34.0,
-      "kimi-k3.1-pro": 43.1,
-      "mimo-v2.6-pro": 27.4,
-      "minimax-m4": 42.7,
-      "qwen4-max": 39.2,
-      "step-5": 36.5
+      "grok-4.7": 34.4,
+      "kimi-k3.1-pro": 43.2,
+      "kimi-k3.2-flash": 43.7,
+      "mimo-v2.6-pro": 27.5,
+      "minimax-m4": 43.4,
+      "muse-ember-1.1": 37.4,
+      "qwen4-max": 39.4,
+      "step-5": 36.6
     },
     "openrouter": {
-      "amazon/ergo-1.0": 34.8,
-      "anthropic/claude-fable-5.2": 61.6,
-      "anthropic/claude-haiku-5.5": 34.1,
+      "amazon/ergo-1.0": 35.1,
+      "anthropic/claude-fable-5.2": 61.9,
+      "anthropic/claude-haiku-5.5": 34.2,
       "anthropic/claude-opus-5.5": 55.1,
-      "anthropic/claude-sonnet-5.5": 52.0,
+      "anthropic/claude-opus-5.6": 65.2,
+      "anthropic/claude-sonnet-5.5": 52.2,
+      "anthropic/claude-sonnet-5.6": 59.3,
       "baidu/ernie-5.5-flash-preview": 28.9,
       "cohere/command-a-plus": 5.9,
-      "deepseek/deepseek-v4.1-flash": 37.7,
-      "google/gemini-4-carbon": 55.1,
-      "google/gemini-4-hydrogen": 49.9,
-      "google/gemini-4-neon": 59.1,
-      "google/gemini-helium": 54.8,
+      "deepseek/deepseek-v4.1-flash-1214": 39.6,
+      "google/gemini-4-carbon": 55.3,
+      "google/gemini-4-hydrogen": 50.9,
+      "google/gemini-4-neon": 59.4,
+      "google/gemini-helium": 55.3,
       "inclusionai/ling-3.2-flash": 29.5,
-      "meta/muse-ember-1.1": 37.1,
+      "meta/muse-ember-1.1": 37.4,
       "meta/muse-glimmer-1.5": 31.0,
-      "meta/muse-wonder": 39.9,
-      "minimax/minimax-m4": 42.7,
+      "meta/muse-wonder": 40.3,
+      "minimax/minimax-m4": 43.4,
       "mistralai/mistral-5-flash": 36.7,
-      "mistralai/mistral-5-nano": 33.3,
+      "mistralai/mistral-5-nano": 33.5,
       "mistralai/mistral-large-4-0": 24.4,
-      "moonshotai/kimi-k3.1-pro": 43.1,
+      "moonshotai/kimi-k3.1-pro": 43.2,
       "nvidia/nemotron-3.5-super-vl": 12.5,
       "openai/gpt-6-luna": 24.4,
-      "openai/gpt-6.1-terra": 47.0,
+      "openai/gpt-6.1-terra": 47.1,
       "openai/gpt-6.2-sol": 53.8,
       "openai/gpt-6.3-astra": 61.5,
-      "qwen/qwen4-35b-a3b": 23.9,
-      "qwen/qwen4-max": 39.2,
-      "stepfun/step-5": 36.5,
+      "qwen/qwen4-35b-a3b": 24.0,
+      "qwen/qwen4-max": 39.4,
+      "stepfun/step-5": 36.6,
+      "subquadratic/subq-savant-1.5": 37.5,
       "tencent/hy4": 32.2,
       "tencent/hy4-flash": 22.3,
       "thinkingmachines/inkling-2-mini": 19.0,
-      "thinkingmachines/inkling-2-small": 27.8,
-      "upstage/solar-mini-4-5": 22.7,
-      "x-ai/grok-4.7": 34.0,
-      "xiaomi/mimo-v2.6-pro": 27.4,
+      "thinkingmachines/inkling-2-small": 27.9,
+      "upstage/solar-mini-4-5": 22.8,
+      "x-ai/grok-4.7": 34.4,
+      "xiaomi/mimo-v2.6-pro": 27.5,
       "z-ai/glm-5.3-flash": 25.9,
       "z-ai/glm-5.4": 37.2
     },
     "qwen-token-plan": {
-      "deepseek-v4.1-flash": 37.7,
+      "deepseek-v4.1-flash-1214": 39.6,
       "glm-5.4": 37.2,
-      "kimi-k3.1-pro": 43.1,
-      "qwen4-max": 39.2
+      "kimi-k3.1-pro": 43.2,
+      "qwen4-max": 39.4
     },
     "qwen-token-plan-cn": {
-      "deepseek-v4.1-flash": 37.7,
+      "deepseek-v4.1-flash-1214": 39.6,
       "glm-5.4": 37.2,
-      "kimi-k3.1-pro": 43.1,
-      "qwen4-max": 39.2
+      "kimi-k3.1-pro": 43.2,
+      "qwen4-max": 39.4
     },
     "qwen-token-plan-individual": {
-      "qwen4-max": 39.2
+      "qwen4-max": 39.4
     },
     "qwen-token-plan-individual-cn": {
-      "qwen4-max": 39.2
+      "qwen4-max": 39.4
     },
     "radius": {
-      "claude-fable-5-2": 61.6,
-      "claude-haiku-5-5": 34.1,
+      "claude-fable-5-2": 61.9,
+      "claude-haiku-5-5": 34.2,
       "claude-opus-5-5": 55.1,
-      "claude-sonnet-5-5": 52.0,
-      "deepseek-v4.1-flash": 37.7,
-      "gemini-4-carbon": 55.1,
-      "gemini-4-hydrogen": 49.9,
-      "gemini-4-neon": 59.1,
+      "claude-sonnet-5-5": 52.2,
+      "deepseek-v4.1-flash-1214": 39.6,
+      "gemini-4-carbon": 55.3,
+      "gemini-4-hydrogen": 50.9,
+      "gemini-4-neon": 59.4,
+      "gemini-helium": 55.3,
       "glm-5.3-flash": 25.9,
       "glm-5.4": 37.2,
       "gpt-6-luna": 24.4,
-      "gpt-6.1-terra": 47.0,
+      "gpt-6.1-terra": 47.1,
       "gpt-6.2-sol": 53.8,
-      "grok-4.7": 34.0,
-      "kimi-k3.1-pro": 43.1,
+      "gpt-6.3-astra": 61.5,
+      "grok-4.7": 34.4,
+      "kimi-k3.1-pro": 43.2,
+      "mistral-5-flash": 36.7,
+      "mistral-5-nano": 33.5,
       "mistral-large-4": 24.4
     },
     "synthetic": {
-      "hf:Amazon-FMR/Ergo": 34.8
+      "hf:Amazon-FMR/Ergo": 35.1
     },
     "together": {
-      "Qwen/Qwen4-Max": 39.2,
-      "deepseek-ai/DeepSeek-V4.1-Flash": 37.7,
-      "moonshotai/Kimi-K3.1-Pro": 43.1,
-      "stepfun-ai/Step-5": 36.5,
-      "thinkingmachines/Inkling-2-Small": 27.8,
+      "Qwen/Qwen4-Max": 39.4,
+      "deepseek-ai/DeepSeek-V4.1-Flash-1214": 39.6,
+      "moonshotai/Kimi-K3.1-Pro": 43.2,
+      "stepfun-ai/Step-5": 36.6,
+      "thinkingmachines/Inkling-2-Small": 27.9,
       "zai-org/GLM-5.3-Flash": 25.9
     },
     "vercel": {
       "tencent/hy4-flash": 22.3
     },
     "vercel-ai-gateway": {
-      "alibaba/qwen4-35b-a3b": 23.9,
-      "alibaba/qwen4-max": 39.2,
-      "anthropic/claude-fable-5.2": 61.6,
-      "anthropic/claude-haiku-5.5": 34.1,
+      "alibaba/qwen4-35b-a3b": 24.0,
+      "alibaba/qwen4-max": 39.4,
+      "anthropic/claude-fable-5.2": 61.9,
+      "anthropic/claude-haiku-5.5": 34.2,
       "anthropic/claude-opus-5.5": 55.1,
-      "anthropic/claude-sonnet-5.5": 52.0,
-      "deepseek/deepseek-v4.1-flash": 37.7,
-      "google/gemini-4-carbon": 55.1,
-      "google/gemini-4-hydrogen": 49.9,
-      "google/gemini-4-neon": 59.1,
-      "meta/muse-ember-1.1": 37.1,
-      "meta/muse-wonder-1.0": 39.9,
-      "minimax/minimax-m4": 42.7,
+      "anthropic/claude-opus-5.6": 65.2,
+      "anthropic/claude-sonnet-5.5": 52.2,
+      "anthropic/claude-sonnet-5.6": 59.3,
+      "deepseek/deepseek-v4.1-flash-1214": 39.6,
+      "google/gemini-4-carbon": 55.3,
+      "google/gemini-4-hydrogen": 50.9,
+      "google/gemini-4-neon": 59.4,
+      "google/gemini-helium": 55.3,
+      "meta/muse-ember-1.1": 37.4,
+      "meta/muse-glimmer-1.5": 31.0,
+      "meta/muse-wonder-1.0": 40.3,
+      "minimax/minimax-m4": 43.4,
+      "mistral/mistral-5-flash": 36.7,
+      "mistral/mistral-5-nano": 33.5,
       "mistral/mistral-large-4": 24.4,
-      "moonshotai/kimi-k3.1-pro": 43.1,
+      "moonshotai/kimi-k3.1-pro": 43.2,
       "openai/gpt-6-luna": 24.4,
-      "openai/gpt-6.1-terra": 47.0,
+      "openai/gpt-6.1-terra": 47.1,
       "openai/gpt-6.2-sol": 53.8,
       "openai/gpt-6.3-astra": 61.5,
       "reflection/beam": 15.4,
-      "spacexai/grok-4.7": 34.0,
-      "stepfun/step-5": 36.5,
+      "spacexai/grok-4.7": 34.4,
+      "stepfun/step-5": 36.6,
+      "subquadratic/subq-savant-1.5": 37.5,
       "tencent/hy4": 32.2,
       "thinkingmachines/inkling-2-mini": 19.0,
-      "thinkingmachines/inkling-2-small": 27.8,
-      "xiaomi/mimo-v2.6-pro": 27.4,
+      "thinkingmachines/inkling-2-small": 27.9,
+      "xiaomi/mimo-v2.6-pro": 27.5,
       "zai/glm-5.3-flash": 25.9,
       "zai/glm-5.4": 37.2
     },
     "xai": {
-      "grok-4.7": 34.0
+      "grok-4.7": 34.4
     },
     "xiaomi": {
-      "mimo-v2.6-pro": 27.4
+      "mimo-v2.6-pro": 27.5
     },
     "xiaomi-token-plan-ams": {
-      "mimo-v2.6-pro": 27.4
+      "mimo-v2.6-pro": 27.5
     },
     "xiaomi-token-plan-cn": {
-      "mimo-v2.6-pro": 27.4
+      "mimo-v2.6-pro": 27.5
     },
     "xiaomi-token-plan-sgp": {
-      "mimo-v2.6-pro": 27.4
+      "mimo-v2.6-pro": 27.5
     },
     "zai": {
       "glm-5.3-flash": 25.9,
@@ -318,7 +361,7 @@
       "glm-5.4": 37.2
     }
   },
-  "source": "Artificial Analysis Intelligence Index v5.0.2 (highest-effort variant of each model), https://artificialanalysis.ai/leaderboards/models",
+  "source": "Artificial Analysis Intelligence Index v5.1.1 (highest-effort variant of each model), https://artificialanalysis.ai/leaderboards/models",
   "unrouted": {
     "muse-wonder-full": 46.5
   }

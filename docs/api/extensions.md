@@ -162,7 +162,8 @@ The door refused an extension admission.
 #### Extends
 
 - `YieldableError`\<`this`\> & `object` & `Readonly`\<\{ `reason`: `"closed"` \|
-  `"conflict"` \| `"invalid"` \| `"archived"`; `message`: `string`; \}\>
+  `"conflict"` \| `"invalid"` \| `"archived"` \| `"session_absent"`; `message`:
+  `string`; \}\>
 
 #### Constructors
 
@@ -174,11 +175,11 @@ new AdmissionError(args): AdmissionError;
 
 ###### Parameters
 
-| Parameter      | Type                                                                                            |
-| -------------- | ----------------------------------------------------------------------------------------------- |
-| `args`         | \{ `reason`: `"closed"` \| `"conflict"` \| `"invalid"` \| `"archived"`; `message`: `string`; \} |
-| `args.reason`  | `"closed"` \| `"conflict"` \| `"invalid"` \| `"archived"`                                       |
-| `args.message` | `string`                                                                                        |
+| Parameter      | Type                                                                                                                  |
+| -------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `args`         | \{ `reason`: `"closed"` \| `"conflict"` \| `"invalid"` \| `"archived"` \| `"session_absent"`; `message`: `string`; \} |
+| `args.reason`  | `"closed"` \| `"conflict"` \| `"invalid"` \| `"archived"` \| `"session_absent"`                                       |
+| `args.message` | `string`                                                                                                              |
 
 ###### Returns
 
@@ -188,7 +189,7 @@ new AdmissionError(args): AdmissionError;
 
 ```ts
 Data.TaggedError("AdmissionError")<{
-  reason: "invalid" | "conflict" | "closed" | "archived";
+  reason: "invalid" | "conflict" | "closed" | "archived" | "session_absent";
   message: string;
 }>.constructor
 ```
@@ -198,7 +199,7 @@ Data.TaggedError("AdmissionError")<{
 ##### reason
 
 ```ts
-readonly reason: "closed" | "conflict" | "invalid" | "archived";
+readonly reason: "closed" | "conflict" | "invalid" | "archived" | "session_absent";
 ```
 
 ###### Inherited from
@@ -899,6 +900,19 @@ Extension that admitted a run, with its stored correlation.
 
 ---
 
+### PersonInputV0
+
+```ts
+type PersonInputV0 = Readonly<{
+  joined: boolean;
+  waiting: boolean;
+}>;
+```
+
+Where a person's messages stand relative to one run.
+
+---
+
 ### SettledRunV0
 
 ```ts
@@ -1150,6 +1164,15 @@ type ExtensionContextV0<S, Config, D> = Readonly<{
   hasPendingInput: (
     run,
   ) => Effect.Effect<boolean, ExtensionStateError, ExtensionRead>;
+  personInput: (
+    run,
+  ) => Effect.Effect<PersonInputV0, ExtensionStateError, ExtensionRead>;
+  workUnsettled: (
+    run,
+  ) => Effect.Effect<boolean, ExtensionStateError, ExtensionRead>;
+  withdrawWork: (
+    run,
+  ) => Effect.Effect<boolean, ExtensionStateError, ExtensionTx>;
   workSender: (
     run,
   ) => Effect.Effect<

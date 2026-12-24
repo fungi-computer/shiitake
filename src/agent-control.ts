@@ -16,6 +16,7 @@ import {
   type InvocationContext,
   type OperationRegistration,
   type CapabilitySession,
+  OperationRefused,
 } from "@fungi.computer/mycelium";
 import type {
   Accepted,
@@ -964,7 +965,9 @@ export function createAgentControlSource(
           output: escalateOutput,
           execute: async (input, context) => {
             if (session === undefined)
-              throw new Error("Escalating requires an invoking Session");
+              throw new OperationRefused(
+                "Escalating requires an invoking Session",
+              );
             return escalateOutput.parse(
               await escalate(input, session.sessionId, context.signal).catch(
                 (cause: unknown) => admitArchiveRefusal("escalate", cause),
@@ -1040,7 +1043,9 @@ export function createAgentControlSource(
           output: goalControlOutput,
           execute: async (input, context) => {
             if (session === undefined)
-              throw new Error("Goal control requires an invoking Session");
+              throw new OperationRefused(
+                "Goal control requires an invoking Session",
+              );
             return goalControlOutput.parse(
               await goal(input, session.sessionId, context.signal).catch(
                 (cause: unknown) => admitArchiveRefusal("goal", cause),
@@ -1068,10 +1073,11 @@ export function createAgentControlSource(
               };
               if (parsed.goal !== undefined)
                 delegation = { ...delegation, goal: parsed.goal };
-            } else if (parsed.goal !== undefined)
-              throw new Error(
-                "goal applies only to a send that opens a new Session",
+            } else if (parsed.goal !== undefined && parsed.goal !== false)
+              throw new OperationRefused(
+                "goal applies only to a send that opens a new Session. Leave goal out to send to this one.",
               );
+            // goal: false asks for no new goal, which an existing Session never gets.
             else
               delegation = {
                 agentId,
@@ -1087,7 +1093,9 @@ export function createAgentControlSource(
               )
               .catch((cause: unknown) => admitArchiveRefusal("send", cause));
             if (session === undefined)
-              throw new Error("Agent sends require an invoking Session");
+              throw new OperationRefused(
+                "Agent sends require an invoking Session",
+              );
             const sendIndex = sends.get(context) ?? 0;
             sends.set(context, sendIndex + 1);
             let invocation: AgentDelegationInvocation = {
@@ -1128,7 +1136,7 @@ export function createAgentControlSource(
           output: cancelOutput,
           execute: async (input, context) => {
             if (session === undefined)
-              throw new Error("Recall requires an invoking Session");
+              throw new OperationRefused("Recall requires an invoking Session");
             return cancelOutput.parse(
               await recall(input, session.sessionId, context.signal).catch(
                 (cause: unknown) => admitArchiveRefusal("recall", cause),

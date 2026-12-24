@@ -1204,6 +1204,76 @@ export function hasPendingSessionInput(
   );
 }
 
+/** A person's prompts around one run: in it, or accepted and not yet begun. */
+export function readPersonInput(
+  owner: SqliteOwner,
+  sessionId: string,
+  workId: string,
+) {
+  const exists = (condition: string, ...values: readonly string[]) =>
+    owner.sql
+      .exec(
+        `SELECT 1 FROM session_command_admissions AS a
+      WHERE a.session_id = ?
+        AND a.origin_kind = 'user'
+        AND json_extract(a.data_json, '$.inputSource') = 'person'
+        AND json_extract(a.data_json, '$.work') IS NULL
+        AND ${condition}
+      LIMIT 1`,
+        sessionId,
+        ...values,
+      )
+      .toArray().length > 0;
+  // A late reader still sees the run's end as it was: what began after it was
+  // waiting then.
+  const begun = `EXISTS (
+          SELECT 1 FROM session_entries AS e
+           WHERE e.session_id = a.session_id AND e.work_id = a.work_id
+             AND e.type IN ('command', 'run_terminal', 'work_terminal')
+             AND e.sequence < COALESCE((
+               SELECT MAX(ended.sequence) FROM session_entries AS ended
+                WHERE ended.session_id = a.session_id AND ended.work_id = ?
+                  AND ended.type IN ('run_terminal', 'work_terminal')
+             ), 9223372036854775807)
+        )`;
+  return {
+    joined: exists(
+      `(a.work_id = ? OR (json_extract(a.data_json, '$.targetWorkId') = ? AND ${begun}))`,
+      workId,
+      workId,
+      workId,
+    ),
+    waiting: exists(`a.work_id <> ? AND NOT ${begun}`, workId, workId),
+  };
+}
+
+/**
+ * Whether one accepted work can still run. A work of a deleted Session, and one
+ * with a recorded terminal, never runs again.
+ */
+export function sessionWorkUnsettled(
+  owner: SqliteOwner,
+  sessionId: string,
+  workId: string,
+): boolean {
+  return (
+    owner.sql
+      .exec(
+        `SELECT 1 FROM session_command_admissions AS a
+      WHERE a.session_id = ? AND a.work_id = ?
+        AND NOT EXISTS (
+          SELECT 1 FROM session_entries AS e
+           WHERE e.session_id = a.session_id AND e.work_id = a.work_id
+             AND e.type IN ('run_terminal', 'work_terminal')
+        )
+      LIMIT 1`,
+        sessionId,
+        workId,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** Materialize controls at one Mule safe point exactly once. */
 export function takePendingSessionControls(
   owner: SqliteOwner,
@@ -4911,6 +4981,40 @@ export function acceptSessionCancellation(
       onlyIfPending,
       meta,
     ),
+  );
+}
+
+/**
+ * Withdraw one extension's own accepted work inside the caller's transaction,
+ * while it still waits. False once it started or settled, or when another owner
+ * admitted it; nothing is written then.
+ */
+export function withdrawExtensionWorkOwned(
+  owner: SqliteOwner,
+  input: Readonly<{
+    sessionId: string;
+    workId: string;
+    extensionId: string;
+    readQueueHead: () => SessionQueueHead;
+    record: RecordAcceptedCancellation;
+  }>,
+): boolean {
+  const { sessionId, workId } = input;
+  const admission = readSessionCommandAdmission(owner, sessionId, workId);
+  if (
+    admission?.origin.kind !== "extension" ||
+    admission.origin.extensionId !== input.extensionId
+  )
+    return false;
+  return (
+    acceptSessionCancellationInTransaction(
+      owner,
+      sessionId,
+      workId,
+      input.readQueueHead,
+      input.record,
+      true,
+    ) !== undefined
   );
 }
 

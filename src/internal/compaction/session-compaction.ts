@@ -1623,7 +1623,8 @@ export type ManualCompactionOutcome = "compacted" | "nothing_to_compact";
  * Compact one Session now, as accepted work: the same commit the automatic
  * triggers use, with `resumesRun: false`, the user's optional focus and no
  * model turn. "Nothing to compact" and a failure are each recorded as a
- * notice. A retried claim of the same work never compacts twice.
+ * notice. A retried claim of the same work never compacts twice; it ends as the
+ * recorded result did.
  */
 export function compactSession(
   input: Pick<
@@ -1644,14 +1645,25 @@ export function compactSession(
   > &
     Readonly<{ instructions?: string | undefined }>,
 ): Effect.Effect<ManualCompactionOutcome, ShiitakeError> {
-  if (
-    input.path.some(
+  const recorded = input.path
+    .filter(
       ({ entry }) =>
         (entry.kind === "compaction" || entry.kind === "compaction_notice") &&
         entry.workId === input.workId,
     )
-  )
-    return Effect.succeed("compacted");
+    .at(-1)?.entry;
+  if (recorded?.kind === "compaction") return Effect.succeed("compacted");
+  if (recorded?.kind === "compaction_notice")
+    return recorded.result === "failed"
+      ? // The recorded text is already display-safe; "model" keeps it shown.
+        Effect.fail(
+          new ShiitakeError(
+            "model",
+            "rejected",
+            recorded.diagnostic ?? "Compaction failed",
+          ),
+        )
+      : Effect.succeed("nothing_to_compact");
   const manual: CommitRequest = { trigger: "manual", resumesRun: false };
   const pinned = unsettledCompactionCheckpoint(input.path);
   if (pinned?.workId === input.workId)

@@ -77,9 +77,11 @@ export function providerOrder(
     a.id.localeCompare(b.id);
 }
 
-// Pi 1.10.0 omits release dates. On catalog updates, intersect its chat IDs
+// Pi 1.11.0 omits release dates. On catalog updates, intersect its chat IDs
 // with https://models.dev/api.json by provider and exact ID, retaining only
-// full ISO release_date values. Snapshot 2026-12-19. Never infer from names.
+// full ISO release_date values. Snapshot 2026-12-24. Never infer from names.
+// Leave out `-healthcare` variants: a date would put them above their provider's
+// general models in the picker.
 const dates = new Map(
   Object.entries(releases).map(([provider, models]) => [
     provider,
@@ -101,7 +103,8 @@ function release(provider: string, id: string) {
  * https://artificialanalysis.ai/leaderboards/models and joining it to the
  * pinned Pi catalog by exact models.dev model name, as for release dates.
  * Retain every scored release, recording any with no catalog address as
- * unrouted. N/A on the current index means no brain; never mix scores
+ * unrouted. A superseded release the leaderboard hides keeps the score its
+ * own page there shows for the current version. N/A means no brain; never mix scores
  * from an older index version into this scale.
  */
 const scoreTable = z

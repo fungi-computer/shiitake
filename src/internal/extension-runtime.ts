@@ -78,6 +78,9 @@ import {
   hasStoredSession,
   readSessionLineage,
   hasPendingSessionInput,
+  readPersonInput,
+  sessionWorkUnsettled,
+  withdrawExtensionWorkOwned,
   readWorkSender,
   readSessionParent,
   readSessionMaker,
@@ -147,7 +150,7 @@ type TransactionFrame = {
   readonly extensionId: ExtensionId;
   readonly admit: AdmitWithin;
   readonly observed: Set<string>;
-  timersChanged: boolean;
+  needsWake: boolean;
 };
 
 type Member = {
@@ -325,6 +328,7 @@ function commandFailure(failure: CommandFailure): ShiitakeError {
         return new ShiitakeError("contract", "invalid", message);
       case "conflict":
         return new ShiitakeError("contract", "conflict", message);
+      case "session_absent":
       case "closed":
         return new ShiitakeError("runtime", "closed", message);
     }
@@ -589,7 +593,7 @@ export function openExtensionRuntime(
           Effect.flatMap((frame) =>
             storeStep(() => {
               writeTimer(owner, input.watchdog, id, key, dueAt);
-              frame.timersChanged = true;
+              frame.needsWake = true;
             }),
           ),
         ),
@@ -599,7 +603,7 @@ export function openExtensionRuntime(
           Effect.flatMap((frame) =>
             storeStep(() => {
               deleteTimer(owner, input.watchdog, id, key);
-              frame.timersChanged = true;
+              frame.needsWake = true;
             }),
           ),
         ),
@@ -716,13 +720,19 @@ export function openExtensionRuntime(
                   new AdmissionError({
                     reason:
                       error instanceof ShiitakeError
-                        ? error.cause === "conflict"
-                          ? "conflict"
-                          : error.cause === "archived"
-                            ? "archived"
-                            : error.cause === "closed"
-                              ? "closed"
-                              : "invalid"
+                        ? request.requireExistingSession === true &&
+                          !hasStoredSession(
+                            owner,
+                            decodeClientSessionId(request.sessionId),
+                          )
+                          ? "session_absent"
+                          : error.cause === "conflict"
+                            ? "conflict"
+                            : error.cause === "archived"
+                              ? "archived"
+                              : error.cause === "closed"
+                                ? "closed"
+                                : "invalid"
                         : "invalid",
                     message:
                       error instanceof ShiitakeError
@@ -760,7 +770,7 @@ export function openExtensionRuntime(
             extensionId: member.admitted.id,
             admit,
             observed: new Set(),
-            timersChanged: false,
+            needsWake: false,
           };
           frames.set(service, frame);
           transacting.add(member.admitted.id);
@@ -797,7 +807,7 @@ export function openExtensionRuntime(
               ? Effect.gen(function* () {
                   for (const sessionId of frame?.observed ?? [])
                     publishOwnerObservation(owner, sessionId);
-                  if (boundary === "request" && frame?.timersChanged === true)
+                  if (boundary === "request" && frame?.needsWake === true)
                     yield* input.requestWake;
                 })
               : Effect.void,
@@ -1072,16 +1082,18 @@ export function openExtensionRuntime(
             Effect.andThen(
               storeStep(() => {
                 const id = decodeClientSessionId(sessionId);
-                if (!hasStoredSession(owner, id))
-                  throw stateError(
-                    "unavailable",
-                    "Session timeline is unavailable",
-                  );
-                return (
-                  readSessionLineage(owner, { sessionId: id })
-                    ?.newestSequence ?? 0
-                );
+                return hasStoredSession(owner, id)
+                  ? (readSessionLineage(owner, { sessionId: id })
+                      ?.newestSequence ?? 0)
+                  : null;
               }),
+            ),
+            Effect.flatMap((position) =>
+              position === null
+                ? Effect.fail(
+                    stateError("session_absent", "Session does not exist"),
+                  )
+                : Effect.succeed(position),
             ),
           ),
         peerProjection: (extensionId: string, sessionId: string) =>
@@ -1135,6 +1147,58 @@ export function openExtensionRuntime(
                   run.workId,
                 ),
               ),
+            ),
+          ),
+        personInput: (run: Pick<RunIdentityV0, "sessionId" | "workId">) =>
+          requireRead(member.admitted.id).pipe(
+            Effect.andThen(grantGuard(member, "run_tools")),
+            Effect.andThen(
+              storeStep(() =>
+                readPersonInput(
+                  owner,
+                  decodeClientSessionId(run.sessionId),
+                  run.workId,
+                ),
+              ),
+            ),
+          ),
+        workUnsettled: (run: Pick<RunIdentityV0, "sessionId" | "workId">) =>
+          requireRead(member.admitted.id).pipe(
+            Effect.andThen(grantGuard(member, "send")),
+            Effect.andThen(
+              storeStep(() =>
+                sessionWorkUnsettled(
+                  owner,
+                  decodeClientSessionId(run.sessionId),
+                  run.workId,
+                ),
+              ),
+            ),
+          ),
+        withdrawWork: (run: Pick<RunIdentityV0, "sessionId" | "workId">) =>
+          requireFrame(member.admitted.id).pipe(
+            Effect.tap(() => grantGuard(member, "send")),
+            Effect.flatMap((frame) =>
+              storeStep(() => {
+                const sessionId = decodeClientSessionId(run.sessionId);
+                const withdrawn = withdrawExtensionWorkOwned(owner, {
+                  sessionId,
+                  workId: run.workId,
+                  extensionId: member.admitted.id,
+                  readQueueHead: () => input.readQueueHead(sessionId),
+                  record: ({ jobId, cancellationId, onlyIfPending }) =>
+                    input.watchdog.recordCancellationIntent({
+                      jobId,
+                      cancellationId,
+                      onlyIfQueued: onlyIfPending,
+                    }),
+                });
+                if (withdrawn) {
+                  frame.observed.add(sessionId);
+                  frame.needsWake = true;
+                }
+                return withdrawn;
+              }),
             ),
           ),
         workSender: (run: Pick<RunIdentityV0, "sessionId" | "workId">) =>

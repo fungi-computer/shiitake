@@ -1,5 +1,34 @@
 # @fungi.computer/shiitake
 
+## 0.29.0
+
+### Minor Changes
+
+- Changes since 0.28.2:
+
+  - fix(loop): list loops in the shape installed Apps read
+  - fix(agents): name an unknown background process and a refused command
+  - fix(loop): keep a loop when a person stops its run or writes to it
+  - fix(agents): tell an Agent why a call was refused
+  - fix(agents): let an Agent look at as many images as it needs
+  - fix(models): list claude opus 5.6 and sonnet 5.6
+  - fix(shiitake): end a retried compaction as it was recorded
+  - feat(shiitake): let an extension see and take back work it sent
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.49.6
+  - @fungi.computer/knapsack@0.6.6
+  - @fungi.computer/mule@0.4.15
+  - @fungi.computer/mycelium@0.6.37
+  - @fungi.computer/session-wire@0.0.85
+  - @fungi.computer/veil@0.15.1
+
 ## 0.28.2
 
 ### Patch Changes

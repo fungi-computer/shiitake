@@ -3,6 +3,7 @@
  * addressed Agent mail over Carrier Post, and the Agent grammar a host hands
  * to Oyster's machine link as ports. Oyster core never imports this engine.
  */
+import { OperationRefused } from "@fungi.computer/mycelium";
 import {
   createAgentDirectory,
   createFleetCorrespondence,
@@ -158,7 +159,8 @@ export class AgentDelegation {
     const identity = await this.deps.identity();
     if (identity === null) throw new Error("Agent scope is unavailable");
     const source = agents.find(({ agentId }) => agentId === identity.agentId);
-    if (source === undefined) throw new Error("Agent is outside this scope");
+    if (source === undefined)
+      throw new OperationRefused("Agent is outside this scope");
     return { ...identity, agents, source };
   }
 
@@ -192,7 +194,7 @@ export class AgentDelegation {
       throw new Error("Delegation requires a tool invocation");
     const scope = await this.scope(signal);
     if (!scope.agents.some(({ agentId }) => agentId === input.agentId))
-      throw new Error("Agent is outside this scope");
+      throw new OperationRefused("Agent is outside this scope");
     const requestId = await agentDelegationRequestKey({
       owner: {
         kind: "hosted",
@@ -243,7 +245,7 @@ export class AgentDelegation {
   ): Promise<CancelResult> {
     const scope = await this.scope(signal);
     if (!scope.agents.some(({ agentId }) => agentId === input.agentId))
-      throw new Error("Agent is outside this scope");
+      throw new OperationRefused("Agent is outside this scope");
     const requestId = await agentDelegationRequestKey({
       owner: {
         kind: "hosted",
