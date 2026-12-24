@@ -1,3 +1,4 @@
+import { hangLimitMs } from "../../../tooling/repository/scripts/test-limits.mjs";
 import {
   fauxModel,
   type FauxResponseFactory,
@@ -120,7 +121,7 @@ async function within<A>(promise: Promise<A>, label: string): Promise<A> {
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       reject(new Error(`Timed out waiting for ${label}`));
-    }, 5_000);
+    }, hangLimitMs);
   });
   try {
     return await Promise.race([promise, timeout]);
@@ -646,7 +647,9 @@ it("(c) cancelling the run settles its selection without a placed summary, notic
     await session.abort();
     await running;
     expect(scenario.summaryAborted()).toBe(true);
-    expect(unsettledCompactionCheckpoint(selected(scenario))).toBeUndefined();
+    const rows = selected(scenario);
+    const workId = rows.at(-1)?.entry.workId ?? "";
+    expect(unsettledCompactionCheckpoint(rows, workId)).toBeUndefined();
     expect(compactionRows(scenario)).toEqual([]);
     expect(noticeRows(scenario)).toEqual([]);
     expect(readProcessCompaction(scenario.owner, sessionId)).toBeNull();

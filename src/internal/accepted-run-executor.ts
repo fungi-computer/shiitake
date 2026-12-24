@@ -103,8 +103,7 @@ export function executeAcceptedRun(
       catch: () => runtimeFailure("Agent work payload is invalid"),
     });
     const prepared = yield* loadAcceptedRun(options.store, payload.work);
-    if (prepared.abnormalTerminal !== undefined)
-      return { kind: prepared.abnormalTerminal };
+    if (prepared.ending !== undefined) return prepared.ending;
     const incompatible = extensions?.incompatibleMigrations()[0];
     if (incompatible !== undefined) {
       yield* Effect.logError("shiitake_run_contract_changed").pipe(

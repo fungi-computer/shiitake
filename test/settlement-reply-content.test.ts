@@ -110,6 +110,34 @@ it("a work whose last message is empty replies with its earlier text", async () 
   }
 });
 
+it("a reply that the credit cut in parts arrives whole, by mail and in agents.wait", async () => {
+  const part = (text: string) => ({
+    ...fauxAssistantMessage(text, { stopReason: "length" }),
+    modelFailure: {
+      provider: "@fungi",
+      cause: { code: "insufficient_credit" as const },
+    },
+  });
+  const fixture = await replyFixture([
+    part("READY: one. Tw"),
+    part("Two. Th"),
+    fauxAssistantMessage(" Three."),
+  ]);
+  try {
+    const { sessionId, commandId } = await fixture.start();
+    if (sessionId === undefined) throw new Error("The mail opened no Session");
+    await fixture.host.drain();
+    const whole = "READY: one. Two. Three.";
+    expect(fixture.posted.map(({ content }) => content)).toEqual([whole]);
+    const settled = await Effect.runPromise(
+      fixture.core.readSettlement(sessionId, commandId),
+    );
+    expect(settled?.content).toBe(whole);
+  } finally {
+    await fixture.close();
+  }
+});
+
 const continuerId = ExtensionId.make("reply-content-continuer");
 const continuer = defineExtension({ id: continuerId, version: "1.0.0" }).define(
   {

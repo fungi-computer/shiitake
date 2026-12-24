@@ -2,7 +2,6 @@ import type { HostMetaOptions } from "@fungi.computer/session-wire/host-meta";
 import type { SandboxFailureEvent } from "@fungi.computer/mycelium";
 import { type Json } from "@fungi.computer/session-wire/extensions";
 import type {
-  AssistantMessage,
   MuleError,
   MuleEvent,
   MuleIdentity,
@@ -21,7 +20,7 @@ import type {
   SessionSnapshot,
 } from "@fungi.computer/session-wire";
 import {
-  assistantTextBlocks,
+  lastAnswerText,
   textWriter,
 } from "@fungi.computer/mule/assistant-text";
 import { ShiitakeError } from "@fungi.computer/session-wire/errors";
@@ -55,7 +54,11 @@ import {
   type PersistableSessionEntry,
   type StoredSessionEntry,
 } from "./session-entry.js";
-import { redactOwned, type RedactedOutput } from "../redaction.js";
+import {
+  redactOwned,
+  retainedOutput,
+  type RedactedOutput,
+} from "../redaction.js";
 import {
   appendSessionEntry,
   appendCompactionTransitionOwned,
@@ -67,7 +70,9 @@ import {
   completeSessionLeaf,
   prepareSessionRun,
   prepareSessionStore,
+  readRecordedEnding,
   readSessionEntriesForWork,
+  readWorkEntriesMatching,
   readSessionCommandAdmission,
   repairDanglingToolCalls,
   settleSessionControls,
@@ -84,6 +89,7 @@ import {
   type RecordAcceptedCancellation,
   type SessionQueueHead,
   type StoredSessionRow,
+  type WorkEntryMatch,
   readStoredSessionSummary as readSessionSummaryOwned,
   readStoredSessionFactPage,
   createStoredSession,
@@ -100,6 +106,7 @@ import { readSessionAttention } from "./session-attention.js";
 
 export * from "./extension-store.js";
 export {
+  readRecordedEnding,
   readWoodstockStoreProtocol,
   upgradeWoodstockStore,
 } from "./session-store.js";
@@ -363,10 +370,6 @@ export function loadAcceptedRun(
   });
 }
 
-function assistantText(message: AssistantMessage): string {
-  return assistantTextBlocks(message.content).join("").trim();
-}
-
 /**
  * Read the last assistant text produced by accepted work. `answersOnly` leaves
  * out a host's own words, such as a refusal, which are no answer.
@@ -397,7 +400,13 @@ export function readSettlementContent(
       if (entry?.kind === "message" && entry.value.role === "assistant") {
         if (input.answersOnly === true && textWriter(entry.value) === "host")
           continue;
-        const text = assistantText(entry.value);
+        const text = lastAnswerText(
+          entries
+            .slice(0, index + 1)
+            .flatMap(({ entry }) =>
+              entry.kind === "message" ? [entry.value] : [],
+            ),
+        ).trim();
         if (text !== "") return text;
       }
     }
@@ -712,16 +721,39 @@ function sameContract(left: RunContract, right: RunContract): boolean {
   );
 }
 
+/** Where an earlier record of this same fact can be. */
+function recordedMatch(entry: PersistableSessionEntry): WorkEntryMatch {
+  switch (entry.kind) {
+    case "work_terminal":
+      return { kinds: ["work_terminal", "run_terminal"] };
+    case "turn_started":
+      return { kinds: [entry.kind], startOf: entry.turn.value };
+    case "model_prompt":
+    case "tool_intent":
+    case "tool_outcome":
+      return { kinds: [entry.kind], since: entry.turn.value };
+    default:
+      return { kinds: [entry.kind] };
+  }
+}
+
+/** A message's row carries the message's own identity. */
+const recordedMessage = (message: MuleIdentity): WorkEntryMatch => ({
+  kinds: ["message_start", "message"],
+  id: message.value,
+});
+
 function appendRecordedEntryOwned(
   owner: SqliteOwner,
   accepted: Pick<AcceptedCommand, "sessionId" | "commandId">,
   entry: PersistableSessionEntry,
   findExisting: (row: StoredSessionRow) => boolean,
 ): "new" | "replay" {
-  const existing = readSessionEntriesForWork(
+  const existing = readWorkEntriesMatching(
     owner,
     accepted.sessionId,
     accepted.commandId,
+    recordedMatch(entry),
   ).find(findExisting);
   if (existing !== undefined) {
     if (
@@ -829,6 +861,7 @@ export type ExtensionAdmissionOrigin = Readonly<{
 /** Exact durable facts core joins into one settled run for extensions. */
 export type SettledRunFacts = Readonly<{
   toolCalls: number;
+  refusedForCredit: boolean;
   /** Latest run or work terminal recorded for the work, if any. */
   terminal: "completed" | "failed" | "cancelled" | "interrupted" | "missing";
   origin: ExtensionAdmissionOrigin;
@@ -883,7 +916,15 @@ export function readSettledRunFacts(
         entry.kind === "run_terminal" || entry.kind === "work_terminal",
     )
     .at(-1);
+  const reply = entries
+    .flatMap((entry) =>
+      entry.kind === "message" && entry.value.role === "assistant"
+        ? [entry.value]
+        : [],
+    )
+    .at(-1);
   return Object.freeze({
+    refusedForCredit: reply?.modelFailure?.cause.code === "insufficient_credit",
     terminal:
       terminal?.kind === "run_terminal" || terminal?.kind === "work_terminal"
         ? terminal.outcome
@@ -891,6 +932,66 @@ export function readSettledRunFacts(
     origin,
     toolCalls,
   });
+}
+
+/**
+ * A person stopped a reply they were already reading. Keep the text it had
+ * flushed as that turn's aborted message; the model never sees one again. The
+ * stream ended without its usage, so the message states none.
+ */
+function keepStoppedReply(
+  owner: SqliteOwner,
+  sessionId: string,
+  workId: string,
+): boolean {
+  const placeholder = [...readSessionEntriesForWork(owner, sessionId, workId)]
+    .reverse()
+    .find(
+      ({ state, entry }) =>
+        state === "streaming" &&
+        entry.kind === "message_start" &&
+        entry.role === "assistant" &&
+        (entry.partial?.text ?? "").trim() !== "",
+    );
+  if (placeholder?.entry.kind !== "message_start") return false;
+  const { partial, run, turn, message } = placeholder.entry;
+  if (partial?.model === undefined) return false;
+  completeSessionLeaf(owner, {
+    sessionId,
+    id: placeholder.id,
+    // The placeholder's text passed the redactor when it was flushed.
+    entry: retainedOutput({
+      kind: "message",
+      workId,
+      run,
+      turn,
+      message,
+      value: {
+        role: "assistant",
+        content: [
+          {
+            type: "text",
+            // Only the newest text of a very long reply is flushed.
+            text: partial.offset > 0 ? `…${partial.text}` : partial.text,
+          },
+        ],
+        api: partial.model.api,
+        provider: partial.model.provider,
+        model: partial.model.id,
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 0,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+        stopReason: "aborted",
+        timestamp: placeholder.timestamp,
+      },
+    }),
+  });
+  return true;
 }
 
 /** Record settlement only when Mule has no matching recorded terminal. */
@@ -913,29 +1014,38 @@ export function recordWorkSettlement(
     );
     if (admission?.entry.workId !== input.workId)
       throw rejected("Settled Session work is unavailable");
+    // Stopped too often before it settled, yet it ended: that ending stands.
+    const ending =
+      input.outcome === "interrupted"
+        ? readRecordedEnding(owner, input.sessionId, input.workId)
+        : undefined;
+    const outcome = ending?.kind ?? input.outcome;
+    const diagnostic = ending === undefined ? input.diagnostic : ending.reason;
     const entry: Extract<StoredSessionEntry, { kind: "work_terminal" }> = {
       workId: input.workId,
       kind: "work_terminal",
-      outcome: input.outcome,
+      outcome,
     };
     appendRecordedEntry(
       owner,
       { sessionId: input.sessionId, commandId: input.workId },
-      input.diagnostic === undefined
-        ? entry
-        : { ...entry, diagnostic: input.diagnostic },
+      diagnostic === undefined ? entry : { ...entry, diagnostic },
       ({ entry: current }) =>
         current.kind === "work_terminal" ||
-        (current.kind === "run_terminal" && current.outcome === input.outcome),
+        (current.kind === "run_terminal" && current.outcome === outcome),
       () => {
+        const kept =
+          outcome === "cancelled" &&
+          keepStoppedReply(owner, input.sessionId, input.workId);
         owner.sql.exec(
           "DELETE FROM session_entries WHERE session_id = ? AND work_id = ? AND state = 'streaming' AND type = 'message_start'",
           input.sessionId,
           input.workId,
         );
         return (
-          input.outcome !== "completed" &&
-          repairDanglingToolCalls(owner, input.sessionId, input.workId) > 0
+          kept ||
+          (outcome !== "completed" &&
+            repairDanglingToolCalls(owner, input.sessionId, input.workId) > 0)
         );
       },
     );
@@ -1019,10 +1129,11 @@ function recordMessageStart(
   };
   return recordRedacted(owner, start, "message_start", (entry) => {
     const delivery = owner.transactionSync(() => {
-      const existing = readSessionEntriesForWork(
+      const existing = readWorkEntriesMatching(
         owner,
         accepted.sessionId,
         accepted.commandId,
+        recordedMessage(event.message),
       ).find(
         ({ entry: current }) =>
           (current.kind === "message_start" || current.kind === "message") &&
@@ -1109,10 +1220,11 @@ function recordMessageEnd(
     "message",
     (completed) => {
       const delivery = owner.transactionSync(() => {
-        const existing = readSessionEntriesForWork(
+        const existing = readWorkEntriesMatching(
           owner,
           accepted.sessionId,
           accepted.commandId,
+          recordedMessage(event.message),
         ).find(
           ({ entry: current }) =>
             (current.kind === "message_start" || current.kind === "message") &&
@@ -1263,10 +1375,11 @@ function recordLiveRetryEventOwned(
 ): "new" | "replay" {
   // Pi numbers retries per assistant turn, not per run. The retained turn
   // boundary scopes replay identity without changing older event payloads.
-  const boundary = readSessionEntriesForWork(
+  const boundary = readWorkEntriesMatching(
     owner,
     accepted.sessionId,
     accepted.commandId,
+    { kinds: ["turn_started"], startOf: turn.value },
   ).find(
     ({ entry }) =>
       entry.kind === "turn_started" && sameIdentity(entry.turn, turn),

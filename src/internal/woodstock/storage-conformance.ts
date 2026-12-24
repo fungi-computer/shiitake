@@ -18,6 +18,13 @@ import assert from "node:assert/strict";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import {
+  maximumPromptBytes,
+  maximumPromptImageCharacters,
+  promptBytes,
+} from "@fungi.computer/session-wire";
+import { PromptCommandSchema } from "@fungi.computer/session-wire/client-boundary";
+
 import type { SqliteOwner } from "../contracts.js";
 import { openAdmissionDoor, type AdmitRequest } from "../admission-door.js";
 import { sessionIds } from "./identities.js";
@@ -49,8 +56,10 @@ import {
   readSessionCommandAdmissionByRequest,
   readSessionTree,
   readStoredSessionSummary,
+  readWorkEntriesMatching,
   setSessionTitle,
   type RunContract,
+  type WorkEntryMatch,
 } from "./session-store.js";
 import { admitWithoutCheck } from "./storage-admission.js";
 
@@ -798,6 +807,114 @@ export function createWoodstockStorageConformance(
         });
       },
     ),
+
+    testCase(
+      "stores and reads back the largest message a person can send",
+      (owner) => {
+        const sessionId = "largest-message";
+        const prompted = (text: string, images: number) => {
+          const room = maximumPromptBytes - promptBytes(text);
+          const each = Math.min(
+            maximumPromptImageCharacters,
+            Math.floor(room / images) - 64,
+          );
+          const image = {
+            type: "image" as const,
+            mimeType: "image/webp",
+            data: "A".repeat(each - (each % 4)),
+          };
+          return { text, images: Array.from({ length: images }, () => image) };
+        };
+        // Quotes and control characters take up to six bytes in stored JSON.
+        const heaviest = [
+          prompted("Look at these", 12),
+          prompted("\u0001".repeat(256 * 1024), 1),
+        ];
+        for (const [index, { text, images }] of heaviest.entries()) {
+          assert.ok(promptBytes(text, images) > maximumPromptBytes - 1_000);
+          const requestId = `largest-${String(index)}`;
+          const command = Schema.decodeUnknownSync(PromptCommandSchema)({
+            type: "prompt",
+            requestId,
+            text,
+            images,
+            delivery: "followUp",
+          });
+          const base = prompt(sessionId, requestId, text);
+          assert.equal(admit(owner, { ...base, command }).status, "accepted");
+        }
+        const pending = readPendingSessionCommands(
+          owner,
+          sessionId,
+          10,
+        ).commands;
+        assert.equal(pending.length, heaviest.length);
+        for (const [index, { images }] of heaviest.entries())
+          assert.ok(
+            JSON.stringify(pending[index]).includes(images[0]?.data ?? "none"),
+          );
+      },
+    ),
+
+    testCase("finds a recorded fact by its turn or its row", (owner) => {
+      const sessionId = "recorded-facts";
+      append(owner, sessionId, "hello");
+      const workId = "recorded-work";
+      const run = { kind: "run", value: "run" } as const;
+      const turnOf = (value: string) =>
+        ({ kind: "turn", value, parent: run }) as const;
+      const written = ["first", "second"].flatMap((name) => {
+        const turn = turnOf(name);
+        return [
+          appendSessionEntry(owner, {
+            sessionId,
+            id: `start-${name}`,
+            entry: { kind: "turn_started", workId, run, turn },
+          }),
+          appendSessionEntry(owner, {
+            sessionId,
+            id: `call-${name}`,
+            entry: retainedOutput({
+              kind: "tool_intent",
+              replay: "unsafe",
+              contract,
+              workId,
+              run,
+              turn,
+              toolCall: { kind: "tool_call", value: name, parent: turn },
+              call: { type: "toolCall", id: name, name: "read", arguments: {} },
+            }),
+          }),
+        ];
+      });
+      const find = (match: WorkEntryMatch) =>
+        readWorkEntriesMatching(owner, sessionId, workId, match).map(
+          ({ id }) => id,
+        );
+      const calls = { kinds: ["tool_intent"] } as const;
+      assert.equal(written.length, 4);
+      assert.deepStrictEqual(find(calls), ["call-first", "call-second"]);
+      assert.deepStrictEqual(find({ ...calls, since: "first" }), [
+        "call-first",
+        "call-second",
+      ]);
+      assert.deepStrictEqual(find({ ...calls, since: "second" }), [
+        "call-second",
+      ]);
+      // A turn without a recorded start hides nothing.
+      assert.deepStrictEqual(find({ ...calls, since: "unknown" }), [
+        "call-first",
+        "call-second",
+      ]);
+      assert.deepStrictEqual(find({ ...calls, id: "call-first" }), [
+        "call-first",
+      ]);
+      const starts = { kinds: ["turn_started"] } as const;
+      assert.deepStrictEqual(find({ ...starts, startOf: "first" }), [
+        "start-first",
+      ]);
+      assert.deepStrictEqual(find({ ...starts, startOf: "unknown" }), []);
+    }),
 
     testCase(
       "pages the inbox in one stable order past a full page",

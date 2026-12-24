@@ -3,6 +3,7 @@ import type {
   MuleToolCheckpoint,
   ToolResultMessage,
 } from "@fungi.computer/mule/effect";
+import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow";
 import type { StoredSessionRow } from "./session-store.js";
 
 /** Derive continuation from facts, without introducing a second checkpoint store. */
@@ -198,26 +199,37 @@ function hasFailedRetryDecision(rows: readonly StoredSessionRow[]): boolean {
   );
 }
 
-/** Returned assistant failures still pass through compaction; abnormal exits do not. */
-export function abnormalTerminal(
+/** An ending a restart settles as it was recorded, without opening the run again. */
+export type RecordedEnding = Readonly<{
+  kind: "completed" | "failed" | "cancelled";
+  /** Why a failed run ended. */
+  reason?: string;
+}>;
+
+/**
+ * How this work already ended, when nothing but its settlement is missing.
+ * Undefined while the run itself still goes on: an answer cut at a length
+ * limit and a chat the model refused as too long are first shortened.
+ */
+export function recordedEnding(
   rows: readonly StoredSessionRow[],
-): "failed" | "cancelled" | undefined {
+): RecordedEnding | undefined {
   const reversed = [...rows].reverse();
   const terminal = reversed.find(({ entry }) => entry.kind === "run_terminal");
-  const latestAssistant = reversed.find(
+  const latest = reversed.find(
     ({ entry }) => entry.kind === "message" && entry.value.role === "assistant",
-  );
+  )?.entry;
+  const answer =
+    latest?.kind === "message" && latest.value.role === "assistant"
+      ? latest.value
+      : undefined;
   // Exhaustion may have no assistant at all (the first request never returned).
   // An error or aborted response still follows ordinary assistant recovery.
   const retryFailure =
     hasFailedRetryDecision(rows) &&
-    !(
-      latestAssistant?.entry.kind === "message" &&
-      latestAssistant.entry.value.role === "assistant" &&
-      (latestAssistant.entry.value.stopReason === "error" ||
-        latestAssistant.entry.value.stopReason === "aborted")
-    )
-      ? "failed"
+    answer?.stopReason !== "error" &&
+    answer?.stopReason !== "aborted"
+      ? ({ kind: "failed" } as const)
       : undefined;
   if (terminal?.entry.kind !== "run_terminal") return retryFailure;
   if (
@@ -229,8 +241,10 @@ export function abnormalTerminal(
     )
   )
     return retryFailure;
-  if (terminal.entry.outcome === "cancelled") return "cancelled";
-  if (terminal.entry.outcome !== "failed") return undefined;
+  const { outcome, diagnostic } = terminal.entry;
+  if (outcome === "cancelled") return { kind: "cancelled" };
+  if (outcome === "completed")
+    return answer?.stopReason === "length" ? undefined : { kind: "completed" };
   const turn = reversed.find(({ entry }) => entry.kind === "turn_started");
   const assistant = reversed.find(
     ({ sequence, entry }) =>
@@ -238,15 +252,19 @@ export function abnormalTerminal(
       entry.value.role === "assistant" &&
       sequence > (turn?.sequence ?? 0),
   );
-  return assistant?.entry.kind === "message" &&
+  if (
+    assistant?.entry.kind === "message" &&
     assistant.entry.value.role === "assistant" &&
-    assistant.entry.value.stopReason === "error" &&
+    isContextOverflow(assistant.entry.value) &&
     !rows.some(
       ({ sequence, entry }) =>
         sequence > assistant.sequence &&
         entry.kind === "live_retry" &&
         entry.event.type === "auto_retry_start",
     )
-    ? undefined
-    : "failed";
+  )
+    return undefined;
+  return diagnostic === undefined
+    ? { kind: "failed" }
+    : { kind: "failed", reason: diagnostic };
 }

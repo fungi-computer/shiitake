@@ -428,6 +428,42 @@ it("renames a granted Agent, reads the new name back, and refuses conflicts, mis
   }
 });
 
+it("hands an Agent to the granted actor only from the user it acts for", () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const grantTo = (actor: string): AgentGrant => ({
+    agents: "all",
+    actions: ["create", "read", "manage"],
+    expiresAt: Date.now() + 60_000,
+    provenance: { actor },
+  });
+  const [ada, bo] = [grantTo("ada"), grantTo("bo")];
+  const input = {
+    requestId: "create-moss",
+    name: "Moss",
+    configuration: "none",
+  };
+  try {
+    const directory = createAgentDirectory(fixture.owner.sql);
+    const { agent } = directory.create(ada, input);
+    expect(() => {
+      directory.adopt({ ...bo, actions: ["read"] }, agent.agentId, "ada");
+    }).toThrow("action");
+    expect(() => {
+      directory.adopt(bo, agent.agentId, "someone-else");
+    }).toThrow("request_conflict");
+    expect(() => {
+      directory.adopt(bo, agentIds.agent.generate(), "ada");
+    }).toThrow("not_found");
+    expect(directory.readCreator(ada, agent.agentId)).toBe("ada");
+    directory.adopt(bo, agent.agentId, "ada");
+    expect(directory.readCreator(bo, agent.agentId)).toBe("bo");
+    expect(directory.read(bo, agent.agentId)).toEqual(agent);
+    expect(directory.create(ada, input).agent).toEqual(agent);
+  } finally {
+    fixture.close();
+  }
+});
+
 it("delegation polls one durable BirdDog receipt and preserves a cancelled terminal's host metadata", async () => {
   const { createFleetDelegation } = await import("../src/fleet.js");
   const { makeHost } = await import("../src/index.js");

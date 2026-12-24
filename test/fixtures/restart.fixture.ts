@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect } from "vitest";
 import * as Schema from "effect/Schema";
+import { hangLimitMs } from "../../../../tooling/repository/scripts/test-limits.mjs";
 import { SessionSnapshotSchema } from "@fungi.computer/session-wire/client-wire";
 
 function start(databasePath: string, mode: string, fixture: string) {
@@ -19,10 +20,12 @@ function start(databasePath: string, mode: string, fixture: string) {
   });
   const exited = once(child, "exit");
   const message = new Promise<unknown>((resolve, reject) => {
+    // Only a guard against a child that hangs. It ends just before the test's
+    // own limit, so the child is stopped and its errors are shown.
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
       reject(new Error(`Child checkpoint timed out: ${errors}`));
-    }, 15_000);
+    }, hangLimitMs - 5_000);
     child.once("message", (value) => {
       clearTimeout(timer);
       resolve(value);

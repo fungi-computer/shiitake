@@ -69,7 +69,8 @@ import type { VerifiedAgentReply } from "./agent-reply.js";
 
 import {
   recoverAssistantTurn,
-  abnormalTerminal,
+  recordedEnding,
+  type RecordedEnding,
   contextMessageIds,
 } from "./run-recovery.js";
 import type { SqliteValue } from "../contracts.js";
@@ -615,7 +616,8 @@ export type PreparedSessionRun = Readonly<{
   path: readonly StoredSessionRow[];
   entryDelivery: "new" | "replay";
   resume: MuleResume | undefined;
-  abnormalTerminal: "failed" | "cancelled" | undefined;
+  /** Set when the run already ended and only its work is unsettled. */
+  ending: RecordedEnding | undefined;
   /** Reply text a crashed attempt had flushed; shown until the retry streams. */
   recoveredPartial: RecoveredPartial | undefined;
 }>;
@@ -1466,6 +1468,68 @@ export function readSessionEntriesForWork(
           ORDER BY sequence ASC`,
         sessionId,
         workId,
+      )
+      .toArray()
+      .map((raw) => parseEntryRow(owner, raw)),
+  );
+}
+
+/** Where one work can already hold a fact that is about to be recorded. */
+export type WorkEntryMatch = Readonly<{
+  kinds: readonly StoredSessionEntry["kind"][];
+  /** Only this row, for a message: its row carries the message's identity. */
+  id?: string;
+  /** Only the start of this turn. */
+  startOf?: string;
+  /** Only what was recorded since this turn started. */
+  since?: string;
+}>;
+
+// The newest turn is found at once, however long the work has become.
+const turnStart = `(SELECT sequence FROM session_entries INDEXED BY idx_session_entries_work
+  WHERE work_id = ? AND type = 'turn_started'
+    AND json_extract(data_json, '$.turn.value') = ?
+  ORDER BY sequence DESC LIMIT 1)`;
+
+/**
+ * Read only the entries of one work that can be the fact in question. Every
+ * recorded fact asks this first, so reading the whole work here would decode
+ * a long turn again for each step it takes.
+ */
+export function readWorkEntriesMatching(
+  owner: SqliteOwner,
+  sessionId: string,
+  workId: string,
+  { kinds, id, startOf, since }: WorkEntryMatch,
+): readonly StoredSessionRow[] {
+  // The same readability check as `readSessionEntriesForWork`.
+  readSessionRow(owner, sessionId);
+  const conditions = [
+    "session_id = ?",
+    "work_id = ?",
+    `type IN (${kinds.map(() => "?").join(", ")})`,
+  ];
+  const values = [sessionId, workId, ...kinds];
+  if (id !== undefined) {
+    conditions.push("id = ?");
+    values.push(id);
+  }
+  if (startOf !== undefined) {
+    conditions.push(`sequence = ${turnStart}`);
+    values.push(workId, startOf);
+  }
+  if (since !== undefined) {
+    conditions.push(`sequence > COALESCE(${turnStart}, -1)`);
+    values.push(workId, since);
+  }
+  return Object.freeze(
+    owner.sql
+      .exec(
+        `SELECT ${entryColumns}
+           FROM session_entries
+          WHERE ${conditions.join(" AND ")}
+          ORDER BY sequence ASC`,
+        ...values,
       )
       .toArray()
       .map((raw) => parseEntryRow(owner, raw)),
@@ -3985,6 +4049,15 @@ export function buildSessionContext(
   return Object.freeze(messages);
 }
 
+/** How one claimed work already ended, read without changing the Session. */
+export function readRecordedEnding(
+  owner: SqliteOwner,
+  sessionId: string,
+  workId: string,
+): RecordedEnding | undefined {
+  return recordedEnding(readSessionEntriesForWork(owner, sessionId, workId));
+}
+
 /** Prepare one accepted command against its frozen selected lineage. */
 export function prepareSessionRun(
   owner: SqliteOwner,
@@ -4053,7 +4126,7 @@ export function prepareSessionRun(
       path: continuedPath,
       entryDelivery,
       resume: recoverAssistantTurn(work),
-      abnormalTerminal: abnormalTerminal(work),
+      ending: recordedEnding(work),
       recoveredPartial,
     });
   });
@@ -4484,9 +4557,12 @@ export function appendCompactionCheckpointOwned(
 /**
  * The newest selection or summary not settled by placement, a notice or work
  * completion. A crash leaves the unfinished attempt on the selected lineage.
+ * Only its own work goes on with a selection: it names that work's model and
+ * counts its requests. A saved summary may be placed by any later work.
  */
 export function unsettledCompactionCheckpoint(
   path: readonly StoredSessionRow[],
+  workId: string,
 ):
   | Extract<
       StoredSessionRow["entry"],
@@ -4509,7 +4585,10 @@ export function unsettledCompactionCheckpoint(
       entry.kind === "compaction_checkpoint" ||
       entry.kind === "compaction_selection"
     )
-      return settledWorks.has(entry.workId) ? undefined : entry;
+      return settledWorks.has(entry.workId) ||
+        (entry.kind === "compaction_selection" && entry.workId !== workId)
+        ? undefined
+        : entry;
   }
   return undefined;
 }

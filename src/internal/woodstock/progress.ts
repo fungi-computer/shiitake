@@ -443,6 +443,13 @@ export function openProgress(
                   partial: {
                     text: tailAfter(value.text, tailOffset(value.text)),
                     offset: tailOffset(value.text),
+                    ...(messageStart.value.role === "assistant" && {
+                      model: {
+                        api: messageStart.value.api,
+                        provider: messageStart.value.provider,
+                        id: messageStart.value.model,
+                      },
+                    }),
                   },
                 },
                 entryCodec("message_start"),

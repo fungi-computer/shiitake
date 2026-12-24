@@ -154,7 +154,12 @@ it("settles an unavailable pinned model once and reselects compaction with the c
         { model: { modelId: "faux-1" } },
         { model: { modelId: "replacement" } },
       ]);
-      expect(woodstock.unsettledCompactionCheckpoint(rows)).toBeUndefined();
+      expect(
+        woodstock.unsettledCompactionCheckpoint(
+          rows,
+          rows[0]?.entry.workId ?? "",
+        ),
+      ).toBeUndefined();
       expect(rows.some(({ entry }) => entry.kind === "compaction")).toBe(true);
     } finally {
       fixture.close();
@@ -188,7 +193,12 @@ it("preserves the credential cause when pinned and current model acquisition fai
             "Could not read your saved sign-in; the next compaction will select again",
         }),
       ]);
-      expect(woodstock.unsettledCompactionCheckpoint(rows)).toBeUndefined();
+      expect(
+        woodstock.unsettledCompactionCheckpoint(
+          rows,
+          rows[0]?.entry.workId ?? "",
+        ),
+      ).toBeUndefined();
     } finally {
       fixture.close();
     }

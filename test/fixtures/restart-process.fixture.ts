@@ -399,10 +399,16 @@ const agent = await makeAgent({
       );
     },
     sandbox: {
-      execute: () => {
+      execute: (_request, signal) => {
         if (mode !== "cancel-mid-tool") process.send?.("tool-started");
         markToolStarted();
-        return new Promise<never>(() => undefined);
+        // Ends when it is stopped, as a real sandbox does. One that ignores the
+        // stop makes the run wait out the tool's grace and its cleanup.
+        return new Promise<never>((_, reject) => {
+          signal.addEventListener("abort", () => {
+            reject(new Error("The tool was stopped"));
+          });
+        });
       },
     },
   },

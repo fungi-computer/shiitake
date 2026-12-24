@@ -332,6 +332,8 @@ export type SettledRunV0 = Readonly<{
   terminal: RunOutcomeV0 | "missing";
   /** Distinct tool calls started during this work, including failed calls. */
   toolCalls: number;
+  /** The model call that ended this work was refused for lack of credit. */
+  refusedForCredit: boolean;
   /** Null for human, mail or host admissions. */
   origin: RunOriginV0 | null;
 }>;
@@ -610,7 +612,12 @@ export type RunIdentityV0 = Readonly<{
 }>;
 
 /** A named, bounded system-prompt section; core orders by extension and name. */
-export type PromptSectionV0 = Readonly<{ name: string; text: string }>;
+export type PromptSectionV0 = Readonly<{
+  name: string;
+  text: string;
+  /** Used instead when all extensions' sections together are too long. */
+  short?: string;
+}>;
 
 /** Hooks returned by one activation; each runs in its own isolation boundary. */
 export type AgentHooksV0<C extends CommandsV0, P> = Readonly<{

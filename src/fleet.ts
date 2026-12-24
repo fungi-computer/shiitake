@@ -394,6 +394,19 @@ export function createAgentDirectory(sql: WatchdogSqliteOwner["sql"]) {
     if (updated === null) throw new DirectoryError(503, "partial_init");
     return updated;
   }
+  /**
+   * Make the granted actor the user an Agent acts for, in place of `from`.
+   * Refused as `request_conflict` when it no longer acts for `from`. Creation
+   * receipts keep the original actor, so a replayed create still answers.
+   */
+  function adopt(grant: AgentGrant, agentId: AgentId, from: string): void {
+    assertAgentGrant(grant, "manage", agentId);
+    if (readStored(agentId) === null)
+      throw new DirectoryError(404, "not_found");
+    if (store.readCreator(agentId)?.actor_user_id !== from)
+      throw new DirectoryError(409, "request_conflict");
+    store.adopt(agentId, from, grant.provenance.actor);
+  }
   return {
     /** Resolve a matching creation receipt before host admission of a new reservation. */
     readCreation,
@@ -409,7 +422,9 @@ export function createAgentDirectory(sql: WatchdogSqliteOwner["sql"]) {
     remove,
     /** Rename an existing Agent; refuses a name already held by another one. */
     rename,
-    /** Read the host actor recorded at creation. */
+    /** Hand an Agent from the user it acts for to the granted actor. */
+    adopt,
+    /** Read the user an Agent acts for: its creator, or who took it over. */
     readCreator,
     /** Enumerate retained addresses for host erasure. */
     listErasureIds: store.listErasureIds,

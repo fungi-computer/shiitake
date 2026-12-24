@@ -1,3 +1,4 @@
+import { hangLimits } from "../../../tooling/repository/scripts/test-limits.mjs";
 import {
   linkSync,
   mkdtempSync,
@@ -564,7 +565,7 @@ it("drains an active provider before releasing the Node owner and resumes withou
           content: [{ type: "text", text: "resumed after drain" }],
         });
       },
-      { timeout: 5_000 },
+      { timeout: hangLimits.expect.poll.timeout },
     );
   } finally {
     await reopened.close();

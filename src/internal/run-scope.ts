@@ -150,7 +150,10 @@ function acquireRunModel(
   custody: RunCustody,
 ) {
   return Effect.gen(function* () {
-    const checkpoint = unsettledCompactionCheckpoint(prepared.path);
+    const checkpoint = unsettledCompactionCheckpoint(
+      prepared.path,
+      prepared.command.entry.workId,
+    );
     const sessionId = prepared.command.sessionId;
     let path = prepared.path;
     const selected = checkpoint?.kind === "compaction_selection";

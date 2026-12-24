@@ -1,3 +1,4 @@
+import { hangLimitMs } from "../../../tooling/repository/scripts/test-limits.mjs";
 import { execFileSync } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -32,7 +33,7 @@ it("reads the captured definition through a second loaded registry module", asyn
     expect(
       execFileSync(process.execPath, ["--input-type=module", "-e", source], {
         encoding: "utf8",
-        timeout: 10_000,
+        timeout: hangLimitMs,
       }),
     ).toBe("true");
   } finally {

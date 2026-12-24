@@ -14,6 +14,7 @@ import { expect, it } from "vitest";
 import {
   createAgentDirectory,
   createFleetCorrespondence,
+  delegationReplyWorkMeta,
   type AgentGrant,
 } from "../src/fleet.js";
 import {
@@ -27,6 +28,133 @@ import * as Schema from "effect/Schema";
 import type { AgentControlDirectory } from "../src/agent-control.js";
 import { createNativeSqliteOwnerFixture } from "./fixtures/native-sqlite-owner.fixture.js";
 import { memoryHost } from "@fungi.computer/shiitake/testing";
+
+it.each(
+  (["outside", "unknown", "member"] as const).flatMap((origin) =>
+    (["failed", "cancelled"] as const).map((outcome) => ({ origin, outcome })),
+  ),
+)(
+  "returns a $outcome reply to an ordinary helper using its verified $origin work origin",
+  async ({ origin, outcome }) => {
+    const fixture = createNativeSqliteOwnerFixture();
+    const sent: BirdDogMail[] = [];
+    const received: BirdDogMail[] = [];
+    const meta =
+      origin === "member"
+        ? undefined
+        : origin === "unknown"
+          ? { workOrigin: { kind: "unknown" as const } }
+          : {
+              workOrigin: {
+                kind: "outside" as const,
+                sources: [
+                  {
+                    sessionId: "visitor-session",
+                    bindingId: "website-binding",
+                    provider: "web",
+                  },
+                ],
+              },
+            };
+    const producer = createFleetCorrespondence({
+      storage: fixture.owner,
+      open: () => Promise.reject(new Error("No recipient read expected")),
+      deliver: (mail) => {
+        sent.push(mail);
+        return Promise.resolve({
+          status: "accepted",
+          commandId: "remote-work",
+        });
+      },
+    });
+    const receiver = new AgentDelegation({
+      storage: fixture.owner,
+      expiresAt: () => Date.now() + 60_000,
+      identity: () => ({ scopeId: "team", agentId: "helper" }),
+      directory: () => ({
+        list: () =>
+          Promise.resolve([
+            { agentId: "helper", name: "Helper" },
+            { agentId: "second-helper", name: "Second helper" },
+          ]),
+        open: () => Promise.reject(new Error("Reply requires no Agent borrow")),
+      }),
+      isOutsideSession: () => false,
+      deliver: () => Promise.reject(new Error("Receiver sends no work")),
+      prepare: () => Promise.resolve(),
+      stageAcceptedNotice: () => undefined,
+      accept: (mail) => {
+        received.push(mail);
+        return Promise.resolve({ status: "accepted", commandId: "reply-work" });
+      },
+    });
+    try {
+      await producer.start(
+        {
+          agents: ["helper", "second-helper"],
+          actions: ["delegate"],
+          expiresAt: Date.now() + 60_000,
+          provenance: {
+            actor: "helper",
+            session: { agentId: "helper", sessionId: "ordinary-helper" },
+          },
+          meta,
+        },
+        {
+          requestId: "second-hop",
+          agentId: "second-helper",
+          sessionId: "second-helper-session",
+          text: "Continue delegated work",
+        },
+      );
+      const original = sent[0];
+      if (original === undefined) throw new Error("No frozen send");
+      if (original.to.sessionId === undefined || original.from.kind !== "agent")
+        throw new Error(
+          "The frozen send must address the second helper Session",
+        );
+      const content =
+        outcome === "failed"
+          ? "The Team's credit payment was disputed."
+          : "Work cancelled by Fixture Member.";
+      const reply: BirdDogMail = {
+        key: `${original.key}:reply:0`,
+        from: { ...original.to, sessionId: original.to.sessionId },
+        to: original.from,
+        replyTo: [],
+        content,
+        createdAt: Date.now(),
+        reply:
+          outcome === "failed"
+            ? { commandId: "remote-work", outcome, diagnostic: content }
+            : { commandId: "remote-work", outcome },
+        meta: delegationReplyWorkMeta(meta),
+      };
+      expect(
+        await receiver.receive({
+          key: reply.key,
+          kind: "agentMail",
+          address: { scopeId: "team", agentId: "helper" },
+          event: reply,
+        }),
+      ).toMatchObject({ status: "accepted" });
+      const delivered = received[0];
+      expect(delivered?.content).toBe(
+        origin === "member"
+          ? content
+          : outcome === "cancelled"
+            ? "The work was cancelled."
+            : "The Agent could not answer this. Please try again later.",
+      );
+      if (origin !== "member")
+        expect(JSON.stringify(delivered)).not.toMatch(
+          /disputed|Fixture Member/u,
+        );
+    } finally {
+      fixture.close();
+    }
+  },
+);
 
 it("lends the machine link Shiitake's own Session-creation and receipt grammar", () => {
   expect(machineAgentCodecs.sessionCreation({ requestId: "create-1" })).toEqual(

@@ -266,6 +266,14 @@ const StoredSessionEntrySchema = Schema.Union([
           Schema.check(Schema.isInt()),
           Schema.check(Schema.isGreaterThanOrEqualTo(0)),
         ),
+        /** Who was writing it; absent on rows an older release flushed. */
+        model: Schema.optionalKey(
+          Schema.Struct({
+            api: boundedId,
+            provider: boundedId,
+            id: boundedId,
+          }),
+        ),
       }),
     ),
   }),

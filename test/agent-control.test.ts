@@ -1,6 +1,6 @@
 import { directSandbox } from "@fungi.computer/mycelium/testing";
 import { idleActivity } from "./fixtures/client.fixture.js";
-import { Mycelium } from "@fungi.computer/mycelium";
+import { Mycelium, type CapabilitySession } from "@fungi.computer/mycelium";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
@@ -632,6 +632,7 @@ it("refuses a send before acceptance and carries a model diagnostic through wait
       }),
   );
   const runtime = await Mycelium.make({
+    session: { sessionId: "member-session", commandId: "member-work" },
     sources: [
       createAgentControlSource({
         list: () => Promise.resolve([]),
@@ -719,6 +720,7 @@ async function runAgentCode(
     >,
   ) => Promise<null>,
   sourceSessionId?: string,
+  meta?: CapabilitySession["meta"],
 ) {
   let options: Parameters<typeof Mycelium.make>[0] = {
     sources: [createAgentControlSource(directory)],
@@ -729,7 +731,10 @@ async function runAgentCode(
     }),
   };
   if (sourceSessionId !== undefined)
-    options = { ...options, session: { sessionId: sourceSessionId } };
+    options = {
+      ...options,
+      session: { sessionId: sourceSessionId, commandId: "calling-work", meta },
+    };
   const runtime = await Mycelium.make(options);
   const lease = await runtime.acquire();
   try {
@@ -1463,6 +1468,7 @@ async function waitWithHistory(
       );
       return null;
     },
+    "calling-session",
   );
   return results[0];
 }
@@ -1528,9 +1534,15 @@ it.each(["failed", "cancelled"] as const)(
   },
 );
 
-it.each([true, false])(
-  "tells why another Agent's work failed only to a member's Session (outside: %s)",
-  async (outside) => {
+it.each([
+  { channel: true, origin: "member" },
+  { channel: false, origin: "member" },
+  { channel: false, origin: "outside" },
+  { channel: false, origin: "unknown" },
+] as const)(
+  "tells why another Agent's work failed only to member work (channel: $channel, origin: $origin)",
+  async ({ channel, origin }) => {
+    const outside = channel || origin !== "member";
     const diagnostic = "reason_unavailable: provider=private-provider";
     const answer: SessionMessage = {
       id: "answer",
@@ -1634,7 +1646,7 @@ it.each([true, false])(
     await runAgentCode(
       {
         list: () => Promise.resolve([]),
-        isOutsideSession: () => outside,
+        isOutsideSession: () => channel,
         open: () =>
           Promise.resolve({ agent, release: () => Promise.resolve() }),
       },
@@ -1650,6 +1662,22 @@ it.each([true, false])(
         return null;
       },
       "calling-session",
+      origin === "member"
+        ? undefined
+        : origin === "unknown"
+          ? { workOrigin: { kind: "unknown" } }
+          : {
+              workOrigin: {
+                kind: "outside",
+                sources: [
+                  {
+                    sessionId: "visitor-session",
+                    bindingId: "website-binding",
+                    provider: "web",
+                  },
+                ],
+              },
+            },
     );
     const [waited, page] = seen;
     const neutral = "The Agent could not answer this. Please try again later.";

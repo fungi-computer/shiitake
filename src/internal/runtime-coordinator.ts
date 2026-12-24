@@ -53,6 +53,7 @@ import {
   projectSessionRun,
   openStorageAdmission,
   readCursor,
+  readRecordedEnding,
   readSessionInboxPage,
   type RecordAcceptedCancellation,
   type RunContract,
@@ -137,8 +138,8 @@ type BoundRuntimeSelfReference = {
 
 type ExtensionRuntimeCell = { current: ExtensionRuntime | undefined };
 
-function runtimeFailure(message: string): ShiitakeError {
-  return new ShiitakeError("runtime", "rejected", message);
+function runtimeFailure(message: string, cause?: unknown): ShiitakeError {
+  return new ShiitakeError("runtime", "rejected", message, undefined, cause);
 }
 
 /** Construct Watchdog once and bind its deep tick to the host wake door. */
@@ -533,12 +534,34 @@ export function openRuntimeCoordinator(
     if (runningAfterRestart === "fail") {
       // A fresh actor has no live executor. Fail lost claims before startup
       // dispatch; queued inputs and already-decided completions remain intact.
+      // Work whose ending is recorded only misses its settlement: Watchdog's
+      // recovery runs it again, and its executor returns that ending.
+      const running = yield* Effect.try({
+        try: () => watchdog.transactional.readRunningJobs("default"),
+        catch: (cause) => runtimeFailure("Running work is unavailable", cause),
+      });
+      const except: string[] = [];
+      for (const job of running) {
+        const ending = yield* Effect.try({
+          try: () => readRecordedEnding(options.store, job.queue, job.jobId),
+          catch: (cause) => cause,
+        }).pipe(
+          // One unreadable Session fails its own work, not the opening Agent.
+          Effect.catch((cause) =>
+            Effect.logError("recorded_ending_unreadable", cause).pipe(
+              Effect.as(undefined),
+            ),
+          ),
+        );
+        if (ending !== undefined) except.push(job.jobId);
+      }
       let more = true;
       while (more) {
         const result = yield* watchdog
           .failLane({
             lane: "default",
             state: "running",
+            except,
             reason: "The Agent restarted mid-task. Ask it to continue.",
           })
           .pipe(

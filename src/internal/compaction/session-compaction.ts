@@ -1,5 +1,6 @@
 import type { TurnObserver } from "../turn-observation.js";
 import {
+  answerOutputTokens,
   isContextOverflow,
   type Message,
   type Model,
@@ -1340,7 +1341,9 @@ function appendPlaced(
         handedOff.receipt,
       );
       if (row === undefined) return Effect.succeed(undefined);
+      // A person's own /compact places its summary however little it helps.
       if (
+        request.trigger !== "manual" &&
         shouldCompact(
           row.tokensAfter,
           input.model.contextWindow,
@@ -1412,10 +1415,19 @@ type RecoveryDecision = Readonly<{
 function classifyRecovery(
   outcome: MuleRunOutcome,
   model: Model<Api>,
+  messages: readonly Message[],
 ): RecoveryDecision {
   const overflow = isContextOverflow(outcome.message, model.contextWindow);
+  // An answer the credit cut in parts is as long as all of them together. At
+  // the model's own maximum it is finished, and nothing is there to recover.
   const recoverableLength = isRecoverableLength(
-    outcome.message,
+    {
+      ...outcome.message,
+      usage: {
+        ...outcome.message.usage,
+        output: answerOutputTokens(messages),
+      },
+    },
     model.maxTokens,
   );
   return {
@@ -1444,6 +1456,12 @@ type WorkingContext = {
   newMessageCount: number;
 };
 
+/** The working context with the messages the run added to it. */
+const messagesAfter = (working: WorkingContext, outcome: MuleRunOutcome) => [
+  ...working.messages,
+  ...outcome.messages.slice(working.newMessageCount),
+];
+
 function postRunPath(
   input: SessionCompactionInput,
   working: WorkingContext,
@@ -1452,10 +1470,7 @@ function postRunPath(
 ): Effect.Effect<readonly StoredSessionRow[] | undefined, ShiitakeError> {
   if (!input.settings.enabled) return Effect.succeed(undefined);
   const threshold = shouldCompact(
-    estimateContextTokens([
-      ...working.messages,
-      ...outcome.messages.slice(working.newMessageCount),
-    ]).tokens,
+    estimateContextTokens(messagesAfter(working, outcome)).tokens,
     input.model.contextWindow,
     input.settings,
   );
@@ -1551,7 +1566,11 @@ function postRunOutcome(
         betweenTurns(input, working, background),
         ownSummary(background),
       );
-      const recovery = classifyRecovery(outcome, input.model);
+      const recovery = classifyRecovery(
+        outcome,
+        input.model,
+        messagesAfter(working, outcome),
+      );
       if (outcome.messages.some(answers)) recoveryAttempted = false;
       const retry = recovery.retry && !recoveryAttempted;
       // A summary still running when the run ends is waited for and placed
@@ -1607,7 +1626,7 @@ export function runWithCompaction(
       slot: undefined,
       waitedFor: undefined,
       stopped: false,
-      recovered: unsettledCompactionCheckpoint(input.path),
+      recovered: unsettledCompactionCheckpoint(input.path, input.workId),
     };
     const initial = input.settings.enabled
       ? yield* preRunMessages(input, background)
@@ -1645,11 +1664,15 @@ export function compactSession(
   > &
     Readonly<{ instructions?: string | undefined }>,
 ): Effect.Effect<ManualCompactionOutcome, ShiitakeError> {
+  // `stale` only says that one saved summary was dropped.
   const recorded = input.path
     .filter(
       ({ entry }) =>
-        (entry.kind === "compaction" || entry.kind === "compaction_notice") &&
-        entry.workId === input.workId,
+        entry.workId === input.workId &&
+        (entry.kind === "compaction" ||
+          (entry.kind === "compaction_notice" &&
+            (entry.result === "failed" ||
+              entry.result === "nothing_to_compact"))),
     )
     .at(-1)?.entry;
   if (recorded?.kind === "compaction") return Effect.succeed("compacted");
@@ -1665,7 +1688,7 @@ export function compactSession(
         )
       : Effect.succeed("nothing_to_compact");
   const manual: CommitRequest = { trigger: "manual", resumesRun: false };
-  const pinned = unsettledCompactionCheckpoint(input.path);
+  const pinned = unsettledCompactionCheckpoint(input.path, input.workId);
   if (pinned?.workId === input.workId)
     return recoverCheckpoint(input, input.path, pinned, manual).pipe(
       Effect.tapError((error) => recordNotice(input, "manual", error)),
@@ -1677,11 +1700,26 @@ export function compactSession(
           : Effect.succeed("compacted" as const),
       ),
     );
-  return commitCompaction(input, input.path, {
-    trigger: "manual",
-    resumesRun: false,
-    instructions: input.instructions,
-  }).pipe(
+  const commit = (path: readonly StoredSessionRow[]) =>
+    commitCompaction(input, path, {
+      ...manual,
+      instructions: input.instructions,
+    });
+  // An earlier message's saved summary is already paid for. Instructions ask
+  // for a different one; a saved one that no longer fits the chat is replaced.
+  const compacted =
+    pinned === undefined || input.instructions !== undefined
+      ? commit(input.path)
+      : recoverCheckpoint(input, input.path, pinned, manual).pipe(
+          Effect.flatMap((placed) =>
+            placed === undefined
+              ? readPath(input.store, input.sessionId, input.workId).pipe(
+                  Effect.flatMap(commit),
+                )
+              : Effect.succeed(placed),
+          ),
+        );
+  return compacted.pipe(
     Effect.tapError((error) => recordNotice(input, "manual", error)),
     Effect.flatMap((committed) =>
       committed === undefined

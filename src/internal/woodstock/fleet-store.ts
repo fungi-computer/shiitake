@@ -106,6 +106,14 @@ export function createFleetDirectoryStore(sql: WatchdogSqliteOwner["sql"]) {
         agentId,
       );
     },
+    adopt(agentId: string, from: string, to: string) {
+      input.sql.exec(
+        "UPDATE hub_team_agents SET actor_user_id = ? WHERE agent_id = ? AND actor_user_id = ?",
+        to,
+        agentId,
+        from,
+      );
+    },
     listErasureIds,
     erasureRosterComplete,
     readCreator: (agentId: string) =>

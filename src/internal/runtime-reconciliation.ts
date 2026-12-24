@@ -362,6 +362,7 @@ function settledRun(
     ? Object.freeze({
         terminal: "missing" as const,
         toolCalls: 0,
+        refusedForCredit: false,
         origin: readExtensionAdmissionOrigin(
           store,
           payload.work.sessionId,
@@ -382,6 +383,7 @@ function settledRun(
     outcome: record.job.outcome,
     terminal: facts.terminal,
     toolCalls: facts.toolCalls,
+    refusedForCredit: facts.refusedForCredit,
     origin:
       facts.origin === null
         ? null

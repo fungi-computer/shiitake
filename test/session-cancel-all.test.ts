@@ -104,6 +104,85 @@ it("a fresh client can see then cancel the running turn and every queued prompt"
   }
 });
 
+it("keeps the reply text a person had read when they stopped it, and never sends it to the model", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const runtime = createCompatibilityRuntimeHost();
+  const requests: string[] = [];
+  const faux = fauxModel(
+    [
+      fauxAssistantMessage("the long answer streams ".repeat(40)),
+      (context) => {
+        requests.push(JSON.stringify(context.messages));
+        return fauxAssistantMessage("next");
+      },
+    ],
+    { tokensPerSecond: 200, tokenSize: { min: 8, max: 8 } },
+  );
+  const agent = await Shiitake.make({
+    ...compatibilityRunDependencies(),
+    store: fixture.owner,
+    runtime: runtime.runtime,
+    model: {
+      acquire: () =>
+        Promise.resolve({
+          model: faux.model,
+          retryable: () => false,
+          stream: faux.stream,
+          release: () => Promise.resolve(),
+        }),
+    },
+  });
+  const drain = async () => {
+    while (runtime.snapshot().state === "pending") await runtime.runNext();
+  };
+  try {
+    const session = agent.session("stopped-reply");
+    const stopped = await session.send("write it");
+    const running = runtime.runNext();
+    await expect
+      .poll(() =>
+        JSON.stringify(
+          fixture.owner.sql
+            .exec(
+              "SELECT data_json FROM session_entries WHERE state = 'streaming'",
+            )
+            .toArray(),
+        ),
+      )
+      .toContain("the long answer streams");
+    await session.abort();
+    await running;
+    await drain();
+    const answers = async () =>
+      (await session.read()).messages.flatMap(({ value }) =>
+        value.role === "assistant" ? [value] : [],
+      );
+    const kept = await answers();
+    expect(kept.map(({ stopReason }) => stopReason)).toEqual(["aborted"]);
+    expect(kept[0]?.content).toHaveLength(1);
+    expect(JSON.stringify(kept[0]?.content)).toContain(
+      '"text":"the long answer streams',
+    );
+    expect(
+      (await session.read()).terminals.find(
+        ({ commandId }) => commandId === stopped.commandId,
+      ),
+    ).toMatchObject({ outcome: "cancelled" });
+
+    await session.send("carry on");
+    await drain();
+    expect((await answers()).map(({ stopReason }) => stopReason)).toEqual([
+      "aborted",
+      "stop",
+    ]);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).not.toContain("the long answer streams");
+  } finally {
+    await agent.close();
+    fixture.close();
+  }
+});
+
 // A Session's pending page is bounded in bytes (2 MiB) as well as in rows
 // (200). Nine prompts at the 256 KiB prompt limit overflow the byte bound, so
 // the queue is "beyond the visible queue" without 205 sequential sends,

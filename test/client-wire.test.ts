@@ -215,6 +215,59 @@ it("shows an answer that stopped for a reason it does not know as not finished",
   ]);
 });
 
+it("reads a failure it does not know as an unknown one, with its own text", () => {
+  const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
+  const read = (modelFailure: Json) => {
+    const value = {
+      role: "assistant",
+      content: [],
+      api: "faux",
+      provider: "faux",
+      model: "faux",
+      usage: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 0,
+        cost,
+      },
+      stopReason: "error",
+      errorMessage: "The reason in words",
+      modelFailure,
+      timestamp: 1,
+    };
+    const message = { id: "message", sequence: 1, commandId: null, value };
+    const [chat] = readChat({ messages: [message] }).messages;
+    expect(chat?.value).toMatchObject({ errorMessage: value.errorMessage });
+    return chat?.value.role === "assistant"
+      ? chat.value.modelFailure
+      : undefined;
+  };
+  const failure = (cause: Json) => ({ provider: "openai", cause });
+  const limit = { code: "usage-limit-reached", resetAt: 5 };
+  expect(read(failure({ code: "model_asleep", until: 5 }))).toEqual(
+    failure({ code: "request_failed" }),
+  );
+  expect(read(failure({ ...limit, cause: "quota", limit: "team" }))).toEqual(
+    failure({ ...limit, cause: "quota" }),
+  );
+  expect(
+    read(failure({ ...limit, cause: "owner", limit: "seven_day" })),
+  ).toEqual(failure({ ...limit, limit: "seven_day" }));
+  // A failure it knows keeps its facts, and still needs them.
+  const rejected = failure({ code: "provider_rejected", status: 400 });
+  expect(read(rejected)).toEqual(rejected);
+  for (const malformed of [
+    failure({ code: "provider_rejected" }),
+    failure({ ...limit, resetAt: "soon" }),
+    failure({ ...limit, limit: 1 }),
+    failure({ code: 1 }),
+    { cause: { code: "model_asleep" } },
+  ])
+    expect(() => read(malformed)).toThrow();
+});
+
 it("leaves out a notice or diagnostic it does not know and keeps the others", () => {
   const notice = {
     id: "notice",

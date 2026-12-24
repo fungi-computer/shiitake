@@ -1,4 +1,4 @@
-import { assistantTextBlocks } from "@fungi.computer/mule/assistant-text";
+import { lastAnswerText } from "@fungi.computer/mule/assistant-text";
 import { type Json } from "@fungi.computer/session-wire/extensions";
 import { messageAuthor } from "@fungi.computer/agar/agents";
 import { readSessionAttention } from "./session-attention.js";
@@ -7,7 +7,9 @@ import { readSessionDelegator } from "./session-delegator.js";
 import type { SessionAttention } from "@fungi.computer/session-wire/session-attention";
 import type { UserMessage } from "@fungi.computer/mule/effect";
 import type { SandboxFailureEvent } from "@fungi.computer/mycelium";
+import * as Struct from "effect/Struct";
 import type {
+  ModelMessage,
   SessionFrame,
   SessionCompactionMarker,
   SessionCompactionNotice,
@@ -157,6 +159,26 @@ function pageWorkFacts(
   };
 }
 
+const workspaceLimitText = "Your ChatGPT workspace admin's limit is reached.";
+/**
+ * A client up to 0.163 closes the whole chat over a limit it does not know. So
+ * the message's own text names this one.
+ */
+function workspaceLimitInWords(value: ModelMessage): ModelMessage {
+  if (value.role !== "assistant" || value.modelFailure === undefined)
+    return value;
+  const { provider, cause } = value.modelFailure;
+  if (cause.code !== "usage-limit-reached" || cause.limit !== "workspace")
+    return value;
+  return {
+    ...value,
+    errorMessage: [workspaceLimitText, value.errorMessage]
+      .filter((text) => text !== undefined)
+      .join(" "),
+    modelFailure: { provider, cause: Struct.omit(cause, ["limit"]) },
+  };
+}
+
 function projectMessage(
   row: StoredSessionRow,
   work: WorkFacts,
@@ -197,7 +219,7 @@ function projectMessage(
       id: row.entry.message.value,
       sequence: row.sequence,
       commandId: work.commandIds.get(row.entry.workId) ?? null,
-      value: row.entry.value,
+      value: workspaceLimitInWords(row.entry.value),
     };
     return Object.freeze(
       row.entry.data === undefined
@@ -803,7 +825,6 @@ export function projectCommandSettlement(
       ? [entry.value]
       : [],
   );
-  const last = answers.at(-1);
   const meta =
     terminal.outcome === "cancelled" ? terminal.meta : admission.entry.meta;
   const sender = messageAuthor(admission.entry.meta);
@@ -815,9 +836,11 @@ export function projectCommandSettlement(
     content:
       terminal.outcome === "cancelled"
         ? ""
-        : last === undefined
-          ? ""
-          : assistantTextBlocks(last.content).join("").trim(),
+        : lastAnswerText(
+            rows.flatMap(({ entry }) =>
+              entry.kind === "message" ? [entry.value] : [],
+            ),
+          ).trim(),
     usage: answers.map(({ provider, model, usage }) => ({
       provider,
       model,

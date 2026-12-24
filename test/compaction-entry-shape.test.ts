@@ -308,7 +308,9 @@ it("reopens a seeded completed checkpoint written before selection facts existed
     const rows = woodstock.readSelectedPath(reopened.owner, {
       sessionId: "seeded-checkpoint",
     });
-    expect(woodstock.unsettledCompactionCheckpoint(rows)).toEqual(entry);
+    expect(woodstock.unsettledCompactionCheckpoint(rows, entry.workId)).toEqual(
+      entry,
+    );
     expect(woodstock.buildSessionContext(rows)).toEqual([]);
   } finally {
     reopened.close();

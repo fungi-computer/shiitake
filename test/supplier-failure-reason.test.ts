@@ -86,3 +86,54 @@ it.each([
     }
   },
 );
+
+it("tells a client in words that a ChatGPT admin's limit is reached", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const runtime = createCompatibilityRuntimeHost();
+  const faux = fauxModel([]);
+  const response = fauxAssistantMessage("", { stopReason: "error" });
+  response.errorMessage = "Try again later.";
+  Object.assign(response, {
+    modelFailure: {
+      provider: "openai",
+      cause: { code: "usage-limit-reached", limit: "workspace", resetAt: 5 },
+    } satisfies ModelFailure,
+  });
+  faux.setResponses([response]);
+  const agent = await Shiitake.make({
+    store: fixture.owner,
+    runtime: runtime.runtime,
+    extensions: noExtensions,
+    instructions: {
+      load: () => Promise.resolve({ revision: "v1", text: "Reply." }),
+    },
+    model: {
+      acquire: () =>
+        Promise.resolve({
+          model: faux.model,
+          retryable: () => false,
+          stream: faux.stream,
+          release: () => Promise.resolve(),
+        }),
+    },
+  });
+  try {
+    const session = agent.session("admin-limit");
+    await session.send("fixture", { requestId: "admin-limit" });
+    await runtime.runNext();
+    const { messages } = await session.read();
+    // A client up to 0.163 refuses the whole chat for `limit: "workspace"`.
+    expect(messages.at(-1)?.value).toMatchObject({
+      errorMessage:
+        "Your ChatGPT workspace admin's limit is reached. Try again later.",
+      modelFailure: {
+        provider: "openai",
+        cause: { code: "usage-limit-reached", resetAt: 5 },
+      },
+    });
+    expect(JSON.stringify(messages)).not.toContain('"limit"');
+  } finally {
+    await agent.close();
+    fixture.close();
+  }
+});

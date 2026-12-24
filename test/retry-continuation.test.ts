@@ -1,7 +1,7 @@
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { expect, it } from "vitest";
 import {
-  abnormalTerminal,
+  recordedEnding,
   recoverAssistantTurn,
 } from "../src/internal/woodstock/run-recovery.js";
 import type { StoredSessionEntry } from "../src/internal/woodstock/session-entry.js";
@@ -167,9 +167,9 @@ it.each([true, false])(
         kind: "assistant",
         message: failed,
       });
-      expect(abnormalTerminal(exhausted)).toBeUndefined();
+      expect(recordedEnding(exhausted)).toBeUndefined();
     } else {
-      expect(abnormalTerminal(exhausted)).toBe("failed");
+      expect(recordedEnding(exhausted)).toEqual({ kind: "failed" });
     }
     const anotherOpen = rows(...exhausted.map(({ entry }) => entry), {
       kind: "turn_started",
@@ -182,7 +182,7 @@ it.each([true, false])(
         kind: "assistant",
         message: failed,
       });
-    else expect(abnormalTerminal(anotherOpen)).toBe("failed");
+    else expect(recordedEnding(anotherOpen)).toEqual({ kind: "failed" });
     const dispatched = rows(...exhausted.map(({ entry }) => entry), {
       kind: "model_prompt",
       workId: "work",
@@ -192,7 +192,7 @@ it.each([true, false])(
       systemPrompt: "next turn",
       contract: { core: "a".repeat(64), extensions: [] },
     });
-    expect(abnormalTerminal(dispatched)).toBeUndefined();
+    expect(recordedEnding(dispatched)).toBeUndefined();
     expect(recoverAssistantTurn(dispatched)).toMatchObject({
       kind: "retry",
       phase: "dispatched",
@@ -211,9 +211,46 @@ it("preserves an aborted assistant instead of turning its unsuccessful retry end
       event: { type: "auto_retry_end", run, attempt: 1, success: false },
     },
   );
-  expect(abnormalTerminal(path)).toBeUndefined();
+  expect(recordedEnding(path)).toBeUndefined();
   expect(recoverAssistantTurn(path)).toMatchObject({
     kind: "assistant",
     message: aborted,
   });
+});
+
+it("counts a recorded ending, except one that still has to be shortened", () => {
+  const ended = (
+    value: ReturnType<typeof fauxAssistantMessage>,
+    outcome: "completed" | "failed",
+  ) =>
+    recordedEnding(
+      rows(
+        { kind: "turn_started", workId: "work", run, turn },
+        { ...message, value },
+        {
+          kind: "run_terminal",
+          workId: "work",
+          run,
+          terminal: { kind: "terminal", value: "end", parent: run },
+          outcome,
+          ...(outcome === "failed" && { diagnostic: "why" }),
+        },
+      ),
+    );
+  expect(ended(fauxAssistantMessage("done"), "completed")).toEqual({
+    kind: "completed",
+  });
+  expect(
+    ended(fauxAssistantMessage("cut", { stopReason: "length" }), "completed"),
+  ).toBeUndefined();
+  expect(ended(failed, "failed")).toEqual({ kind: "failed", reason: "why" });
+  expect(
+    ended(
+      fauxAssistantMessage("", {
+        stopReason: "error",
+        errorMessage: "prompt is too long: 300000 tokens > 200000 maximum",
+      }),
+      "failed",
+    ),
+  ).toBeUndefined();
 });

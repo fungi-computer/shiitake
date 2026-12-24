@@ -5,7 +5,7 @@ import {
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 import { fauxModel } from "@fungi.computer/mule/testing";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { makeCloudflareShiitake } from "../src/cloudflare.js";
 import { readSelectedPath } from "../src/internal/woodstock/session-store.js";
 import { turnLeases } from "../src/internal/woodstock/index.js";
@@ -17,6 +17,10 @@ import {
 } from "./fixtures/native-sqlite-owner.fixture.js";
 
 const fixtures: ReturnType<typeof createNativeSqliteOwnerFixture>[] = [];
+// A shortening counts its request, loads this module and only then sends. Fake
+// time does not wait for a real load: on a full machine the first pass ended
+// before it sent, and the test saw two requests instead of three.
+beforeAll(() => import("@earendil-works/pi-ai/api/simple-options"));
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -160,18 +164,31 @@ it("stops automatic shortening for one message, whatever wakes it", async () => 
   expect(chat.state.paid).toBeGreaterThan(3);
 });
 
-// Either way the model still takes the chat, so the message is answered.
+// Either way the model still takes the chat, so the message is answered. Once
+// it is, a restart settles it and leaves the shortening to the next message.
 it.each([
-  { when: "before the answer", contextWindow: 300_000 },
-  { when: "beside the answer", contextWindow: 325_000 },
-])("stops shortening that starts $when", async ({ contextWindow }) => {
+  { when: "before the answer", contextWindow: 300_000, paid: 3 },
+  { when: "beside the answer", contextWindow: 325_000, paid: 1 },
+])("stops shortening that starts $when", async ({ contextWindow, paid }) => {
   const chat = await outgrownChat();
   chat.state.contextWindow = contextWindow;
   await chat.say("first", "next");
   await chat.wake();
   for (let pass = 0; pass < 40; pass += 1) await chat.restart();
-  expect(chat.state.paid).toBe(3);
+  expect(chat.state.paid).toBe(paid);
   expect((await chat.read()).terminals.at(-1)).toMatchObject({
+    outcome: "completed",
+  });
+
+  chat.state.summaries = "answer";
+  const next = await chat.say("second", "again");
+  await chat.wake();
+  expect(chat.state.paid).toBeGreaterThan(paid);
+  expect(
+    chat.rows().filter(({ entry }) => entry.kind === "compaction"),
+  ).not.toHaveLength(0);
+  expect((await chat.read()).terminals.at(-1)).toMatchObject({
+    commandId: next.commandId,
     outcome: "completed",
   });
 });

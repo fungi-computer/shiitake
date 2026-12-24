@@ -29,7 +29,10 @@ import {
   type BirdDogEffect,
 } from "@fungi.computer/bird-dog/effect";
 import * as Effect from "effect/Effect";
-import { messageAuthor } from "@fungi.computer/agar/agents";
+import {
+  mayReceiveMemberGuidance,
+  messageAuthor,
+} from "@fungi.computer/agar/agents";
 import { undeliverableReply, type BirdDogMail } from "@fungi.computer/bird-dog";
 import {
   PostEnvelopeSchema,
@@ -289,9 +292,19 @@ export class AgentDelegation {
   private async authenticatedReply(mail: BirdDogMail) {
     const verified = this.fleet().authenticateReply(mail);
     if (verified === undefined) return undefined;
-    const outside =
-      mail.to.sessionId !== undefined &&
-      this.deps.isOutsideSession(mail.to.sessionId);
+    const outside = !mayReceiveMemberGuidance({
+      commandId:
+        verified.reply.outcome === "undeliverable"
+          ? null
+          : verified.reply.commandId,
+      outsideSession:
+        mail.to.sessionId === undefined ||
+        this.deps.isOutsideSession(mail.to.sessionId),
+      meta:
+        verified.workOrigin === undefined
+          ? undefined
+          : { workOrigin: verified.workOrigin },
+    });
     const reasonless = outside && hasFailureReason(verified.reply);
     const delegation = reasonless
       ? { ...verified, reply: withoutDiagnostic(verified.reply) }
@@ -311,7 +324,17 @@ export class AgentDelegation {
     // The sender's text names the member who cancelled.
     else if (outside && verified.reply.outcome === "cancelled")
       content = "The work was cancelled.";
-    return { mail: { ...mail, content, meta }, reply: delegation.reply };
+    const admittedMail = { ...mail, content, meta };
+    if (
+      reasonless &&
+      admittedMail.reply !== undefined &&
+      "diagnostic" in admittedMail.reply
+    ) {
+      const reply = { ...admittedMail.reply };
+      delete reply.diagnostic;
+      admittedMail.reply = reply;
+    }
+    return { mail: admittedMail, reply: delegation.reply };
   }
 
   private parseAddressedMail(

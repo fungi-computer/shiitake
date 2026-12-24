@@ -589,6 +589,88 @@ it("recovers one length result without retrying compaction", async () => {
   }
 });
 
+it("goes on after an answer that the credit made shorter, without a compaction", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const faux = fauxModel([], {
+    models: [{ id: "faux-1", contextWindow: 30_000, maxTokens: 100_000 }],
+    tokenSize: { min: 100, max: 100 },
+  });
+  faux.setResponses([
+    {
+      ...fauxAssistantMessage("so far", { stopReason: "length" }),
+      modelFailure: {
+        provider: "@fungi",
+        cause: { code: "insufficient_credit" },
+      },
+    },
+    fauxAssistantMessage("and the rest"),
+  ]);
+  const runtime = createCompatibilityRuntimeHost();
+  const agent = await Shiitake.make(compactionOptions(fixture, faux, runtime));
+  try {
+    await agent.session("shortened-by-credit").command({
+      requestId: "shortened-by-credit-first",
+      delivery: "followUp",
+      type: "prompt",
+      text: "Write a long answer.",
+    });
+    await runtime.runNext();
+    expect(faux.state.callCount).toBe(2);
+    const path = readSelectedPath(fixture.owner, {
+      sessionId: "shortened-by-credit",
+    });
+    expect(path.some(({ entry }) => entry.kind === "compaction")).toBe(false);
+    // Both parts stay; the request to go on is not part of the chat.
+    expect(JSON.stringify(path)).toMatch(/so .*and the rest/u);
+    expect(JSON.stringify(path)).not.toContain("cut off by a length limit");
+  } finally {
+    await agent.close();
+    fixture.close();
+  }
+});
+
+it("ends an answer at the model's longest answer without a summary or a new answer", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const faux = fauxModel([], {
+    models: [{ id: "faux-1", contextWindow: 300_000, maxTokens: 30_000 }],
+    tokenSize: { min: 1_000, max: 1_000 },
+  });
+  // About 20,000 tokens: each part is shorter than the longest answer.
+  const part = (letter: string) => ({
+    ...fauxAssistantMessage(letter.repeat(80_000), { stopReason: "length" }),
+    modelFailure: {
+      provider: "@fungi",
+      cause: { code: "insufficient_credit" as const },
+    },
+  });
+  faux.setResponses([
+    part("a"),
+    part("b"),
+    fauxAssistantMessage("must not run"),
+    fauxAssistantMessage("must not run either"),
+  ]);
+  const runtime = createCompatibilityRuntimeHost();
+  const agent = await Shiitake.make(compactionOptions(fixture, faux, runtime));
+  try {
+    const session = agent.session("longest-answer");
+    const accepted = await session.command({
+      requestId: "longest-answer-first",
+      delivery: "followUp",
+      type: "prompt",
+      text: "Write a very long answer.",
+    });
+    await runtime.runNext();
+    expect(faux.state.callCount).toBe(2);
+    const settled = await session.readSettlement(accepted.commandId, {
+      timeoutMs: 0,
+    });
+    expect(settled?.content).toBe("a".repeat(80_000) + "b".repeat(80_000));
+  } finally {
+    await agent.close();
+    fixture.close();
+  }
+});
+
 it("keeps the completed outcome when the handoff rejects", async () => {
   const fixture = createNativeSqliteOwnerFixture();
   const faux = fauxModel([], {

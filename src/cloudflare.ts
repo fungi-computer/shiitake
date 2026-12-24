@@ -1,4 +1,7 @@
-import { DurableWakes } from "@fungi.computer/watchdog/cloudflare";
+import {
+  DurableWakes,
+  wellFormedSql,
+} from "@fungi.computer/watchdog/cloudflare";
 import type { CloudflareShiitakeState } from "./runtime-state.js";
 import type { InputSource } from "./input-source.js";
 import { runSessionPromise } from "@fungi.computer/session-wire/effect-client";
@@ -846,7 +849,8 @@ export type CloudflareShiitake = ShiitakeOwnerAgent &
 /**
  * The state with its storage named for Woodstock's refusals after the
  * Durable Object's id, when it has one. Its owner and every reader of it
- * share this one storage object, so the name travels with the owner.
+ * share this one storage object, so the name travels with the owner, and so
+ * does the replacement of half an emoji in stored text.
  */
 function namedState(state: CloudflareShiitakeState): CloudflareShiitakeState {
   const { id, storage } = state;
@@ -857,7 +861,7 @@ function namedState(state: CloudflareShiitakeState): CloudflareShiitakeState {
       state.waitUntil(task);
     },
     storage: {
-      sql: storage.sql,
+      sql: wellFormedSql(storage.sql),
       transactionSync: (operation) => storage.transactionSync(operation),
       transaction: (body) => storage.transaction(body),
       getAlarm: (alarmOptions) => storage.getAlarm(alarmOptions),

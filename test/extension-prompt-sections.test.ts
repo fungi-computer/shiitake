@@ -229,3 +229,63 @@ it.each([
     }
   },
 );
+
+it("runs, and keeps the extension, when its text is too long for one request", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const runtime = createCompatibilityRuntimeHost();
+  const faux = fauxModel([]);
+  faux.setResponses([fauxAssistantMessage("One"), fauxAssistantMessage("Two")]);
+  const submitted: string[] = [];
+  const agent = await Shiitake.make({
+    store: fixture.owner,
+    runtime: runtime.runtime,
+    extensions: {
+      roster: [
+        defineExtension({ id, version: "1.0.0" }).define({
+          prompt: () =>
+            Promise.resolve(
+              Array.from({ length: 10 }, (_, index) => ({
+                name: `guide-${String(index)}`,
+                text: `${String(index)}${"x".repeat(8_000)}`,
+              })),
+            ),
+        }),
+      ],
+      grants: [{ id, capabilities: ["prompt"] }],
+    },
+    instructions: {
+      load: () => Promise.resolve({ revision: "v1", text: "Host policy." }),
+    },
+    model: {
+      acquire: () =>
+        Promise.resolve({
+          model: faux.model,
+          retryable: () => false,
+          stream: (model, context, options) => {
+            submitted.push(z.string().parse(context.messages[0]?.content));
+            return faux.stream(model, context, options);
+          },
+          release: () => Promise.resolve(),
+        }),
+    },
+  });
+  try {
+    for (const requestId of ["one", "two"]) {
+      await agent.session("prompt-session").command({
+        delivery: "followUp",
+        type: "prompt",
+        requestId,
+        text: "Hello.",
+      });
+      await runtime.runNext();
+    }
+    expect(submitted).toHaveLength(2);
+    for (const prompt of submitted) {
+      expect(prompt).toContain("[extension:test-prompt-builder.guide-0]\n0xxx");
+      expect(prompt).toContain("guide-9]\n[Left out:");
+    }
+  } finally {
+    await agent.close();
+    fixture.close();
+  }
+});

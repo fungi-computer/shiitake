@@ -123,7 +123,15 @@ it("flushes reply text to its placeholder at a bounded cadence, nothing per toke
           });
           expect(yield* observation.pollSignal).toBe("progress");
           // The first text reaches the placeholder at once.
-          expect(flushed()).toEqual({ text: "partial answer", offset: 0 });
+          expect(flushed()).toEqual({
+            text: "partial answer",
+            offset: 0,
+            model: {
+              api: partial.api,
+              provider: partial.provider,
+              id: partial.model,
+            },
+          });
           const writesAfterFirst = fixture.ownerWrites();
           expect(writesAfterFirst).toBeGreaterThan(writesBefore);
           const initial = readProcessProgressDelta(

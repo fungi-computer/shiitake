@@ -4,6 +4,8 @@
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `cloudflare-durable-wake.native.mjs`       | Merge: actual Worker restart and native alarm rollback/recovery must supplement the unit laws; its fixture owns its ports, SQL store and deterministic model.                                                      |
 | `woodstock-storage-conformance.native.mjs` | Merge: the storage conformance cases (`src/internal/woodstock/storage-conformance.ts`) must also pass on native Durable Object SQLite; Vitest runs them on `node:sqlite` and Truffle runs them on its local owner. |
+| `celld-ending-restart.native.mjs`          | Merge: a real celld node is killed after an answer and before its settlement; only a real host shows which part of the restart ends that work.                                                                     |
+| `half-emoji.native.mjs`                    | Merge: text cut inside an emoji must be saved by a real Session, and its run must end, on workerd and on the pinned celld, which refuses such text in a bind.                                                      |
 
 `test:unit` retains the Vitest suite for batch. `test:merge` owns the native
 proof; ordinary `test` joins both for nightly and direct full verification.

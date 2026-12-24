@@ -1,5 +1,52 @@
 # @fungi.computer/shiitake
 
+## 0.30.0
+
+### Minor Changes
+
+- Changes since 0.29.0:
+
+  - fix(shiitake): end a message that gave up before the host stopped too often
+  - fix(shiitake): send a ChatGPT admin's limit in words that 0.163 can read
+  - fix(session-wire): keep a chat open after a failure of a later host
+  - fix(agents): place the summary of a stopped /compact
+  - fix(agents): leave an open summary to its own message after a restart
+  - fix(agents): keep an answered message finished after a restart
+  - fix(chat): save text that was cut inside an emoji
+  - fix(parakeet): keep each picture within what a message accepts
+  - perf(shiitake): record each step of a long turn at a steady cost
+  - fix(session-wire): carry 1.7 MB of text and pictures in one message
+  - perf(shiitake): give the unit tests the Gate's four file workers
+  - fix(mule): let a cut answer go on from its last space
+  - fix(shiitake): end a cut answer at the model's longest answer
+  - fix(mule): end a cut answer in time and hand it over whole
+  - feat(hub): fit a model answer into the credit a Team has
+  - fix(agents): let skills, loops, connectors and long model calls run on
+    credit
+  - feat(hub): let an admin take over an Agent whose maker left the Team
+  - fix(shiitake): keep the answer a person stopped
+  - fix(agents): withhold private reasons from outside helper work
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.50.0
+  - @fungi.computer/knapsack@0.6.7
+  - @fungi.computer/mule@0.5.0
+  - @fungi.computer/mycelium@0.6.38
+  - @fungi.computer/session-wire@0.0.86
+  - @fungi.computer/veil@0.15.2
+  - @fungi.computer/watchdog@0.4.5
+  - @fungi.computer/bird-dog@0.3.29
+  - @fungi.computer/carrier@0.5.3
+  - @fungi.computer/seam@0.2.32
+
 ## 0.29.0
 
 ### Minor Changes

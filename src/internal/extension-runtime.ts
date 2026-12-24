@@ -8,6 +8,7 @@ import {
   maximumExtensionAttention,
 } from "@fungi.computer/session-wire/session-attention";
 import type { ExtensionRuntimePortV0 } from "./extension-context.js";
+import { fitPromptSections } from "./prompt-room.js";
 import type { DocumentSpecV0, DocumentHandleV0 } from "../session-documents.js";
 import { encodeDocument } from "./document-codec.js";
 import type { FileTool } from "@fungi.computer/knapsack";
@@ -126,18 +127,20 @@ const maximumRecordBytes = 1024 * 1024;
 const maximumReasonLength = 512;
 const maximumPage = 64;
 const encoder = new TextEncoder();
+const promptText = Schema.String.pipe(
+  Schema.check(Schema.isMinLength(1)),
+  Schema.check(
+    Schema.makeFilter((text) => encoder.encode(text).byteLength <= 8192),
+  ),
+);
 const decodePromptSections = Schema.decodeUnknownResult(
   Schema.Array(
     Schema.Struct({
       name: Schema.String.pipe(
         Schema.check(Schema.isPattern(/^[a-z][A-Za-z0-9_-]{0,63}$/u)),
       ),
-      text: Schema.String.pipe(
-        Schema.check(Schema.isMinLength(1)),
-        Schema.check(
-          Schema.makeFilter((text) => encoder.encode(text).byteLength <= 8192),
-        ),
-      ),
+      text: promptText,
+      short: Schema.optionalKey(promptText),
     }),
   ).pipe(Schema.check(Schema.isMaxLength(16))),
 );
@@ -1845,7 +1848,6 @@ export function openExtensionRuntime(
       promptSections: (run, captured, isInterrupted) =>
         Effect.gen(function* () {
           const sections: PromptSectionV0[] = [];
-          let totalBytes = 0;
           for (const member of running("prompt")) {
             if (isInterrupted()) return yield* Effect.interrupt;
             if (!captured.has(member.admitted.id)) continue;
@@ -1893,14 +1895,9 @@ export function openExtensionRuntime(
             }
             const decoded = decodePromptSections(result.value);
             const values = decoded._tag === "Success" ? decoded.success : [];
-            totalBytes += values.reduce(
-              (size, section) => size + encoder.encode(section.text).byteLength,
-              0,
-            );
             if (
               decoded._tag === "Failure" ||
-              new Set(values.map(({ name }) => name)).size !== values.length ||
-              totalBytes > 65536
+              new Set(values.map(({ name }) => name)).size !== values.length
             ) {
               yield* recordStop(
                 member,
@@ -1922,12 +1919,17 @@ export function openExtensionRuntime(
                   left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
                 )
                 .map((section) => ({
+                  ...section,
                   name: `${member.admitted.id}.${section.name}`,
-                  text: section.text,
                 })),
             );
           }
-          return sections;
+          const fitted = fitPromptSections(sections);
+          if (fitted.shortened.length > 0)
+            yield* Effect.logWarning("extensions.prompt_shortened").pipe(
+              Effect.annotateLogs({ sections: fitted.shortened.join(", ") }),
+            );
+          return fitted.sections;
         }),
       compactionHandoff: (captured) =>
         running("compaction_handoff").find(({ admitted }) =>

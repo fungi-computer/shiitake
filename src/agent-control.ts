@@ -34,6 +34,7 @@ import {
   withoutFailureReasons,
 } from "@fungi.computer/session-wire/client-visitor";
 import { reportCatchFailure } from "@fungi.computer/session-wire/failure";
+import { mayReceiveMemberGuidance } from "@fungi.computer/agar/agents";
 import { AGENT_REPLY_TAG } from "./internal/woodstock/index.js";
 import { parseModelAddress } from "./model-preference.js";
 import {
@@ -937,8 +938,13 @@ export function createAgentControlSource(
       const sends = new WeakMap<InvocationContext, number>();
       const requestOperations: Record<string, OperationRegistration> = {};
       const answersOutsider = () =>
-        session !== undefined &&
-        directory.isOutsideSession?.(session.sessionId) === true;
+        !mayReceiveMemberGuidance({
+          commandId: session?.commandId,
+          outsideSession:
+            session === undefined ||
+            directory.isOutsideSession?.(session.sessionId) === true,
+          meta: session?.meta,
+        });
       if (answer !== undefined)
         requestOperations.answer = Mycelium.operation({
           replay: "unsafe",

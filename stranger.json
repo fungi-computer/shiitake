@@ -78,6 +78,8 @@
     "package/dist/internal/observation-kernel.js",
     "package/dist/internal/promise-facade.d.ts",
     "package/dist/internal/promise-facade.js",
+    "package/dist/internal/prompt-room.d.ts",
+    "package/dist/internal/prompt-room.js",
     "package/dist/internal/redaction.d.ts",
     "package/dist/internal/redaction.js",
     "package/dist/internal/reply-owed.d.ts",
