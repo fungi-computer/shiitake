@@ -65,6 +65,7 @@ for (const transport of ["promise", "cloudflare"] as const) {
           return fauxAssistantMessage("I can report the failed operation.");
         },
       ]);
+      const reported: unknown[] = [];
       const tools = {
         modules: [],
         sandbox: { execute: () => Promise.reject(test.failure) },
@@ -91,7 +92,13 @@ for (const transport of ["promise", "cloudflare"] as const) {
                     }),
                 },
                 model: { acquire: () => Promise.resolve(acquisition) },
-                tools,
+                tools: {
+                  ...tools,
+                  onSandboxFailure: (event) => {
+                    reported.push(event);
+                    return Promise.resolve();
+                  },
+                },
               })
             : await makeCloudflareShiitake(
                 {
@@ -148,6 +155,8 @@ for (const transport of ["promise", "cloudflare"] as const) {
           kind: "sandbox_failure",
           tag: test.failure instanceof GuestThrew ? "GuestThrew" : "Unknown",
         });
+        if (transport === "promise")
+          expect(reported).toEqual(snapshot.sandboxFailures);
         const selectedAgent = agent;
         const routes = createSessionHttpRoutes(
           (sessionId) => selectedAgent.session(sessionId),

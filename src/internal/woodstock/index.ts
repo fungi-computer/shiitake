@@ -30,7 +30,10 @@ import {
   decodeClientSessionId,
 } from "@fungi.computer/session-wire/client-boundary";
 import type { ShiitakeOptions, SqliteOwner } from "../contracts.js";
-import { type CommandSettlement } from "@fungi.computer/session-wire";
+import {
+  heldCreditReason,
+  type CommandSettlement,
+} from "@fungi.computer/session-wire";
 import { retryFailureReason } from "../run-failure-reason.js";
 import { publishOwnerObservation } from "../observation-kernel.js";
 import { readColdSessionPageOwned } from "./cold-sessions.js";
@@ -74,7 +77,7 @@ import {
   readSessionEntriesForWork,
   readWorkEntriesMatching,
   readSessionCommandAdmission,
-  repairDanglingToolCalls,
+  endUnfinishedCalls,
   settleSessionControls,
   takePendingSessionControls,
   readSessionEntryById,
@@ -135,6 +138,8 @@ export * from "./compaction-activity.js";
 export * from "./agent-reply.js";
 export * from "./session-entry.js";
 export * from "./session-store.js";
+export * from "./session-controls.js";
+import { forgetSentNow } from "./session-controls.js";
 export * from "./session-inbox.js";
 export { contextMessageIds } from "./run-recovery.js";
 export * from "./storage-admission.js";
@@ -234,7 +239,6 @@ export function takeSessionControls(
   input: Readonly<{
     sessionId: string;
     workId: string;
-    delivery: "steer" | "followUp";
   }>,
 ): Effect.Effect<
   readonly Readonly<{
@@ -248,8 +252,11 @@ export function takeSessionControls(
     const messages = takePendingSessionControls(
       owner,
       input.sessionId,
-      input.delivery,
       input.workId,
+    );
+    forgetSentNow(
+      owner,
+      messages.map(({ workId }) => workId),
     );
     if (messages.length > 0) publishOwnerObservation(owner, input.sessionId);
     return messages;
@@ -934,6 +941,19 @@ export function readSettledRunFacts(
   });
 }
 
+/** End the background calls of a run that expected to go on and did not. */
+export function recordCallsLeftBehind(
+  owner: SqliteOwner,
+  input: Readonly<{ sessionId: string; workId: string }>,
+): Effect.Effect<void, ShiitakeError> {
+  return storeEffect(() => {
+    const ended = owner.transactionSync(() =>
+      endUnfinishedCalls(owner, input.sessionId, input.workId),
+    );
+    if (ended > 0) publishOwnerObservation(owner, input.sessionId);
+  });
+}
+
 /**
  * A person stopped a reply they were already reading. Keep the text it had
  * flushed as that turn's aborted message; the model never sees one again. The
@@ -1042,11 +1062,11 @@ export function recordWorkSettlement(
           input.sessionId,
           input.workId,
         );
-        return (
-          kept ||
-          (outcome !== "completed" &&
-            repairDanglingToolCalls(owner, input.sessionId, input.workId) > 0)
-        );
+        // Both: a stopped reply does not end the calls in the background.
+        const ended =
+          outcome !== "completed" &&
+          endUnfinishedCalls(owner, input.sessionId, input.workId) > 0;
+        return kept || ended;
       },
     );
   });
@@ -1104,10 +1124,11 @@ function recordLifecycle(
       // A run that ended mid-tool answers its calls before its terminal.
       event.type === "run_end" && event.outcome !== "completed"
         ? () =>
-            repairDanglingToolCalls(
+            endUnfinishedCalls(
               owner,
               accepted.sessionId,
               accepted.commandId,
+              event.continues,
             ) > 0
         : undefined,
     );
@@ -1204,7 +1225,7 @@ function recordMessageEnd(
   owner: SqliteOwner,
   accepted: AcceptedCommand,
   event: Extract<MuleEvent, { type: "message_end" }>,
-  model: Readonly<{ provider: string; id: string }>,
+  model: RetriedModel,
 ): Effect.Effect<void, ShiitakeError> {
   const message: Extract<StoredSessionEntry, { kind: "message" }> = {
     kind: "message",
@@ -1213,6 +1234,7 @@ function recordMessageEnd(
     turn: event.turn,
     message: event.message,
     value: event.value,
+    ...(event.continues === true && { continues: true }),
   };
   return recordRedacted(
     owner,
@@ -1302,6 +1324,7 @@ function recordToolOutcome(
     toolCall: event.toolCall,
     call: event.call,
     result,
+    ...(event.continues === true && { continues: true }),
   };
   return recordRedacted(
     owner,
@@ -1320,13 +1343,55 @@ function recordToolOutcome(
   );
 }
 
+/** Record what a background call came to, beside the answer it was given first. */
+function recordLateResult(
+  owner: SqliteOwner,
+  accepted: AcceptedCommand,
+  event: Extract<MuleEvent, { type: "tool_late_result" }>,
+): Effect.Effect<void, ShiitakeError> {
+  const { data, ...result } = event.result;
+  const late: Extract<StoredSessionEntry, { kind: "tool_late_result" }> = {
+    kind: "tool_late_result",
+    workId: accepted.commandId,
+    run: event.run,
+    turn: event.turn,
+    toolCall: event.toolCall,
+    call: event.call,
+    result,
+    timestamp: event.timestamp,
+  };
+  return recordRedacted(
+    owner,
+    data === undefined ? late : { ...late, data },
+    "tool_late_result",
+    (entry) => {
+      appendRecordedEntry(
+        owner,
+        accepted,
+        entry,
+        ({ entry: current }) =>
+          current.kind === "tool_late_result" &&
+          sameIdentity(current.toolCall, event.toolCall),
+      );
+    },
+  );
+}
+
+/** The model a run asks again, and what its next try waits for. */
+export type RetriedModel = Readonly<{
+  provider: string;
+  id: string;
+  /** Set while the next try waits until this run's own calls give credit back. */
+  creditWait?: () => Readonly<{ longestMs?: number | undefined }> | undefined;
+}>;
+
 /**
  * Map Mule's retry transitions onto Woodstock's retained `live_retry` facts.
  * A started attempt ends the backoff countdown before streaming resumes.
  */
 export function toLiveRetryEvent(
   event: MuleRetryObservation,
-  model: Readonly<{ provider: string; id: string }>,
+  model: RetriedModel,
 ): LiveRetryEvent {
   if (event.type === "retry_attempt_started")
     return {
@@ -1341,6 +1406,7 @@ export function toLiveRetryEvent(
     provider: model.provider,
     model: model.id,
   });
+  const creditWait = model.creditWait?.();
   return event.type === "retry_scheduled"
     ? {
         type: "auto_retry_start",
@@ -1349,7 +1415,10 @@ export function toLiveRetryEvent(
         maxAttempts: event.maxAttempts,
         delayMs: event.delayMs,
         dueAt: event.dueAt,
-        errorMessage: safeReason,
+        errorMessage: creditWait === undefined ? safeReason : heldCreditReason,
+        ...(creditWait?.longestMs !== undefined && {
+          longestWaitMs: creditWait.longestMs,
+        }),
       }
     : event.finalError === undefined
       ? {
@@ -1438,7 +1507,7 @@ export function openMuleRecorder(
   owner: SqliteOwner,
   accepted: AcceptedCommand,
   contract: RunContract,
-  model: Readonly<{ provider: string; id: string }>,
+  model: RetriedModel,
   recoveredPartial?: RecoveredPartial,
 ): Effect.Effect<MuleRecorder, never, Scope.Scope> {
   return Effect.gen(function* () {
@@ -1485,6 +1554,15 @@ export function openMuleRecorder(
           );
         case "tool_execution_end":
           return recordToolOutcome(owner, accepted, event).pipe(
+            // The output of a call that goes on stays live.
+            Effect.andThen(
+              event.continues === true
+                ? Effect.void
+                : toolProgress.terminal(event),
+            ),
+          );
+        case "tool_late_result":
+          return recordLateResult(owner, accepted, event).pipe(
             Effect.andThen(toolProgress.terminal(event)),
           );
         case "tool_execution_update":

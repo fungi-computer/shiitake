@@ -99,6 +99,18 @@ export type ModelAcquisition = Readonly<{
   failureReason?: (message: AssistantMessage) => string | undefined;
   /** Why this door sent nothing for this message, so it cost nothing. */
   notSent?: (message: AssistantMessage) => NotSentReason | undefined;
+  /**
+   * Calls this door sent whose reader left, as when a message sent now cuts an
+   * answer. They keep credit on hold until their cost is known.
+   */
+  leftCalls?: Readonly<{
+    /** The longest such a call holds credit, counted from when it was sent. */
+    longestMs: number;
+    /** True while there is such a call that `settled` has not waited for. */
+    mayHoldCredit: () => boolean;
+    /** Resolves once those calls hold no credit, or a hold lasts too long. */
+    settled: (signal: AbortSignal) => Promise<void>;
+  }>;
   /** Bounded provider facts for this door's exact failure, never SDK prose. */
   rejection?: (message: AssistantMessage) => ProviderRejection | undefined;
   /** Provider prose for this door's exact failed turn; never a diagnostic. */
@@ -194,6 +206,10 @@ export type ToolSource = Readonly<{
       signal: AbortSignal;
     }>,
   ) => Promise<string | undefined>;
+  /** Host report of one failed `execute`, private to the operator. */
+  onSandboxFailure?: (
+    event: import("@fungi.computer/mycelium").SandboxFailureEvent,
+  ) => Promise<void>;
   /** Synchronous host cleanup after the tool outcome is durably recorded. */
   onToolSettled?: (
     input: Readonly<{ sessionId: string; toolCallId: string }>,

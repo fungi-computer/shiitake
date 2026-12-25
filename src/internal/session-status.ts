@@ -113,6 +113,9 @@ export function readSessionActivity(
             delayMs: latestRetry.event.delayMs,
             errorMessage: latestRetry.event.errorMessage,
             scheduledAt: latestRetry.timestamp,
+            ...(latestRetry.event.longestWaitMs !== undefined && {
+              longestWaitMs: latestRetry.event.longestWaitMs,
+            }),
           }
         : null;
   return {

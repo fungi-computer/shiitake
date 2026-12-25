@@ -106,6 +106,7 @@ function door(owner: SqliteOwner, enqueue: () => void = () => undefined) {
     admitNew: admitWithoutCheck.admitNew,
     contract: () => contract,
     enqueue,
+    withdrawJob: () => false,
     readQueueHead: () => ({ state: "idle" }),
     commit: (mutation) => mutation,
     requestWake: Effect.void,

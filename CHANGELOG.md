@@ -1,5 +1,49 @@
 # @fungi.computer/shiitake
 
+## 0.31.0
+
+### Minor Changes
+
+- Changes since 0.30.0:
+
+  - fix(carrier): say in the API pages how long one attempt may hold a delivery
+  - fix(agents): keep the store's own error when waiting messages can't be read
+  - feat(parakeet): say when a waiting message will be read
+  - fix(local): return the output of a command that a signal ended
+  - fix(shiitake): end a background call whose run failed before the host
+    stopped
+  - fix(mule): name every type that Send now shows to its callers
+  - fix(parakeet): keep a failed send now and a credit wait clear to the type
+    checker
+  - fix(tui): keep the command list still while a person types
+  - fix(mule): do not count a refused credit wait as a failure of the model
+  - fix(shiitake): keep a wait for credit apart from a failed model attempt
+  - feat(shiitake): wait for the credit a cut answer still holds
+  - fix(agents): never wait for a command while a message is in hand
+  - fix(agents): answer a person while a command outlasts a failed answer
+  - feat(agents): send a waiting message now
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.51.0
+  - @fungi.computer/carrier@0.5.4
+  - @fungi.computer/knapsack@0.6.8
+  - @fungi.computer/mule@0.6.0
+  - @fungi.computer/mycelium@0.6.39
+  - @fungi.computer/session-wire@0.1.0
+  - @fungi.computer/veil@0.15.3
+  - @fungi.computer/watchdog@0.5.0
+  - @fungi.computer/seam@0.2.33
+  - @fungi.computer/bird-dog@0.3.30
+
 ## 0.30.0
 
 ### Minor Changes

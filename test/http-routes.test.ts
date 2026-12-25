@@ -8,6 +8,7 @@ import type {
   OperatorCommand,
   TitleCommand,
   CancelCommand,
+  SendNowCommand,
   ForkCommand,
   ForkedSession,
   CompactCommand,
@@ -50,7 +51,7 @@ const reset: SessionFrame = {
 };
 
 function commandResult(
-  input: PromptCommand | CompactCommand | CancelCommand,
+  input: PromptCommand | CompactCommand | CancelCommand | SendNowCommand,
 ): Promise<Accepted>;
 function commandResult(
   input: AbortCommand | BranchCommand | OperatorCommand | TitleCommand,
@@ -65,7 +66,7 @@ function commandResult(
   return Promise.resolve(
     input.type === "prompt"
       ? accepted
-      : input.type === "cancel"
+      : input.type === "cancel" || input.type === "send_now"
         ? { status: "accepted", commandId: input.commandId }
         : input.type === "fork"
           ? { sessionId: "forked-session" }
@@ -136,7 +137,7 @@ function makeSession(overrides: Partial<Session> = {}): Session {
 it("Hono carries abort through the same typed command route", async () => {
   let observed: SessionCommand | undefined;
   function observeCommand(
-    input: PromptCommand | CompactCommand | CancelCommand,
+    input: PromptCommand | CompactCommand | CancelCommand | SendNowCommand,
   ): Promise<Accepted>;
   function observeCommand(
     input: AbortCommand | BranchCommand | OperatorCommand | TitleCommand,
@@ -254,7 +255,7 @@ it("Hono routes generic extension commands, lists and resumes without naming a f
 it("Hono carries branch and fork through the existing command route", async () => {
   const observed: SessionCommand[] = [];
   function observeCommand(
-    input: PromptCommand | CompactCommand | CancelCommand,
+    input: PromptCommand | CompactCommand | CancelCommand | SendNowCommand,
   ): Promise<Accepted>;
   function observeCommand(
     input: AbortCommand | BranchCommand | OperatorCommand | TitleCommand,

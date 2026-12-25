@@ -4,7 +4,10 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import type { AcceptedWork } from "@fungi.computer/session-wire/client-boundary";
-import type { WithdrawResult } from "@fungi.computer/session-wire";
+import type {
+  CancelResult,
+  WithdrawResult,
+} from "@fungi.computer/session-wire";
 import { type Json } from "@fungi.computer/session-wire/extensions";
 import {
   checkHostMeta,
@@ -26,6 +29,8 @@ import {
   AdmissionOriginSchema,
   acceptSessionCommandOwned,
   readSessionCommandAdmissionByRequest,
+  announceSessionControls,
+  sendWaitingMessageNowOwned,
   withdrawSessionRequestOwned,
   assertSessionRequestNotWithdrawn,
   hasStoredSession,
@@ -108,6 +113,11 @@ export type AdmissionDoor = Readonly<{
     sessionId: string,
     requestId: string,
   ) => Effect.Effect<WithdrawResult, ShiitakeError>;
+  /** Have the running work read one waiting message of a person right away. */
+  sendNow: (
+    sessionId: string,
+    commandId: string,
+  ) => Effect.Effect<CancelResult, ShiitakeError>;
   /** Admit one prompt in its own transaction. */
   admit: (
     request: AdmitRequest,
@@ -264,6 +274,8 @@ export function openAdmissionDoor(
       work: Parameters<EnqueueAcceptedWork>[0],
       mail?: BirdDogMail,
     ) => void;
+    /** Take back a queued job whose message a running work reads instead. */
+    withdrawJob: (jobId: string) => boolean;
     /** Transactional queue-head projection for the steer and idle decisions. */
     readQueueHead: (sessionId: string) => SessionQueueHead;
     commit: <A>(
@@ -452,6 +464,7 @@ export function openAdmissionDoor(
           Effect.sync(() => {
             for (const [sessionId, isNew] of touched)
               if (isNew) publishOwnerObservation(input.owner, sessionId);
+            if (touched.size > 0) announceSessionControls(input.owner);
           }),
         ),
         Effect.tap(() => (touched.size > 0 ? input.requestWake : Effect.void)),
@@ -466,6 +479,26 @@ export function openAdmissionDoor(
 
   return Object.freeze({
     transact,
+    sendNow: (sessionId, commandId) =>
+      run(
+        () =>
+          sendWaitingMessageNowOwned(input.owner, {
+            sessionId,
+            commandId,
+            head: input.readQueueHead(sessionId),
+            withdrawJob: input.withdrawJob,
+            hostMeta: input.hostMeta,
+          }),
+        "request",
+      ).pipe(
+        Effect.map((sent): CancelResult => {
+          if (sent.status === "accepted" && sent.steers.length > 0) {
+            publishOwnerObservation(input.owner, sessionId);
+            announceSessionControls(input.owner, sent.steers);
+          }
+          return { status: sent.status, commandId };
+        }),
+      ),
     withdraw: (sessionId, requestId) =>
       Effect.try({
         try: () => ({

@@ -15,6 +15,7 @@ import type {
   OperatorCommand,
   TitleCommand,
   CancelCommand,
+  SendNowCommand,
   ForkCommand,
   ForkedSession,
   CompactCommand,
@@ -67,7 +68,7 @@ function testSession(
   settlementOverride?: Session["readSettlement"],
 ): Session {
   async function command(
-    input: PromptCommand | CompactCommand | CancelCommand,
+    input: PromptCommand | CompactCommand | CancelCommand | SendNowCommand,
   ): Promise<Accepted>;
   async function command(
     input: AbortCommand | BranchCommand | OperatorCommand | TitleCommand,
@@ -83,7 +84,7 @@ function testSession(
         commandId: `command-${input.requestId}`,
       });
     if (input.type === "fork") return Promise.resolve({ sessionId: "forked" });
-    if (input.type === "cancel")
+    if (input.type === "cancel" || input.type === "send_now")
       return Promise.resolve({
         status: "accepted" as const,
         commandId: input.commandId,

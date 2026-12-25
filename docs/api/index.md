@@ -166,6 +166,11 @@ type ModelAcquisition = Readonly<{
   retryAfterMs?: (message) => number | undefined;
   failureReason?: (message) => string | undefined;
   notSent?: (message) => NotSentReason | undefined;
+  leftCalls?: Readonly<{
+    longestMs: number;
+    mayHoldCredit: () => boolean;
+    settled: (signal) => Promise<void>;
+  }>;
   rejection?: (message) => ProviderRejection | undefined;
   providerError?: (message) => string | undefined;
   release: () => Promise<void>;
@@ -238,6 +243,7 @@ type ToolSource = Readonly<{
   sandbox: Sandbox;
   access?: ToolAccess;
   recoverInterruptedTool?: (input) => Promise<string | undefined>;
+  onSandboxFailure?: (event) => Promise<void>;
   onToolSettled?: (input) => void;
 }>;
 ```

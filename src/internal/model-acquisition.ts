@@ -95,6 +95,7 @@ function asEffectAcquisition(
     | "retryAfterLimit"
     | "rejection"
     | "notSent"
+    | "leftCalls"
   > = {
     model: acquisition.model,
     release,
@@ -114,6 +115,26 @@ function asEffectAcquisition(
     shared = { ...shared, rejection: acquisition.rejection };
   if (acquisition.notSent !== undefined)
     shared = { ...shared, notSent: acquisition.notSent };
+  const { leftCalls } = acquisition;
+  if (leftCalls !== undefined)
+    shared = {
+      ...shared,
+      leftCalls: {
+        longestMs: leftCalls.longestMs,
+        mayHoldCredit: leftCalls.mayHoldCredit,
+        settled: Effect.tryPromise({
+          try: (signal) => leftCalls.settled(signal),
+          catch: (cause) =>
+            new ShiitakeError(
+              "model",
+              "unavailable",
+              "Held credit could not be read",
+              undefined,
+              cause,
+            ),
+        }),
+      },
+    };
   if (acquisition.stream === undefined)
     return acquisition.retryAfterMs === undefined
       ? Object.freeze(shared)

@@ -16,10 +16,11 @@ import type { ModelMessage } from "@fungi.computer/session-wire";
 import { userContextMessage, VerifiedAgentReplySchema } from "./agent-reply.js";
 import { SandboxFailureEventSchema } from "@fungi.computer/mycelium/sandbox-failure-event";
 
-import type {
-  JsonValue,
-  MuleIdentity,
-  UserMessage,
+import {
+  lateToolResultMessage,
+  type JsonValue,
+  type MuleIdentity,
+  type UserMessage,
 } from "@fungi.computer/mule/effect";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
@@ -71,6 +72,8 @@ const LiveRetryEventSchema = Schema.Union([
     delayMs: Schema.Number,
     dueAt: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
     errorMessage: Schema.String,
+    /** Only while the run waits for credit that its own calls hold. */
+    longestWaitMs: Schema.optionalKey(Schema.Int),
   }),
   Schema.Struct({
     type: Schema.Literal("auto_retry_attempt"),
@@ -285,6 +288,8 @@ const StoredSessionEntrySchema = Schema.Union([
     turn: CausalIdentitySchema,
     message: CausalIdentitySchema,
     value: StoredPiMessageSchema,
+    /** A tool result that only says its call goes on in the background. */
+    continues: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.Struct({
     ...common,
@@ -307,6 +312,22 @@ const StoredSessionEntrySchema = Schema.Union([
     toolCall: CausalIdentitySchema,
     call: StoredToolCallSchema,
     result: StoredToolResultSchema,
+    /** The call goes on in the background; a `tool_late_result` follows. */
+    continues: Schema.optionalKey(Schema.Literal(true)),
+  }),
+  // What a call that went on in the background came to. The answer it was
+  // given first is never rewritten: this row names that call and stands for
+  // the message the model read, `lateToolResultMessage`.
+  Schema.Struct({
+    ...common,
+    kind: Schema.Literal("tool_late_result"),
+    data: Schema.optionalKey(jsonValue),
+    run: CausalIdentitySchema,
+    turn: CausalIdentitySchema,
+    toolCall: CausalIdentitySchema,
+    call: StoredToolCallSchema,
+    result: StoredToolResultSchema,
+    timestamp: Schema.Number,
   }),
   Schema.Struct({
     ...common,
@@ -628,6 +649,7 @@ export type OutputKind =
   | "model_prompt"
   | "tool_intent"
   | "tool_outcome"
+  | "tool_late_result"
   | "compaction"
   | "compaction_checkpoint"
   | "sandbox_failure";
@@ -662,6 +684,13 @@ export function entryCodec<K extends StoredSessionEntry["kind"]>(
       throw new TypeError("A redacted Session entry changed its kind");
     },
   };
+}
+
+/** The message a late result put before the model, exactly as the run built it. */
+export function lateResultContextMessage(
+  entry: Extract<StoredSessionEntry, { kind: "tool_late_result" }>,
+): UserMessage {
+  return lateToolResultMessage(entry.call, entry.result, entry.timestamp);
 }
 
 const JsonValueTextSchema = Schema.fromJsonString(jsonValue);

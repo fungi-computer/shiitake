@@ -2,9 +2,12 @@ import type { TurnObserver } from "../turn-observation.js";
 import {
   answerOutputTokens,
   isContextOverflow,
+  makeMuleBackgroundCalls,
+  type MuleBackgroundCalls,
   type Message,
   type Model,
   type Api,
+  type MuleRunInput,
   type MuleRunOutcome,
   type MuleStreamFunction,
 } from "@fungi.computer/mule/effect";
@@ -56,6 +59,7 @@ import {
   appendCompactionTransition,
   beginCompactionActivity,
   buildSessionContext,
+  lateResultContextMessage,
   CompactionReceiptSchema,
   compactionHeadState,
   endCompactionActivity,
@@ -69,6 +73,7 @@ import {
   unsettledCompactionCheckpoint,
   promptCommand,
   readSessionContextPath,
+  recordCallsLeftBehind,
   type AppendCompactionInput,
   type CompactionNoticeInput,
   type CompactionTrigger,
@@ -147,6 +152,15 @@ function sourceEntries(
         entries.push({ id: row.id, kind: "message", message: row.entry.value });
       continue;
     }
+    if (row.entry.kind === "tool_late_result") {
+      if (visible.has(row.id))
+        entries.push({
+          id: row.id,
+          kind: "message",
+          message: lateResultContextMessage(row.entry),
+        });
+      continue;
+    }
     if (row.entry.kind === "compaction") {
       const compaction = {
         id: row.id,
@@ -191,7 +205,7 @@ export type BetweenTurns = (
  * hold the credit: once the summary has ended, that call may go again.
  */
 export type OwnSummary = Readonly<{
-  /** True once for each summary that could have held this run's credit. */
+  /** True while a summary could hold this run's credit and `ended` has not waited for it. */
   mayHaveHeldCredit: () => boolean;
   ended: Effect.Effect<void>;
 }>;
@@ -218,6 +232,8 @@ export type SessionCompactionInput = Readonly<{
     messages: readonly Message[],
     betweenTurns: BetweenTurns,
     ownSummary: OwnSummary,
+    /** Background calls go on while this run is shortened and run again. */
+    calls: Required<Pick<MuleRunInput, "background" | "runsAgain">>,
   ) => Effect.Effect<MuleRunOutcome, ShiitakeError>;
 }>;
 
@@ -1413,7 +1429,7 @@ type RecoveryDecision = Readonly<{
 }>;
 
 function classifyRecovery(
-  outcome: MuleRunOutcome,
+  outcome: Pick<MuleRunOutcome, "message">,
   model: Model<Api>,
   messages: readonly Message[],
 ): RecoveryDecision {
@@ -1457,10 +1473,10 @@ type WorkingContext = {
 };
 
 /** The working context with the messages the run added to it. */
-const messagesAfter = (working: WorkingContext, outcome: MuleRunOutcome) => [
-  ...working.messages,
-  ...outcome.messages.slice(working.newMessageCount),
-];
+const messagesAfter = (
+  working: WorkingContext,
+  outcome: Pick<MuleRunOutcome, "messages">,
+) => [...working.messages, ...outcome.messages.slice(working.newMessageCount)];
 
 function postRunPath(
   input: SessionCompactionInput,
@@ -1531,16 +1547,18 @@ function ownSummary(background: BackgroundCompaction): OwnSummary {
     // ended just after the refusal still counts.
     mayHaveHeldCredit: () => {
       const { slot } = background;
-      if (slot === undefined || slot === background.waitedFor) return false;
-      background.waitedFor = slot;
-      return true;
+      return slot !== undefined && slot !== background.waitedFor;
     },
     // It is placed at the next between-turn point, as if nobody had waited.
-    ended: Effect.suspend(() =>
-      background.slot?.fiber === undefined
-        ? Effect.void
-        : Fiber.await(background.slot.fiber).pipe(Effect.asVoid),
-    ),
+    ended: Effect.suspend(() => {
+      const { slot } = background;
+      const waited = Effect.sync(() => {
+        background.waitedFor = slot;
+      });
+      return slot?.fiber === undefined
+        ? waited
+        : Fiber.await(slot.fiber).pipe(Effect.andThen(waited));
+    }),
   };
 }
 
@@ -1549,7 +1567,9 @@ function postRunOutcome(
   input: SessionCompactionInput,
   initial: CompactionContext,
   background: BackgroundCompaction,
-): Effect.Effect<MuleRunOutcome, ShiitakeError> {
+  /** One set for every run below: shortening the chat ends no command. */
+  calls: MuleBackgroundCalls,
+): Effect.Effect<MuleRunOutcome, ShiitakeError, Scope.Scope> {
   return Effect.gen(function* () {
     let current = initial;
     let recoveryAttempted =
@@ -1561,10 +1581,23 @@ function postRunOutcome(
         messages: current.messages,
         newMessageCount: 0,
       };
+      const attempted = recoveryAttempted;
+      const retries = ({
+        message,
+        messages,
+      }: Pick<MuleRunOutcome, "message" | "messages">) =>
+        input.settings.enabled &&
+        classifyRecovery(
+          { message },
+          input.model,
+          messagesAfter(working, { messages }),
+        ).retry &&
+        (!attempted || messages.some(answers));
       const outcome = yield* input.run(
         working.messages,
         betweenTurns(input, working, background),
         ownSummary(background),
+        { background: calls, runsAgain: retries },
       );
       const recovery = classifyRecovery(
         outcome,
@@ -1572,7 +1605,7 @@ function postRunOutcome(
         messagesAfter(working, outcome),
       );
       if (outcome.messages.some(answers)) recoveryAttempted = false;
-      const retry = recovery.retry && !recoveryAttempted;
+      const retry = retries(outcome);
       // A summary still running when the run ends is waited for and placed
       // first; it then stands in for the post-run compaction.
       const placed = yield* settleBackground(
@@ -1631,7 +1664,21 @@ export function runWithCompaction(
     const initial = input.settings.enabled
       ? yield* preRunMessages(input, background)
       : input;
-    return yield* postRunOutcome(input, initial, background);
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const calls = yield* makeMuleBackgroundCalls;
+        const outcome = yield* postRunOutcome(
+          input,
+          initial,
+          background,
+          calls,
+        );
+        // The chat could not be shortened, so no further run takes them.
+        if (calls.running.size > 0)
+          yield* recordCallsLeftBehind(input.store, input);
+        return outcome;
+      }),
+    );
   });
 }
 

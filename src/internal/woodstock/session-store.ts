@@ -46,6 +46,7 @@ import {
   encodeStoredSessionEntry,
   isCompactCommand,
   commandContextMessage,
+  lateResultContextMessage,
   operatorContextMessage,
   promptCommand,
   type CompactionTrigger,
@@ -72,6 +73,7 @@ import {
   recordedEnding,
   type RecordedEnding,
   contextMessageIds,
+  unfinishedBackgroundCalls,
 } from "./run-recovery.js";
 import type { SqliteValue } from "../contracts.js";
 
@@ -616,6 +618,8 @@ export type PreparedSessionRun = Readonly<{
   path: readonly StoredSessionRow[];
   entryDelivery: "new" | "replay";
   resume: MuleResume | undefined;
+  /** Calls in the background when the process that ran them ended. */
+  interruptedCalls: ReturnType<typeof unfinishedBackgroundCalls>;
   /** Set when the run already ended and only its work is unsettled. */
   ending: RecordedEnding | undefined;
   /** Reply text a crashed attempt had flushed; shown until the retry streams. */
@@ -1003,20 +1007,40 @@ const pendingAdmissions = `FROM session_command_admissions AS a
          AND e.type IN ('command', 'cancellation', 'run_terminal', 'work_terminal')
     )`;
 
-/** A written run terminal closes the window for attaching another steer. */
+/**
+ * A written run terminal closes the window for attaching another steer. It is
+ * open again once the work runs again after shortening the chat, and never
+ * closes while a background call of the work goes on.
+ */
 export function hasRecordedRunTerminal(
   owner: SqliteOwner,
   sessionId: string,
   workId: string,
 ): boolean {
-  return (
+  const ended =
     owner.sql
       .exec(
-        "SELECT 1 FROM session_entries WHERE session_id = ? AND work_id = ? AND type = 'run_terminal' LIMIT 1",
+        `SELECT 1 FROM session_entries AS ended INDEXED BY idx_session_entries_work
+          WHERE ended.session_id = ? AND ended.work_id = ?
+            AND ended.type = 'run_terminal'
+            AND NOT EXISTS (
+              SELECT 1 FROM session_entries AS again
+                     INDEXED BY idx_session_entries_work
+               WHERE again.session_id = ended.session_id
+                 AND again.work_id = ended.work_id
+                 AND again.type = 'run_started'
+                 AND again.sequence > ended.sequence
+            )
+          LIMIT 1`,
         sessionId,
         workId,
       )
-      .toArray().length > 0
+      .toArray().length > 0;
+  return (
+    ended &&
+    unfinishedBackgroundCalls(
+      readSessionEntriesForWork(owner, sessionId, workId),
+    ).length === 0
   );
 }
 
@@ -1146,12 +1170,11 @@ export function readPendingSessionCommands(
   return { commands, total };
 }
 
-/** Read accepted steer/follow-up controls that remain waiting for delivery. */
-function readPendingSessionControls(
+/** Read the messages that wait to be delivered into one running work. */
+export function readPendingSessionControls(
   owner: SqliteOwner,
   sessionId: string,
-  delivery: "steer" | "followUp",
-  targetWorkId?: string,
+  targetWorkId: string,
   limit = 200,
 ): readonly StoredCommandAdmission[] {
   return owner.sql
@@ -1159,8 +1182,8 @@ function readPendingSessionControls(
       `SELECT ${admissionColumns("a.")}
        FROM session_command_admissions AS a
       WHERE a.session_id = ?
-        AND json_extract(a.data_json, '$.delivery') = ?
-        AND (? IS NULL OR json_extract(a.data_json, '$.targetWorkId') = ?)
+        AND json_extract(a.data_json, '$.delivery') = 'steer'
+        AND json_extract(a.data_json, '$.targetWorkId') = ?
         AND NOT EXISTS (
           SELECT 1 FROM session_entries AS e
            WHERE e.session_id = a.session_id AND e.work_id = a.work_id
@@ -1168,9 +1191,7 @@ function readPendingSessionControls(
         )
       ORDER BY a.sequence ASC LIMIT ?`,
       sessionId,
-      delivery,
-      targetWorkId ?? null,
-      targetWorkId ?? null,
+      targetWorkId,
       limit,
     )
     .toArray()
@@ -1280,7 +1301,6 @@ export function sessionWorkUnsettled(
 export function takePendingSessionControls(
   owner: SqliteOwner,
   sessionId: string,
-  delivery: "steer" | "followUp",
   targetWorkId: string,
 ): readonly Readonly<{
   workId: string;
@@ -1288,7 +1308,7 @@ export function takePendingSessionControls(
   message: ModelMessage;
 }>[] {
   return owner.transactionSync(() =>
-    readPendingSessionControls(owner, sessionId, delivery, targetWorkId).map(
+    readPendingSessionControls(owner, sessionId, targetWorkId).map(
       (admission) => {
         const existing = readEntryRow(owner, sessionId, admission.id);
         const control = promptCommand(
@@ -1565,7 +1585,7 @@ export function readLatestLiveRetryForWork(
   return { event: row.entry.event, timestamp: row.timestamp };
 }
 
-/** An indexed existence read: recovery errors never acknowledge successful delivery. */
+/** An indexed existence read: a recovery error, or a call still in the background, never acknowledges successful delivery. */
 export function hasSuccessfulToolResult(
   owner: SqliteOwner,
   sessionId: string,
@@ -1578,7 +1598,16 @@ export function hasSuccessfulToolResult(
         `SELECT 1 FROM session_entries INDEXED BY idx_session_entries_successful_tool
      WHERE session_id = ? AND work_id = ? AND type = 'tool_outcome'
        AND json_extract(data_json, '$.result.isError') = 0
+       AND json_extract(data_json, '$.call.id') = ?
+       AND json_extract(data_json, '$.continues') IS NULL
+     UNION ALL
+     SELECT 1 FROM session_entries INDEXED BY idx_session_entries_work
+     WHERE session_id = ? AND work_id = ? AND type = 'tool_late_result'
+       AND json_extract(data_json, '$.result.isError') = 0
        AND json_extract(data_json, '$.call.id') = ? LIMIT 1`,
+        sessionId,
+        workId,
+        toolCallId,
         sessionId,
         workId,
         toolCallId,
@@ -1587,7 +1616,10 @@ export function hasSuccessfulToolResult(
   );
 }
 
-/** Most recent tool intent without a matching outcome for the running work. */
+/**
+ * The tool the running work waits for: its newest intent without an outcome,
+ * or a background call once no model turn is open.
+ */
 export function readActiveToolForWork(
   owner: SqliteOwner,
   sessionId: string,
@@ -1613,11 +1645,52 @@ export function readActiveToolForWork(
       workId,
     )
     .toArray()[0];
-  if (raw === undefined) return undefined;
+  if (raw === undefined)
+    return readAwaitedBackgroundTool(owner, sessionId, workId);
   const row = parseEntryRow(owner, raw);
   if (row.entry.kind !== "tool_intent")
     throw unavailable("Stored tool intent is invalid");
   return row.entry.call.name;
+}
+
+function readAwaitedBackgroundTool(
+  owner: SqliteOwner,
+  sessionId: string,
+  workId: string,
+): string | undefined {
+  const raw = owner.sql
+    .exec(
+      `SELECT ${entryColumnsOf("answer")}
+         FROM session_entries AS answer INDEXED BY idx_session_entries_work
+        WHERE answer.session_id = ? AND answer.work_id = ?
+          AND answer.type = 'tool_outcome'
+          AND json_extract(answer.data_json, '$.continues') = 1
+          AND NOT EXISTS (
+            SELECT 1 FROM session_entries AS late
+                   INDEXED BY idx_session_entries_work
+             WHERE late.session_id = answer.session_id
+               AND late.work_id = answer.work_id
+               AND late.type = 'tool_late_result'
+               AND json_extract(late.data_json, '$.call.id') =
+                   json_extract(answer.data_json, '$.call.id')
+          )
+          AND (SELECT step.type
+                 FROM session_entries AS step INDEXED BY idx_session_entries_work
+                WHERE step.session_id = answer.session_id
+                  AND step.work_id = answer.work_id
+                  AND (step.type = 'turn_started'
+                       OR (step.type = 'message' AND step.role = 'assistant'))
+                ORDER BY step.sequence DESC
+                LIMIT 1) = 'message'
+        ORDER BY answer.sequence DESC
+        LIMIT 1`,
+      sessionId,
+      workId,
+    )
+    .toArray()[0];
+  if (raw === undefined) return undefined;
+  const { entry } = parseEntryRow(owner, raw);
+  return entry.kind === "tool_outcome" ? entry.call.name : undefined;
 }
 
 function nextSequence(owner: SqliteOwner, sessionId: string): number {
@@ -1805,6 +1878,17 @@ export function deleteStoredSession(
  * cannot read at all, needs explicit host custody and is never rewritten.
  */
 const currentWoodstockSchemaVersion = 8;
+/**
+ * A store that holds an answer of a call that goes on in the background. An
+ * older build cannot read such a row, so the first one marks the store; until
+ * then the store stays open to the build before this one.
+ *
+ * An older build refuses the whole marked store, so every chat of that Agent.
+ * Once production runs, a new store version is therefore first released as
+ * readable and written only one release later: a rollback then always returns
+ * to a build that can read it.
+ */
+const backgroundCallsSchemaVersion = 9;
 const oldestUpgradableWoodstockSchemaVersion = 1;
 const currentWoodstockProtocol = "shiitake.extension/v0";
 
@@ -1845,9 +1929,9 @@ export function readWoodstockStoreProtocol(
   const decoded = decodeWoodstockSchemaVersionRow(rows[0]);
   if (decoded._tag !== "Success") return "unmarked";
   const version = decoded.success.version;
-  if (version > currentWoodstockSchemaVersion) return "newer";
+  if (version > backgroundCallsSchemaVersion) return "newer";
   if (decoded.success.protocol !== currentWoodstockProtocol) return "unmarked";
-  if (version === currentWoodstockSchemaVersion) return "v0";
+  if (version >= currentWoodstockSchemaVersion) return "v0";
   return version >= oldestUpgradableWoodstockSchemaVersion &&
     version < currentWoodstockSchemaVersion
     ? "upgradable"
@@ -2384,6 +2468,13 @@ export function appendSessionEntry(
     input.id !== input.entry.message.value
   )
     throw unavailable("Message placeholder identity does not match its row");
+
+  if (input.entry.kind === "tool_late_result" || "continues" in input.entry)
+    owner.sql.exec(
+      "UPDATE woodstock_schema SET version = ? WHERE version < ?",
+      backgroundCallsSchemaVersion,
+      backgroundCallsSchemaVersion,
+    );
 
   const now = Date.now();
   const entrySequence = nextSequence(owner, input.sessionId);
@@ -4045,6 +4136,8 @@ export function buildSessionContext(
       messages.push(operatorContextMessage(row.entry));
     if (row.entry.kind === "message" && visible.has(row.id))
       messages.push(row.entry.value);
+    if (row.entry.kind === "tool_late_result" && visible.has(row.id))
+      messages.push(lateResultContextMessage(row.entry));
   }
   return Object.freeze(messages);
 }
@@ -4126,6 +4219,7 @@ export function prepareSessionRun(
       path: continuedPath,
       entryDelivery,
       resume: recoverAssistantTurn(work),
+      interruptedCalls: unfinishedBackgroundCalls(work),
       ending: recordedEnding(work),
       recoveredPartial,
     });
@@ -4207,7 +4301,7 @@ const danglingTailQuery = `WITH RECURSIVE tail (id, parent_id, sequence, type, d
  * is left alone: providers omit it, and a failed retry may still resume it.
  * Callers hold the transaction that records the work's terminal.
  */
-export function repairDanglingToolCalls(
+function repairDanglingToolCalls(
   owner: SqliteOwner,
   sessionId: string,
   workId: string,
@@ -4302,6 +4396,55 @@ export function repairDanglingToolCalls(
     });
   }
   return dangling.length;
+}
+
+/** Give each background call `workId` can no longer finish its late result. */
+function endBackgroundCalls(
+  owner: SqliteOwner,
+  sessionId: string,
+  workId: string,
+): number {
+  const unfinished = unfinishedBackgroundCalls(
+    readSessionEntriesForWork(owner, sessionId, workId),
+  );
+  for (const { run, turn, toolCall, call } of unfinished)
+    appendSessionEntry(owner, {
+      sessionId,
+      id: sessionIds.fact.generate(),
+      // Fixed text around the stored (already redacted) call.
+      entry: retainedOutput({
+        kind: "tool_late_result",
+        workId,
+        run,
+        turn,
+        toolCall,
+        call,
+        result: {
+          content: [{ type: "text", text: interruptedToolText(call) }],
+          isError: true,
+        },
+        timestamp: Date.now(),
+      }),
+    });
+  return unfinished.length;
+}
+
+/**
+ * Give every call of a work that ends early the result it can no longer get:
+ * an unanswered call its answer, a background call its late result. Returns
+ * how many it wrote. Callers hold the transaction that records the terminal.
+ * `continues`: the work runs again, and its background calls go on.
+ */
+export function endUnfinishedCalls(
+  owner: SqliteOwner,
+  sessionId: string,
+  workId: string,
+  continues?: true,
+): number {
+  return (
+    repairDanglingToolCalls(owner, sessionId, workId) +
+    (continues === true ? 0 : endBackgroundCalls(owner, sessionId, workId))
+  );
 }
 
 /** Flush the live reply's bounded tail into its private placeholder row. */
@@ -4710,7 +4853,9 @@ function sameAcceptedWork(
     );
   const prompt = promptCommand(previous);
   return (
-    prompt?.delivery === input.delivery &&
+    (prompt?.delivery === input.delivery ||
+      // A queued message may have been sent now since: it steers from then on.
+      (prompt?.delivery === "steer" && input.delivery === "followUp")) &&
     samePromptContent(prompt.message.content, promptContent(input))
   );
 }
@@ -4852,22 +4997,15 @@ export function acceptSessionCommandOwned(
   if (command === undefined)
     throw unavailable("Accepted Session command admission is unavailable");
   recordWorkMetadata(owner, sessionId, commandFactId, meta);
-  if (targetWorkId !== undefined) {
-    const active = resolveWorkMetadata(
-      owner,
-      sessionId,
-      targetWorkId,
-      hostMeta,
-    );
-    const joined = mergeHostWorkMeta(hostMeta, active, meta);
-    recordWorkMetadata(owner, sessionId, targetWorkId, joined);
-    recordWorkMetadata(
+  if (targetWorkId !== undefined)
+    joinRunningWork(
       owner,
       sessionId,
       commandFactId,
-      mergeHostWorkMeta(hostMeta, meta, joined, "continuation"),
+      targetWorkId,
+      meta,
+      hostMeta,
     );
-  }
   enqueue?.({
     jobId: commandFactId,
     sessionId,
@@ -4875,6 +5013,125 @@ export function acceptSessionCommandOwned(
     delivery: input.type === "prompt" ? input.delivery : "followUp",
   });
   return acceptanceFromAdmission(command, "new");
+}
+
+/** A message read by a running work shares its causes, and adds its own. */
+function joinRunningWork(
+  owner: SqliteOwner,
+  sessionId: string,
+  workId: string,
+  targetWorkId: string,
+  meta: Json | undefined,
+  hostMeta: HostMetaOptions | undefined,
+): void {
+  const active = resolveWorkMetadata(owner, sessionId, targetWorkId, hostMeta);
+  const joined = mergeHostWorkMeta(hostMeta, active, meta);
+  recordWorkMetadata(owner, sessionId, targetWorkId, joined);
+  recordWorkMetadata(
+    owner,
+    sessionId,
+    workId,
+    mergeHostWorkMeta(hostMeta, meta, joined, "continuation"),
+  );
+}
+
+/** What sending one waiting message now came to. */
+export type SentNow =
+  | Readonly<{ status: "too_late" }>
+  /** `steers` go into the running work; none when nothing runs in the way. */
+  | Readonly<{ status: "accepted"; steers: readonly string[] }>;
+
+/**
+ * Give one waiting message to the running work, with the same person's older
+ * waiting messages so their order stays. From here each is an ordinary steer:
+ * its own queued job, if it had one, is taken back. Called only in the
+ * admission door's transaction.
+ */
+export function sendWaitingMessageNowOwned(
+  owner: SqliteOwner,
+  input: Readonly<{
+    sessionId: string;
+    commandId: string;
+    head: SessionQueueHead;
+    withdrawJob: (jobId: string) => boolean;
+    hostMeta: HostMetaOptions | undefined;
+  }>,
+): SentNow {
+  const { sessionId, head, hostMeta } = input;
+  const waiting = owner.sql
+    .exec(
+      `SELECT ${admissionColumns("a.")} ${pendingAdmissions}
+         AND json_extract(a.data_json, '$.work') IS NULL
+         AND a.sequence <= (
+           SELECT sequence FROM session_command_admissions
+            WHERE session_id = ? AND id = ?
+         )
+       ORDER BY a.sequence ASC`,
+      sessionId,
+      sessionId,
+      input.commandId,
+    )
+    .toArray()
+    .map(parseCommandAdmissionRow);
+  const chosen = waiting.at(-1);
+  if (chosen?.id !== input.commandId) return { status: "too_late" };
+  const typed = ({ entry, origin }: StoredCommandAdmission) =>
+    origin.kind === "user" && entry.inputSource === "person";
+  if (!typed(chosen))
+    throw new ShiitakeError(
+      "contract",
+      "invalid",
+      "Only a message a person sent can be sent now",
+    );
+  if (
+    head.state !== "running" ||
+    head.jobId === chosen.entry.workId ||
+    head.cancellationRequested ||
+    hasRecordedRunTerminal(owner, sessionId, head.jobId)
+  )
+    return { status: "accepted", steers: [] };
+  const running = readSessionCommandAdmission(owner, sessionId, head.jobId);
+  // A requested shortening of the chat ends first; it reads no messages.
+  if (running === undefined || isCompactCommand(running.entry))
+    return { status: "accepted", steers: [] };
+  const path = hostMeta?.identityPath;
+  const author = (admission: StoredCommandAdmission) =>
+    path === undefined
+      ? undefined
+      : readAdmissionIdentity(owner, path, admission.entry.meta).value;
+  const sender = author(chosen);
+  const steers: string[] = [];
+  for (const admission of waiting) {
+    const prompt = promptCommand(admission.entry);
+    if (prompt === undefined || !typed(admission)) continue;
+    if (author(admission) !== sender) continue;
+    if (prompt.targetWorkId !== head.jobId || prompt.delivery !== "steer") {
+      if (!input.withdrawJob(prompt.workId)) {
+        if (admission === chosen) return { status: "too_late" };
+        continue;
+      }
+      owner.sql.exec(
+        "UPDATE session_command_admissions SET data_json = ? WHERE session_id = ? AND id = ?",
+        encodeStoredSessionEntry({
+          ...prompt,
+          delivery: "steer",
+          targetWorkId: head.jobId,
+        }),
+        sessionId,
+        admission.id,
+      );
+      joinRunningWork(
+        owner,
+        sessionId,
+        prompt.workId,
+        head.jobId,
+        prompt.meta,
+        hostMeta,
+      );
+    }
+    steers.push(admission.id);
+  }
+  return { status: "accepted", steers };
 }
 
 /** Called only in the admission door's transaction, shared by admission and withdrawal. */

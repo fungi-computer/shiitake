@@ -54,11 +54,20 @@ export function liftTools(
     toolSource.onToolSettled === undefined
       ? tools
       : { ...tools, onToolSettled: toolSource.onToolSettled };
-  const recovering =
-    toolSource.recoverInterruptedTool === undefined
+  const report = toolSource.onSandboxFailure;
+  const reporting =
+    report === undefined
       ? withSettlement
       : {
           ...withSettlement,
+          onSandboxFailure: (event: Parameters<typeof report>[0]) =>
+            Effect.promise(() => report(event)),
+        };
+  const recovering =
+    toolSource.recoverInterruptedTool === undefined
+      ? reporting
+      : {
+          ...reporting,
           recoverInterruptedTool: liftRecovery(
             toolSource.recoverInterruptedTool,
           ),

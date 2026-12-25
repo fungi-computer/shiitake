@@ -3,8 +3,14 @@ import type {
   MuleToolCheckpoint,
   ToolResultMessage,
 } from "@fungi.computer/mule/effect";
+import type { StoredSessionEntry } from "./session-entry.js";
 import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow";
 import type { StoredSessionRow } from "./session-store.js";
+
+export type BackgroundCallEntry = Extract<
+  StoredSessionEntry,
+  { kind: "tool_outcome" }
+>;
 
 /** Derive continuation from facts, without introducing a second checkpoint store. */
 export function recoverAssistantTurn(
@@ -31,6 +37,8 @@ export function recoverAssistantTurn(
     after.some(
       ({ entry }) =>
         entry.kind === "turn_started" ||
+        // It follows the whole step and has yet to be read.
+        entry.kind === "tool_late_result" ||
         (entry.kind === "compaction" && entry.data.resumesRun) ||
         (entry.kind === "live_retry" &&
           entry.event.type === "auto_retry_start"),
@@ -60,6 +68,7 @@ export function recoverAssistantTurn(
               outcome.data === undefined
                 ? outcome.result
                 : { ...outcome.result, data: outcome.data },
+            continues: outcome.continues,
             message: toolResults.find(
               (result) => result.toolCallId === call.id,
             ),
@@ -78,6 +87,19 @@ export function recoverAssistantTurn(
       ];
     });
   return { kind: "assistant", message: assistant.entry.value, tools };
+}
+
+/** The background calls these rows leave without a late result. */
+export function unfinishedBackgroundCalls(
+  rows: readonly StoredSessionRow[],
+): readonly BackgroundCallEntry[] {
+  const calls = new Map<string, BackgroundCallEntry>();
+  for (const { entry } of rows) {
+    if (entry.kind === "tool_outcome" && entry.continues === true)
+      calls.set(entry.call.id, entry);
+    if (entry.kind === "tool_late_result") calls.delete(entry.call.id);
+  }
+  return [...calls.values()];
 }
 
 /** Existing retry and model-prompt facts distinguish sleeping from dispatched. */
@@ -170,6 +192,11 @@ export function contextMessageIds(
       )
         messages.add(row.id);
     }
+    if (
+      entry.kind === "tool_late_result" &&
+      (terminalWork.has(entry.workId) || entry.workId === activeWorkId)
+    )
+      messages.add(row.id);
     if (
       (entry.kind === "compaction" && entry.data.resumesRun) ||
       (entry.kind === "live_retry" && entry.event.type === "auto_retry_start")

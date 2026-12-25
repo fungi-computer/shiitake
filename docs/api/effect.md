@@ -49,6 +49,11 @@ type ModelAcquisitionEffect = Readonly<{
   retryAfterLimit?: boolean;
   failureReason?: (message) => string | undefined;
   notSent?: (message) => NotSentReason | undefined;
+  leftCalls?: Readonly<{
+    longestMs: number;
+    mayHoldCredit: () => boolean;
+    settled: Effect.Effect<void, ShiitakeError>;
+  }>;
   rejection?: (message) => ProviderRejection | undefined;
   providerError?: (message) => string | undefined;
   release: Effect.Effect<void, ShiitakeError>;
@@ -98,6 +103,7 @@ type ToolSourceEffect = Readonly<{
   recoverInterruptedTool?: (
     input,
   ) => Effect.Effect<string | undefined, ShiitakeError>;
+  onSandboxFailure?: (event) => Effect.Effect<void>;
   onToolSettled?: (input) => void;
 }>;
 ```

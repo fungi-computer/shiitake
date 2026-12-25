@@ -587,6 +587,7 @@ function agentMailRoute(namespace, replySettlement): PostRoute<AgentMailAddress,
 }> & Omit<Readonly<{
   addressKind: string;
   deadlineMs?: number;
+  attemptLeaseMs?: number;
   address: Codec<unknown, unknown>;
   event: Codec<unknown, unknown>;
   encodeEnvelope: (envelope) => object;
@@ -673,15 +674,15 @@ retries.
 `agentId`: `string`; `sessionId?`: `string`; \}; `replyTo`: readonly `object`[];
 `content`: `string`; `createdAt`: `number`; `meta?`: Json \| undefined; \}\> &
 `Omit`\<`Readonly`\<\{ `addressKind`: `string`; `deadlineMs?`: `number`;
-`address`: `Codec`\<`unknown`, `unknown`\>; `event`: `Codec`\<`unknown`,
-`unknown`\>; `encodeEnvelope`: (`envelope`) => `object`; `parseDelivery`:
-(`envelope`) => `object`; `prepareEnvelope?`: (`envelope`, `signal`) =>
-`Promise`\<\{ `key`: `string`; `kind`: `string`; `address`: `unknown`; `event`:
-`unknown`; \}\>; `recordDelivered?`: (`envelope`) => `void`; `nameOf`:
-(`envelope`) => `string`; `namespace`: `Readonly`\<\{ `getByName`: (`name`) =>
-`Readonly`\<\{ `deliver`: (`envelope`) => `Promise`\<...\>; \}\>; \}\>;
-`recordCursor?`: (`envelope`, `cursor`) => `void`; `recordRefused?`:
-(`envelope`) => `void`; \}\>, `"event"` \| `"address"`\>
+`attemptLeaseMs?`: `number`; `address`: `Codec`\<`unknown`, `unknown`\>;
+`event`: `Codec`\<`unknown`, `unknown`\>; `encodeEnvelope`: (`envelope`) =>
+`object`; `parseDelivery`: (`envelope`) => `object`; `prepareEnvelope?`:
+(`envelope`, `signal`) => `Promise`\<\{ `key`: `string`; `kind`: `string`;
+`address`: `unknown`; `event`: `unknown`; \}\>; `recordDelivered?`: (`envelope`)
+=> `void`; `nameOf`: (`envelope`) => `string`; `namespace`: `Readonly`\<\{
+`getByName`: (`name`) => `Readonly`\<\{ `deliver`: (`envelope`) =>
+`Promise`\<...\>; \}\>; \}\>; `recordCursor?`: (`envelope`, `cursor`) => `void`;
+`recordRefused?`: (`envelope`) => `void`; \}\>, `"event"` \| `"address"`\>
 
 ---
 

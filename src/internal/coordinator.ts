@@ -18,6 +18,7 @@ import type {
   OperatorCommand,
   TitleCommand,
   CancelCommand,
+  SendNowCommand,
   CancelResult,
   ForkCommand,
   ForkedSession,
@@ -212,22 +213,13 @@ function cancelRequestedSession(
   input: CancelCommand,
   meta: Json | undefined,
 ): Effect.Effect<CancelResult, ShiitakeError> {
-  return runtime.assertOpen.pipe(
-    Effect.andThen(
-      sessionOwnerOperation(runtime, sessionId, (decoded) => {
-        if (options.meta?.identityPath !== undefined && meta !== undefined)
-          assertAdmissionIdentity(
-            options.store,
-            decoded,
-            input.commandId,
-            readAdmissionIdentity(
-              options.store,
-              options.meta.identityPath,
-              meta,
-            ),
-          );
-      }),
-    ),
+  return assertCommandAuthor(
+    options,
+    runtime,
+    sessionId,
+    input.commandId,
+    meta,
+  ).pipe(
     Effect.andThen(
       cancelSession(
         options.store,
@@ -259,6 +251,25 @@ function cancelRequestedSession(
           ),
     ),
   );
+}
+
+/** Only the person who sent a message may cancel it or have it read now. */
+function assertCommandAuthor(
+  options: ShiitakeEffectOptions,
+  runtime: RuntimeCoordinator,
+  sessionId: string,
+  commandId: string,
+  meta: Json | undefined,
+): Effect.Effect<void, ShiitakeError> {
+  return sessionOwnerOperation(runtime, sessionId, (decoded) => {
+    if (options.meta?.identityPath !== undefined && meta !== undefined)
+      assertAdmissionIdentity(
+        options.store,
+        decoded,
+        commandId,
+        readAdmissionIdentity(options.store, options.meta.identityPath, meta),
+      );
+  });
 }
 
 function abortCurrentSession(
@@ -344,7 +355,7 @@ function executeSessionCommand(
   runtime: RuntimeCoordinator,
   sessionId: string,
   meta: Json | undefined,
-  input: CancelCommand,
+  input: CancelCommand | SendNowCommand,
   inputSource?: InputSource,
   continuesWorkRefs?: readonly (Readonly<{
     sessionId: string;
@@ -476,6 +487,18 @@ function executeSessionCommand(
               command,
               checked,
             );
+          case "send_now":
+            return assertCommandAuthor(
+              options,
+              runtime,
+              decodedSessionId,
+              command.commandId,
+              checked,
+            ).pipe(
+              Effect.andThen(
+                runtime.door.sendNow(decodedSessionId, command.commandId),
+              ),
+            );
           case "branch":
             return selectBranch(options, runtime, decodedSessionId, command);
           case "fork":
@@ -560,7 +583,7 @@ export function openCoordinator(
       input: PromptCommand | CompactCommand,
     ): Effect.Effect<Accepted, ShiitakeError>;
     function command(
-      input: CancelCommand,
+      input: CancelCommand | SendNowCommand,
     ): Effect.Effect<CancelResult, ShiitakeError>;
     function command(
       input: AbortCommand | BranchCommand | OperatorCommand | TitleCommand,

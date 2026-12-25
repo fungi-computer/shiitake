@@ -622,8 +622,10 @@ async function runWithSteeringFailure() {
     sql: {
       exec: (statement, ...bindings) => {
         if (
-          statement.includes("json_extract(a.data_json, '$.delivery') = ?") &&
-          bindings[1] === "steer" &&
+          statement.includes(
+            "json_extract(a.data_json, '$.delivery') = 'steer'",
+          ) &&
+          statement.includes("ORDER BY a.sequence ASC LIMIT ?") &&
           (steeringReads += 1) >= 2
         )
           throw new Error("Injected steering delivery failure");

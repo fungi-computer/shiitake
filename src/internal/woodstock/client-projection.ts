@@ -135,6 +135,7 @@ function pageWorkFacts(
   const shown = new Set(
     rows.flatMap(({ entry }) =>
       entry.kind === "message" ||
+      entry.kind === "tool_late_result" ||
       entry.kind === "run_terminal" ||
       entry.kind === "work_terminal"
         ? [entry.workId]
@@ -220,12 +221,31 @@ function projectMessage(
       sequence: row.sequence,
       commandId: work.commandIds.get(row.entry.workId) ?? null,
       value: workspaceLimitInWords(row.entry.value),
+      ...(row.entry.continues === true && { continues: true }),
     };
     return Object.freeze(
       row.entry.data === undefined
         ? message
         : { ...message, data: row.entry.data },
     );
+  }
+  if (row.entry.kind === "tool_late_result") {
+    // A second result for the same call: a client shows it at that call.
+    const { call, result, timestamp, data } = row.entry;
+    const message: SessionMessage = {
+      id: row.id,
+      sequence: row.sequence,
+      commandId: work.commandIds.get(row.entry.workId) ?? null,
+      value: {
+        role: "toolResult",
+        toolCallId: call.id,
+        toolName: call.name,
+        content: [...result.content],
+        isError: result.isError,
+        timestamp,
+      },
+    };
+    return Object.freeze(data === undefined ? message : { ...message, data });
   }
   return undefined;
 }

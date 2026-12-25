@@ -40,6 +40,7 @@ export function openTestAdmissionDoor(
     admitNew: options.admitNew ?? admitWithoutCheck.admitNew,
     contract: () => options.contract ?? testContract,
     enqueue: (work) => options.enqueue?.(work),
+    withdrawJob: () => false,
     readQueueHead: options.queueHead ?? (() => ({ state: "idle" })),
     commit: (mutation) => mutation,
     requestWake: options.requestWake ?? Effect.void,

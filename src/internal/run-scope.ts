@@ -27,6 +27,7 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Scope from "effect/Scope";
 
+import { heldCreditReason } from "@fungi.computer/session-wire";
 import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import { loadSessionRedaction, toolResultRedaction } from "./redaction.js";
 import type { InstructionSnapshot } from "./contracts.js";
@@ -57,6 +58,7 @@ import {
   recordLiveRetryEvent,
   toLiveRetryEvent,
   recordSandboxFailure,
+  awaitSessionControls,
   takeSessionControls,
   type PreparedSessionRun,
   type RunContract,
@@ -337,7 +339,10 @@ function acquiredTools(
           options.store,
           { sessionId, commandId: workId },
           event,
-        ).pipe(Effect.orDie),
+        ).pipe(
+          Effect.orDie,
+          Effect.ensuring(toolSource.onSandboxFailure?.(event) ?? Effect.void),
+        ),
       modules: [...toolSource.modules, ...modules],
       tools: extensionFileTools,
       access: {
@@ -430,43 +435,43 @@ export function runAcceptedCommand(
         requestId: prepared.command.entry.requestId,
         commandId: prepared.command.entry.workId,
       });
+      /** The last failed call was refused only for credit this run's own calls hold. */
+      let waitsForCredit = false;
+      const retriedModel = {
+        provider: acquired.model.provider,
+        id: acquired.model.id,
+        creditWait: () =>
+          waitsForCredit
+            ? { longestMs: acquired.leftCalls?.longestMs }
+            : undefined,
+      };
       const recorder = yield* openMuleRecorder(
         options.store,
         accepted,
         executionContract,
-        acquired.model,
+        retriedModel,
         prepared.recoveredPartial,
       );
-      const controlMessages = (
-        delivery: "steer" | "followUp",
-      ): Effect.Effect<
-        readonly import("@fungi.computer/mule/effect").Message[],
-        import("@fungi.computer/mule/effect").MuleError
-      > =>
-        takeSessionControls(options.store, {
-          sessionId: accepted.sessionId,
-          workId: accepted.commandId,
-          delivery,
-        }).pipe(
-          Effect.map((controls) => controls.map(({ message }) => message)),
-          Effect.mapError((error): MuleError => ({
-            _tag: "MuleError",
-            // Control failures are terminal-worthy; listener failures
-            // suppress the terminal notification because the listener
-            // cannot store it.
-            phase: "control",
-            message:
-              error instanceof ShiitakeError
-                ? error.message
-                : "Session control delivery failed",
-          })),
-        );
+      const controls = {
+        sessionId: accepted.sessionId,
+        workId: accepted.commandId,
+      };
+      const controlFailure = (error: ShiitakeError): MuleError => ({
+        _tag: "MuleError",
+        // Control failures are terminal-worthy; listener failures suppress
+        // the terminal notification because the listener cannot store it.
+        phase: "control",
+        message: error.message,
+      });
       let resume = prepared.resume;
+      let interruptedCalls = prepared.interruptedCalls;
       const settings = openCompactionSettings(options.compaction)(
         acquired.model,
       );
       let failureReason: string | undefined;
       let failedModelAttempts = 0;
+      /** Tries of this turn that only waited: the model was not asked. */
+      let creditWaits = 0;
       const replyOwed = openReplyOwed(options.store, prepared);
       const run = yield* runWithCompaction({
         cleanup: {
@@ -489,14 +494,16 @@ export function runAcceptedCommand(
         path,
         messages: prepared.messages,
         resuming: resume !== undefined,
-        run: (workingMessages, betweenTurns, ownSummary) => {
-          /** The call was refused only for credit this run's summary holds. */
-          const waitsForSummary = (message: AssistantMessage) =>
+        run: (workingMessages, betweenTurns, ownSummary, calls) => {
+          const ownCallsHoldCredit = (message: AssistantMessage) =>
             acquired.notSent?.(message) === "credit_on_hold" &&
-            ownSummary.mayHaveHeldCredit();
+            (ownSummary.mayHaveHeldCredit() ||
+              acquired.leftCalls?.mayHoldCredit() === true);
           failedModelAttempts = 0;
           const continuation = resume;
           resume = undefined;
+          const interrupted = interruptedCalls;
+          interruptedCalls = [];
           // A failed lifecycle notification precedes Mule's returned outcome
           // (or typed error). Join them before publishing the single terminal;
           // no observer can win a race against a later diagnostic settlement.
@@ -526,6 +533,16 @@ export function runAcceptedCommand(
               event.value.role === "assistant" &&
               event.value.stopReason === "error"
             ) {
+              // The run goes on by itself: a wait, which asks nothing of anyone.
+              if (waitsForCredit && event.retry?.type === "retry_scheduled")
+                return recorder({
+                  ...event,
+                  value: {
+                    ...event.value,
+                    content: [],
+                    errorMessage: heldCreditReason,
+                  },
+                });
               const providerError = acquired.providerError?.(event.value);
               const rejection = acquired.rejection?.(event.value);
               return recorder({
@@ -545,7 +562,11 @@ export function runAcceptedCommand(
             return recorder(event).pipe(
               Effect.tap(() =>
                 Effect.sync(() => {
-                  if (event.type === "tool_execution_end") {
+                  if (
+                    event.type === "tool_late_result" ||
+                    (event.type === "tool_execution_end" &&
+                      event.continues !== true)
+                  ) {
                     options.tools?.onToolSettled?.({
                       sessionId: accepted.sessionId,
                       toolCallId: event.call.id,
@@ -563,9 +584,12 @@ export function runAcceptedCommand(
             modelStreamIdleTimeoutMs: options.modelStreamIdleTimeoutMs,
             retry: options.retry ?? piCodingAgentRetryDefaults,
             retryAfterMs: acquired.retryAfterMs,
-            retryable: (message) =>
-              acquired.retryable(message) || waitsForSummary(message),
+            retryable: (message) => {
+              waitsForCredit = ownCallsHoldCredit(message);
+              return waitsForCredit || acquired.retryable(message);
+            },
             retryAfterLimit: acquired.retryAfterLimit,
+            notAsked: () => waitsForCredit,
             systemPrompt: instructions.text,
             prepareSystemPrompt: () =>
               (promptSections === undefined
@@ -590,12 +614,22 @@ export function runAcceptedCommand(
               ),
             messages: workingMessages,
             resume: continuation,
+            ...calls,
+            interruptedCalls: interrupted,
             tools,
             redactToolResult: toolResultRedaction(
               options.store,
               jsonValueCodec,
             ),
-            getSteeringMessages: () => controlMessages("steer"),
+            getSteeringMessages: () =>
+              takeSessionControls(options.store, controls).pipe(
+                Effect.map((taken) => taken.map(({ message }) => message)),
+                Effect.mapError(controlFailure),
+              ),
+            awaitSteering: (which) =>
+              awaitSessionControls(options.store, { ...controls, which }).pipe(
+                Effect.mapError(controlFailure),
+              ),
             getFollowUpMessages: replyOwed,
             prepareNextTurn: (turn) =>
               betweenTurns(turn.context, turn.newMessages.length).pipe(
@@ -619,17 +653,33 @@ export function runAcceptedCommand(
                 !event.success
               )
                 return Effect.void;
-              if (event.type === "retry_finished" && !event.success)
-                failedModelAttempts = event.attempt + 1;
+              if (event.type === "retry_attempt_started")
+                waitsForCredit = false;
+              if (event.type === "retry_scheduled" && waitsForCredit)
+                creditWaits += 1;
+              if (event.type === "retry_finished") {
+                if (!event.success)
+                  failedModelAttempts = event.attempt + 1 - creditWaits;
+                creditWaits = 0;
+              }
               const recorded = recordLiveRetryEvent(
                 options.store,
                 accepted,
-                toLiveRetryEvent(event, acquired.model),
+                toLiveRetryEvent(event, retriedModel),
                 event.turn,
               );
-              return event.type === "retry_scheduled"
-                ? recorded.pipe(Effect.andThen(ownSummary.ended))
-                : recorded;
+              if (event.type !== "retry_scheduled") return recorded;
+              const { leftCalls } = acquired;
+              const summarized = recorded.pipe(
+                Effect.andThen(ownSummary.ended),
+              );
+              return waitsForCredit && leftCalls !== undefined
+                ? summarized.pipe(
+                    Effect.andThen(
+                      leftCalls.settled.pipe(Effect.mapError(controlFailure)),
+                    ),
+                  )
+                : summarized;
             },
           };
           const recover = options.tools?.recoverInterruptedTool;

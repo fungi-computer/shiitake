@@ -1,3 +1,7 @@
+import {
+  fauxAssistantMessage,
+  fauxToolCall,
+} from "@earendil-works/pi-ai/providers/faux";
 import * as Effect from "effect/Effect";
 import { expect, it } from "vitest";
 
@@ -11,6 +15,8 @@ import {
   settleControls,
   takeSessionControls,
 } from "../src/internal/woodstock/index.js";
+import type { PersistableSessionEntry } from "../src/internal/woodstock/session-entry.js";
+import { awaitSessionControls } from "../src/internal/woodstock/session-controls.js";
 import { admitStoredCommand } from "./fixtures/admission-door.fixture.js";
 import { createNativeSqliteOwnerFixture } from "./fixtures/native-sqlite-owner.fixture.js";
 import { retainedOutput } from "../src/internal/redaction.js";
@@ -71,7 +77,6 @@ it.each([
         takeSessionControls(fixture.owner, {
           sessionId: "control-session",
           workId: parent.accepted.commandId,
-          delivery: "steer",
         }),
       );
       expect(delivered).toHaveLength(1);
@@ -360,6 +365,107 @@ it("queues a steer submitted after Stop as separate work", () => {
       },
     );
     expect(queued).toEqual([steer.accepted.commandId]);
+  } finally {
+    fixture.close();
+  }
+});
+
+it("ends work that had already failed, and its call in the background, when the host stopped too often", () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  try {
+    prepareSessionStore(fixture.owner);
+    const sessionId = "failed-then-stopped";
+    const { accepted } = admitStoredCommand(
+      fixture.owner,
+      sessionId,
+      prompt("request", "start", "followUp"),
+      { enqueue: () => undefined },
+    );
+    const work = { workId: accepted.commandId };
+    prepareSessionRun(fixture.owner, {
+      sessionId,
+      commandFactId: accepted.commandId,
+    });
+    const run = { kind: "run", value: "run" } as const;
+    const turn = { kind: "turn", value: "turn", parent: run } as const;
+    const call = fauxToolCall("bash", { command: "sleep" }, { id: "call" });
+    const append = (id: string, entry: PersistableSessionEntry) =>
+      appendSessionEntry(fixture.owner, { sessionId, id, entry });
+    append(
+      "asked",
+      retainedOutput({
+        kind: "message",
+        ...work,
+        run,
+        turn,
+        message: { kind: "message", value: "asked", parent: turn },
+        value: fauxAssistantMessage([call], { stopReason: "toolUse" }),
+      }),
+    );
+    append(
+      "answered",
+      retainedOutput({
+        kind: "tool_outcome",
+        ...work,
+        run,
+        turn,
+        toolCall: { kind: "tool_call", value: "call", parent: turn },
+        call,
+        result: {
+          content: [{ type: "text", text: "Still running" }],
+          isError: false,
+        },
+        continues: true,
+      }),
+    );
+    append("gave-up", {
+      kind: "live_retry",
+      ...work,
+      event: {
+        type: "auto_retry_end",
+        run,
+        attempt: 3,
+        success: false,
+        finalError: "Model unavailable",
+      },
+    });
+    Effect.runSync(
+      recordWorkSettlement(fixture.owner, {
+        sessionId,
+        commandFactId: accepted.commandId,
+        workId: accepted.commandId,
+        outcome: "interrupted",
+        diagnostic: "Restart recovery budget exhausted",
+      }),
+    );
+    expect(
+      readSelectedPath(fixture.owner, { sessionId }).flatMap(({ entry }) =>
+        entry.kind === "tool_late_result"
+          ? [`late ${entry.call.id}`]
+          : entry.kind === "work_terminal"
+            ? [entry.outcome]
+            : [],
+      ),
+    ).toEqual(["late call", "failed"]);
+  } finally {
+    fixture.close();
+  }
+});
+
+it("keeps the store's own error when waiting messages can't be read", () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  try {
+    const failure = Effect.runSync(
+      Effect.flip(
+        awaitSessionControls(fixture.owner, {
+          sessionId: "control-session",
+          workId: "parent",
+          which: "any",
+        }),
+      ),
+    );
+    expect(failure.message).toBe("Waiting messages are unavailable");
+    expect(String(failure.underlying)).toContain("no such table");
   } finally {
     fixture.close();
   }

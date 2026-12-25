@@ -220,7 +220,12 @@ export function openToolProgress(
           });
           publish();
         }),
-      terminal: (event: Extract<MuleEvent, { type: "tool_execution_end" }>) =>
+      terminal: (
+        event: Extract<
+          MuleEvent,
+          { type: "tool_execution_end" | "tool_late_result" }
+        >,
+      ) =>
         Effect.sync(() => {
           if (current.slots.delete(event.toolCall.value)) publish();
         }),

@@ -428,6 +428,7 @@ export function openRuntimeCoordinator(
           agentJobFromInput(mail === undefined ? input : { ...input, mail }),
         );
       },
+      withdrawJob: (jobId) => watchdog.transactional.withdrawQueuedJob(jobId),
       readQueueHead: (queue) => watchdog.transactional.readQueueHead(queue),
       commit: (mutation) =>
         hostBound.await.pipe(

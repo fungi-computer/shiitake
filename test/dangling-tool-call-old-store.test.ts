@@ -9,7 +9,7 @@ import {
   prepareWoodstockSchema,
   readSessionEntriesForWork,
 } from "../src/internal/woodstock/index.js";
-import { repairDanglingToolCalls } from "../src/internal/woodstock/session-store.js";
+import { endUnfinishedCalls } from "../src/internal/woodstock/session-store.js";
 import {
   createNativeSqliteOwnerFixture,
   type NativeSqliteOwnerFixture,
@@ -125,7 +125,7 @@ describe("a dangling tool call in an old stored Session", () => {
   it("is answered once with the interrupted result, then left answered", async () => {
     const { owner, workId } = await danglingStore();
     expect(results(owner, workId)).toEqual([]);
-    expect(repairDanglingToolCalls(owner, "main", workId)).toBe(1);
+    expect(endUnfinishedCalls(owner, "main", workId)).toBe(1);
     expect(results(owner, workId)).toMatchObject([
       {
         toolCallId: callId,
@@ -140,7 +140,7 @@ describe("a dangling tool call in an old stored Session", () => {
       },
     ]);
     // A second terminal or resume adds nothing.
-    expect(repairDanglingToolCalls(owner, "main", workId)).toBe(0);
+    expect(endUnfinishedCalls(owner, "main", workId)).toBe(0);
     expect(results(owner, workId)).toHaveLength(1);
     // The answer sits on the call's own branch: the Session's leaf follows it.
     const leaf = owner.sql
@@ -189,7 +189,7 @@ describe("a dangling tool call in an old stored Session", () => {
       vi.spyOn(console, channel).mockImplementation((...line: unknown[]) => {
         lines.push(line.map(String).join(" "));
       });
-    expect(repairDanglingToolCalls(owner, "main", workId)).toBe(0);
+    expect(endUnfinishedCalls(owner, "main", workId)).toBe(0);
     await vi.waitFor(() => {
       expect(
         lines.filter((line) => line.includes("shiitake_dangling_tail_unfound")),

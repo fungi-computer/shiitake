@@ -18,6 +18,7 @@ import {
   createNativeSqliteOwnerFixture,
   type NativeSqliteOwnerFixture,
 } from "./fixtures/native-sqlite-owner.fixture.js";
+import { markStoreNewer } from "./fixtures/unknown-store-version.js";
 
 /**
  * The fixtures are Agent stores a real Local host wrote at the last commit of
@@ -391,16 +392,16 @@ describe("an upgrade that cannot complete", () => {
     }).toEqual(before);
   });
 
-  it.each([0, 9])(
-    "refuses a store marked %s, untouched: no build wrote it",
-    (version) => {
+  it.each(["unmarked", "newer"] as const)(
+    "refuses a store marked as %s, untouched: no build wrote it",
+    (protocol) => {
       // A real marker-3 store re-marked: no published or development build wrote these.
       const { owner } = copyOf(3);
-      owner.sql.exec("UPDATE woodstock_schema SET version = ?", version);
+      if (protocol === "newer") markStoreNewer(owner);
+      else owner.sql.exec("UPDATE woodstock_schema SET version = 0");
+      const version = marker(owner);
       const before = readStore(owner);
-      expect(readWoodstockStoreProtocol(owner)).toBe(
-        version === 9 ? "newer" : "unmarked",
-      );
+      expect(readWoodstockStoreProtocol(owner)).toBe(protocol);
       expect(upgradeWoodstockStore(owner)).toBe("unchanged");
       expect(
         Effect.runSync(Effect.result(prepareWoodstockSchema(owner))),
