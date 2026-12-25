@@ -10,10 +10,11 @@ import {
   prepareSessionDocuments,
   forkDocumentEntries,
 } from "./session-documents.js";
-import type {
-  UserMessage,
-  Usage,
-  MuleResume,
+import {
+  leaveImages,
+  type UserMessage,
+  type Usage,
+  type MuleResume,
 } from "@fungi.computer/mule/effect";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -55,6 +56,8 @@ import {
   type StoredSessionEntry,
 } from "./session-entry.js";
 import { prepareSessionAttention } from "./session-attention.js";
+import { prepareRunCallStore } from "./run-calls.js";
+import { prepareRunRestartStore } from "./run-restarts.js";
 import { prepareWorkSenders } from "./work-senders.js";
 import {
   prepareWorkMetadata,
@@ -63,6 +66,11 @@ import {
 } from "./work-metadata.js";
 import { prepareSessionDelegators } from "./session-delegator.js";
 import { copySessionGrants, prepareSessionGrants } from "./session-grants.js";
+import {
+  copySessionWriters,
+  prepareSessionWriters,
+  recordSessionWriter,
+} from "./session-writers.js";
 import { prepareSessionInbox, touchSessionInbox } from "./session-inbox.js";
 import { sessionIds } from "./identities.js";
 import { upgradeWoodstockStoreData } from "./store-migration.js";
@@ -1479,18 +1487,18 @@ export function readSessionEntriesForWork(
   // Refuse the Session before selecting entries: a damaged work may have no
   // rows left, so decoding the result cannot establish that it is readable.
   readSessionRow(owner, sessionId);
-  return Object.freeze(
+  return loadContextRows(
+    owner,
     owner.sql
       .exec(
-        `SELECT ${entryColumns}
+        `SELECT ${measuredColumns}
            FROM session_entries
-          WHERE session_id = ? AND work_id = ?
-          ORDER BY sequence ASC`,
+          WHERE session_id = ? AND work_id = ?`,
         sessionId,
         workId,
       )
       .toArray()
-      .map((raw) => parseEntryRow(owner, raw)),
+      .map(parseMeasuredRow),
   );
 }
 
@@ -1857,8 +1865,11 @@ export function deleteStoredSession(
       // The inbox row references the Session; it goes in the same transaction.
       "DELETE FROM session_attention WHERE session_id = ?",
       "DELETE FROM session_work_senders WHERE session_id = ?",
+      "DELETE FROM session_run_restarts WHERE session_id = ?",
+      "DELETE FROM session_model_calls WHERE session_id = ?",
       "DELETE FROM session_work_metadata WHERE session_id = ?",
       "DELETE FROM session_tool_grants WHERE session_id = ?",
+      "DELETE FROM session_writers WHERE session_id = ?",
       "DELETE FROM session_inbox WHERE session_id = ?",
       "DELETE FROM session_creation_receipts WHERE session_id = ?",
       "DELETE FROM sessions WHERE id = ?",
@@ -2280,10 +2291,13 @@ function prepareSessionStoreInTransaction(owner: SqliteOwner): void {
   createSessionEntryTable(owner);
   prepareSessionDocuments(owner);
   prepareSessionAttention(owner);
+  prepareRunRestartStore(owner);
+  prepareRunCallStore(owner);
   prepareWorkSenders(owner);
   prepareWorkMetadata(owner);
   prepareSessionDelegators(owner);
   prepareSessionGrants(owner);
+  prepareSessionWriters(owner);
   prepareSessionInbox(owner);
   owner.sql.exec(`
     CREATE TABLE IF NOT EXISTS session_creation_receipts (
@@ -3055,6 +3069,15 @@ function readLineageRange(
       newest,
     ).map((raw) => parseEntryRow(owner, raw)),
   );
+  checkLineageRange(rows, oldest);
+  return rows;
+}
+
+/** A range's rows end at its oldest sequence or the root, with no gap. */
+function checkLineageRange(
+  rows: readonly StoredSessionRow[],
+  oldest: number,
+): void {
   // The walk stopped at the range or at the root, never at a missing parent.
   const failures = lineageFailures.selected;
   const deepest = rows[0];
@@ -3070,7 +3093,6 @@ function readLineageRange(
       throw unavailable(failures.invalid);
     previous = row;
   }
-  return rows;
 }
 
 export type LineageWindowInput = Readonly<{
@@ -3815,7 +3837,13 @@ function readContextWindow(
   owner: SqliteOwner,
   sessionId: string,
   tipId: string,
-): Readonly<{ rows: readonly StoredSessionRow[]; compacted: boolean }> {
+  /** Rows after the tip that share the window's picture room. */
+  later: readonly MeasuredRow[] = [],
+): Readonly<{
+  rows: readonly StoredSessionRow[];
+  compacted: boolean;
+  later: readonly StoredSessionRow[];
+}> {
   const failures = lineageFailures.selected;
   let ancestry = readAncestry(owner, sessionId, tipId);
   // The seed owns this cache's compaction boundary. An ancestor tip can have an
@@ -3846,17 +3874,19 @@ function readContextWindow(
             )`,
           bindings: [ancestry, sessionId],
         };
-  const rows = owner.sql
+  const window = owner.sql
     .exec(
       `${source.sql}
-       SELECT ${entryColumns}
+       SELECT ${measuredColumns}
          FROM session_entries
-        WHERE id IN (SELECT id FROM walk) AND state != 'streaming'
-        ORDER BY sequence ASC`,
+        WHERE id IN (SELECT id FROM walk) AND state != 'streaming'`,
       ...source.bindings,
     )
     .toArray()
-    .map((raw) => parseEntryRow(owner, raw));
+    .map(parseMeasuredRow);
+  const laterIds = new Set(later.map(({ id }) => id));
+  const loaded = loadContextRows(owner, [...window, ...later]);
+  const rows = loaded.filter(({ id }) => !laterIds.has(id));
   const kept = rows[0];
   if (kept === undefined) throw unavailable(failures.empty);
   let head: string | undefined;
@@ -3870,7 +3900,170 @@ function readContextWindow(
   const compacted = head === kept.id;
   if (!compacted && kept.parentId !== null)
     throw unavailable(failures.missingParent);
-  return Object.freeze({ rows: Object.freeze(rows), compacted });
+  return Object.freeze({
+    rows: Object.freeze(rows),
+    compacted,
+    later: Object.freeze(loaded.filter(({ id }) => laterIds.has(id))),
+  });
+}
+
+/**
+ * The stored bytes of pictures one read of an owner in a Worker isolate keeps
+ * loaded. An isolate has 128 MB and compaction counts a picture as a few words,
+ * so without this a chat with many pictures dies on every read. It bounds only
+ * what is loaded; Mule's `fitRequestImages` still decides what a request
+ * carries. About 12 MiB of the newest pictures stay once they pass it: that
+ * holds the room of a request through Fungi, as each picture is stored twice,
+ * as the call's outcome and its message.
+ */
+const loadedPictureBytes = 20 * 1_048_576;
+/** Pictures leave in this step, so a request's start stays the same across reads. */
+const pictureStepBytes = 8 * 1_048_576;
+
+const isolateOwners = new WeakSet<SqliteOwner>();
+
+/**
+ * Bound what a read of this owner's Session context or work loads, for a host
+ * that runs in a Worker isolate. Any other owner loads every picture.
+ */
+export function boundLoadedPictures(owner: SqliteOwner): void {
+  isolateOwners.add(owner);
+}
+
+/** Whether this owner's host bounds pictures, so its runs bound them too. */
+export function boundsPictures(owner: SqliteOwner): boolean {
+  return isolateOwners.has(owner);
+}
+
+/** What a read measures about a row before it decides how to load it. */
+const measuredColumns = `id, sequence, octet_length(data_json) AS bytes,
+  instr(data_json, '"type":"image"') > 0 AS picture`;
+
+const decodeMeasuredRow = Schema.decodeUnknownResult(
+  Schema.Struct({
+    id: boundedId,
+    sequence,
+    bytes: count,
+    picture: Schema.Literals([0, 1]),
+  }),
+);
+
+type MeasuredRow = Readonly<{
+  id: string;
+  sequence: number;
+  bytes: number;
+  picture: 0 | 1;
+}>;
+
+function parseMeasuredRow(raw: RawRow): MeasuredRow {
+  const decoded = decodeMeasuredRow(raw);
+  if (decoded._tag === "Failure")
+    throw unavailable("Stored Session entry size is invalid");
+  return decoded.success;
+}
+
+/** The row with each of its pictures left as a line of text. */
+function withoutPictures(row: StoredSessionRow): StoredSessionRow {
+  const value = Object.freeze({
+    ...row,
+    entry: entryWithoutPictures(row.entry),
+  });
+  contextRowCharacters.set(value, JSON.stringify(value.entry).length);
+  return value;
+}
+
+function entryWithoutPictures(entry: StoredSessionEntry): StoredSessionEntry {
+  switch (entry.kind) {
+    case "message":
+      if (entry.value.role === "toolResult")
+        return {
+          ...entry,
+          value: {
+            ...entry.value,
+            content: leaveImages("toolResult", entry.value.content),
+          },
+        };
+      return entry.value.role === "user" && Array.isArray(entry.value.content)
+        ? {
+            ...entry,
+            value: {
+              ...entry.value,
+              content: leaveImages("user", entry.value.content),
+            },
+          }
+        : entry;
+    case "tool_outcome":
+    case "tool_late_result":
+      return {
+        ...entry,
+        result: {
+          ...entry.result,
+          content: leaveImages("toolResult", entry.result.content),
+        },
+      };
+    case "command":
+      return "message" in entry && Array.isArray(entry.message.content)
+        ? {
+            ...entry,
+            message: {
+              ...entry.message,
+              content: leaveImages("user", entry.message.content),
+            },
+          }
+        : entry;
+    default:
+      return entry;
+  }
+}
+
+/**
+ * Load measured rows, oldest first. Once their pictures pass the room, the
+ * oldest are loaded one at a time and left as lines of text, so their bytes
+ * are not held together. That holds for an answer's own pictures too, whether
+ * the model has read them or not: a chat that dies on every read never goes
+ * on. Stored rows never change. A recovery that records the message of a tool
+ * call from such a row records the line in that new message.
+ */
+function loadContextRows(
+  owner: SqliteOwner,
+  measured: readonly MeasuredRow[],
+): readonly StoredSessionRow[] {
+  const ordered = [...measured].sort(
+    (left, right) => left.sequence - right.sequence,
+  );
+  const total = ordered.reduce(
+    (sum, row) => sum + (row.picture === 1 ? row.bytes : 0),
+    0,
+  );
+  let excess = isolateOwners.has(owner)
+    ? Math.ceil(Math.max(0, total - loadedPictureBytes) / pictureStepBytes) *
+      pictureStepBytes
+    : 0;
+  const left = new Set<string>();
+  for (const row of ordered) {
+    if (excess <= 0) break;
+    if (row.picture === 0) continue;
+    left.add(row.id);
+    excess -= row.bytes;
+  }
+  const load = (ids: readonly string[]) =>
+    owner.sql
+      .exec(
+        `SELECT ${entryColumns}
+           FROM session_entries
+          WHERE id IN (SELECT value FROM json_each(?))
+          ORDER BY sequence ASC`,
+        JSON.stringify(ids),
+      )
+      .toArray()
+      .map((raw) => parseEntryRow(owner, raw));
+  const smaller = [...left].flatMap((id) => load([id]).map(withoutPictures));
+  const whole = load(ordered.flatMap(({ id }) => (left.has(id) ? [] : [id])));
+  return Object.freeze(
+    [...smaller, ...whole].sort(
+      (first, second) => first.sequence - second.sequence,
+    ),
+  );
 }
 
 /**
@@ -3927,7 +4120,7 @@ function appendContextPath(
     owner,
     lineage,
     { floor: tip.sequence, ceiling: lineage.newestSequence },
-    `SELECT ${entryColumns}
+    `SELECT ${measuredColumns}
        FROM session_entries
       WHERE session_id = ? AND state != 'streaming'
         AND sequence > ? AND sequence <= ?
@@ -3937,15 +4130,16 @@ function appendContextPath(
     tip.sequence,
     lineage.newestSequence,
     lineageRowLimit + 1,
-  ).map((raw) => parseEntryRow(owner, raw));
+  ).map(parseMeasuredRow);
+  const loaded = loadContextRows(owner, appended);
   let parent = tip.id;
-  for (const row of appended) {
+  for (const row of loaded) {
     if (row.parentId !== parent || row.entry.kind === "compaction")
       return undefined;
     parent = row.id;
   }
   return appended.length <= lineageRowLimit && parent === lineage.tipId
-    ? Object.freeze([...previous, ...appended])
+    ? Object.freeze([...previous, ...loaded])
     : undefined;
 }
 
@@ -4000,6 +4194,17 @@ function decides(
   );
 }
 
+const decodeHeadRow = Schema.decodeUnknownResult(
+  Schema.Struct({ head: Schema.NullOr(boundedId) }),
+);
+
+function decodeHead(raw: RawRow): string | undefined {
+  const decoded = decodeHeadRow(raw);
+  if (decoded._tag === "Failure")
+    throw unavailable("Stored Session compaction head is invalid");
+  return decoded.success.head ?? undefined;
+}
+
 /**
  * The context a prepared run reads: its command's own lineage through the
  * command, then only this work's later rows on the current lineage (the
@@ -4018,14 +4223,15 @@ function readRunContextRows(
   const through = readSessionLineage(owner, { sessionId, leafId: command.id });
   if (through === undefined)
     throw unavailable("Accepted Session command lineage is unavailable");
-  const tail =
+  const found =
     current === undefined
       ? []
       : lineageQuery(
           owner,
           current,
           { floor: command.sequence },
-          `SELECT ${entryColumns}
+          `SELECT ${measuredColumns},
+                  ${compactionHead("session_entries")} AS head
              FROM session_entries
             WHERE session_id = ? AND sequence > ? AND state != 'streaming'
               AND id IN (SELECT id FROM branch)
@@ -4037,31 +4243,45 @@ function readRunContextRows(
           command.sequence,
           workId,
           workId,
-        ).map((raw) => parseEntryRow(owner, raw));
+        );
+  const later = found.map(parseMeasuredRow);
   let latest: string | undefined;
-  for (const row of tail)
-    if (row.entry.kind === "compaction") latest = row.entry.head;
+  for (const raw of found) latest = decodeHead(raw) ?? latest;
   let start = 0;
   let lineageRows: readonly StoredSessionRow[];
+  let tail: readonly StoredSessionRow[];
   if (latest === undefined) {
-    const window = readContextWindow(owner, sessionId, command.id);
+    const window = readContextWindow(owner, sessionId, command.id, later);
     lineageRows = window.rows;
+    tail = window.later;
     if (window.compacted) start = window.rows[0]?.sequence ?? 0;
   } else {
-    const head = latest;
     start =
-      tail.find(({ id }) => id === head)?.sequence ??
-      lineageEntrySequence(owner, through, head) ??
+      later.find(({ id }) => id === latest)?.sequence ??
+      lineageEntrySequence(owner, through, latest) ??
       0;
-    lineageRows =
+    const before =
       start > command.sequence
         ? []
-        : readLineageRange(
+        : lineageQuery(
             owner,
             through,
+            {
+              floor: Math.max(start, 1) - 1,
+              ceiling: command.sequence,
+            },
+            `SELECT ${measuredColumns}
+               FROM session_entries
+              WHERE session_id = ? AND sequence >= ? AND sequence <= ?
+                AND state != 'streaming' AND id IN (SELECT id FROM branch)`,
+            sessionId,
             Math.max(start, 1),
             command.sequence,
-          );
+          ).map(parseMeasuredRow);
+    const loaded = loadContextRows(owner, [...before, ...later]);
+    lineageRows = loaded.filter((row) => row.sequence <= command.sequence);
+    checkLineageRange(lineageRows, Math.max(start, 1));
+    tail = loaded.filter((row) => row.sequence > command.sequence);
   }
   if (start === 0) return Object.freeze([...lineageRows, ...tail]);
   const window = [
@@ -4961,6 +5181,10 @@ export function acceptSessionCommandOwned(
 
   const commandFactId = sessionIds.fact.generate();
   ensureSession(owner, sessionId);
+  // An extension continues work whose writers are recorded, and a verified
+  // reply answers this Session's own request.
+  if (origin.kind === "user" && reply === undefined)
+    recordSessionWriter(owner, sessionId, meta, hostMeta);
   const now = Date.now();
   const entry = acceptedEntry(
     input,
@@ -5502,6 +5726,7 @@ export function appendOperatorEntry(
     author: "operator" | "party";
     meta: Json | undefined;
     text: string;
+    hostMeta: HostMetaOptions | undefined;
     assertIdleSession: (queue: string) => void;
   }>,
 ): boolean {
@@ -5535,6 +5760,7 @@ export function appendOperatorEntry(
       );
     }
     input.assertIdleSession(input.sessionId);
+    recordSessionWriter(owner, input.sessionId, input.meta, input.hostMeta);
     const entry: OperatorSessionEntry = {
       kind: "operator",
       workId: null,
@@ -5687,6 +5913,7 @@ export function forkSessionAt(
       now,
     );
     copySessionGrants(owner, input.sessionId, newSessionId);
+    copySessionWriters(owner, input.sessionId, newSessionId);
 
     let parentId: string | null = null;
     let leafId: string | null = null;

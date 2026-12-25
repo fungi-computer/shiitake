@@ -88,8 +88,6 @@ See [Agent fleet](#agent-fleet).
 
 Fungi is an open-source workspace for AI agents: Apps that people and agents
 both use, Computers that keep their files, and permissions the system checks.
-Try it with one command, run it on your own Cloudflare account, or let us host
-it.
 
 Shiitake by Fungi runs durable Agent conversations. A Session holds accepted
 work, messages and observations, while the host supplies storage, models, tools
@@ -103,18 +101,19 @@ There are three ways to run it:
 - **On your machine**: the [`fungi` CLI](https://docs.fungi.computer/install/)
   is a Shiitake Agent with a terminal interface.
 - **Hosted**: [Fungi](https://docs.fungi.computer/shiitake/run/fungi/) runs
-  Agents for your Team, and its models work from your own host too.
+  Agents for your Team, and its models work from your own host too. Hosted Fungi
+  is invite-only for now: see [fungi.computer](https://fungi.computer/).
 
 To add your own behaviour, start the extension guide at
 [Your first extension](https://docs.fungi.computer/shiitake/extensions/first-extension/).
 
 ## Choose how to start
 
-**Use the terminal agent.** Run Shiitake in your project folder, on your Claude
-or ChatGPT subscription, a provider key or Fungi hosted models. Needs Node 22.13
-or newer on Linux x64/arm64 with glibc 2.35+, or macOS 13.5+ on Apple Silicon or
-Intel. Windows and Alpine/musl are not supported. On Apple Silicon, use arm64
-Node rather than an x64 installation under Rosetta.
+**Use the terminal agent.** Run Shiitake in your project folder, on your ChatGPT
+subscription, a provider key or Fungi hosted models. Needs Node 22.13 or newer
+on Linux x64/arm64 with glibc 2.35+, or macOS 13.5+ on Apple Silicon or Intel.
+Windows and Alpine/musl are not supported. On Apple Silicon, use arm64 Node
+rather than an x64 installation under Rosetta.
 
 ```sh
 npm i -g @fungi.computer/spore
@@ -127,7 +126,7 @@ one Session with a test model, so it needs no provider account or key.
 
 ```sh
 npm init -y && npm pkg set type=module
-npm install @fungi.computer/shiitake @earendil-works/pi-ai@1.3.0
+npm install @fungi.computer/shiitake @earendil-works/pi-ai@1.11.0
 npm install --save-dev tsx@4.23.12
 ```
 
@@ -158,11 +157,13 @@ npm install @fungi.computer/shiitake
 ```
 
 The package ships ESM only. Its runtime dependencies include Effect, Zod, Pi and
-the Fungi packages [Cairn](../cairn/README.md), [Mule](../mule/README.md),
-[Mycelium](../mycelium/README.md), [Watchdog](../watchdog/README.md),
-[Bird Dog](../bird-dog/README.md) and Knapsack. See the [manifest](package.json)
-for the complete list. Hono `^4.13.5` is a peer dependency for the HTTP
-adapters.
+the Fungi packages [Cairn](https://github.com/fungi-computer/cairn),
+[Mule](https://github.com/fungi-computer/mule),
+[Mycelium](https://github.com/fungi-computer/mycelium),
+[Watchdog](https://github.com/fungi-computer/watchdog),
+[Bird Dog](https://github.com/fungi-computer/bird-dog) and Knapsack. See the
+[manifest](package.json) for the complete list. Hono `^4.13.5` is a peer
+dependency for the HTTP adapters.
 
 `Shiitake.make(options)` is the Promise constructor. The Effect 4 constructor is
 `make` from `@fungi.computer/shiitake/effect`. Both use the same owner. The host

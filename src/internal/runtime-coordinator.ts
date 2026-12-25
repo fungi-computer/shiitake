@@ -41,6 +41,7 @@ import {
   openExtensionRuntime,
   type ExtensionRuntime,
 } from "./extension-runtime.js";
+import { describeFailureChain } from "@fungi.computer/mycelium/sandbox-failure";
 import { reconcileRuntime } from "./runtime-reconciliation.js";
 import { bindSessionRedaction } from "./redaction.js";
 import {
@@ -301,7 +302,10 @@ export function openRuntimeCoordinator(
                         );
                       }).pipe(
                         Effect.tapError((error) =>
-                          Effect.logError("configuration_apply_failed", error),
+                          Effect.logError(
+                            "configuration_apply_failed",
+                            describeFailureChain(error),
+                          ),
                         ),
                         Effect.mapError(
                           () => new WatchdogError("execution_failed"),
@@ -549,9 +553,10 @@ export function openRuntimeCoordinator(
         }).pipe(
           // One unreadable Session fails its own work, not the opening Agent.
           Effect.catch((cause) =>
-            Effect.logError("recorded_ending_unreadable", cause).pipe(
-              Effect.as(undefined),
-            ),
+            Effect.logError(
+              "recorded_ending_unreadable",
+              describeFailureChain(cause),
+            ).pipe(Effect.as(undefined)),
           ),
         );
         if (ending !== undefined) except.push(job.jobId);

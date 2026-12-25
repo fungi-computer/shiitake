@@ -3,6 +3,8 @@ import {
   answerOutputTokens,
   isContextOverflow,
   makeMuleBackgroundCalls,
+  supplierCause,
+  type SupplierCauseKind,
   type MuleBackgroundCalls,
   type Message,
   type Model,
@@ -1422,6 +1424,45 @@ function preRunMessages(
   );
 }
 
+/** Supplier failures that say nothing about the size of the request. */
+const notAboutSize: ReadonlySet<SupplierCauseKind> = new Set([
+  "model_retired",
+  "auth",
+  "payment",
+  "rate_limited",
+  "upstream_error",
+  "timeout",
+  "network",
+]);
+
+/** A request this large in bytes, mostly pictures, can be refused for it. */
+const largeRequestBytes = 4_000_000;
+
+/**
+ * Overflow words alone do not shorten a chat: an outage page can carry them.
+ * The supplier's typed refusal of this request, or the chat's own size, has to
+ * agree. The token count may be short, so half the window is near enough.
+ */
+function overflowed(
+  message: MuleRunOutcome["message"],
+  model: Model<Api>,
+  messages: readonly Message[],
+): boolean {
+  if (!isContextOverflow(message, model.contextWindow)) return false;
+  // Without an error, Pi judged this from the usage itself.
+  if (message.stopReason !== "error") return true;
+  const cause = message.modelFailure?.cause;
+  if (cause !== undefined) {
+    const { kind } = supplierCause(cause);
+    if (notAboutSize.has(kind)) return false;
+    if (kind === "bad_request") return true;
+  }
+  return (
+    estimateContextTokens(messages).tokens >= model.contextWindow / 2 ||
+    JSON.stringify(messages).length >= largeRequestBytes
+  );
+}
+
 type RecoveryDecision = Readonly<{
   triggered: boolean;
   overflow: boolean;
@@ -1433,7 +1474,7 @@ function classifyRecovery(
   model: Model<Api>,
   messages: readonly Message[],
 ): RecoveryDecision {
-  const overflow = isContextOverflow(outcome.message, model.contextWindow);
+  const overflow = overflowed(outcome.message, model, messages);
   // An answer the credit cut in parts is as long as all of them together. At
   // the model's own maximum it is finished, and nothing is there to recover.
   const recoverableLength = isRecoverableLength(

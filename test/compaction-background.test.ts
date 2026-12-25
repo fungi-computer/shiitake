@@ -17,6 +17,7 @@ import {
   fauxAssistantMessage,
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
+import { refusedAsTooLong } from "./fixtures/model-context.js";
 import * as Effect from "effect/Effect";
 import { expect, it } from "vitest";
 
@@ -890,10 +891,7 @@ function overflowWhileHeld(): Script & { overflowed: () => boolean } {
     if (!run.held() || overflowed) return toolTurn();
     overflowed = true;
     setTimeout(run.release, 150);
-    return fauxAssistantMessage("", {
-      stopReason: "error",
-      errorMessage: "prompt is too long: 70000 tokens > 60000 maximum",
-    });
+    return refusedAsTooLong("prompt is too long: 70000 tokens > 60000 maximum");
   };
   return Object.assign(script, { overflowed: () => overflowed });
 }

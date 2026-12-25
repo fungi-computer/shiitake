@@ -41,7 +41,6 @@ export class TurnSlotReclaimed extends ShiitakeError {
 
 /** An expired or replaced execution cannot write on its former owner's behalf. */
 export class TurnLeaseLost extends ShiitakeError {
-  readonly code = "turn_lease_lost";
   constructor(
     readonly slot: TurnSlot,
     readonly generation: string,

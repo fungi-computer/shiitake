@@ -63,6 +63,7 @@ import {
   cancelSession,
   branchSession,
   recordOperatorLine,
+  recordSessionWriter,
   forkSession,
   readCommandSettlement,
   readSessionModelPreference,
@@ -514,6 +515,7 @@ function executeSessionCommand(
                   requestId: command.requestId,
                   author: command.author,
                   meta: checked,
+                  hostMeta: options.meta,
                   text: command.text,
                   assertIdleSession: runtime.assertIdleSession,
                 }),
@@ -712,7 +714,12 @@ export function openCoordinator(
             input: Json,
             caller?: ExtensionCommandCallerV0,
           ) =>
-            runtime.assertOpen.pipe(
+            // Recorded first: what a command says may already be in a run when
+            // the command settles.
+            sessionOwnerOperation(runtime, sessionId, (decoded) => {
+              if (meta !== undefined)
+                recordSessionWriter(options.store, decoded, meta, options.meta);
+            }).pipe(
               Effect.andThen(
                 runtime.extensions.call(
                   { scope: "session", sessionId },

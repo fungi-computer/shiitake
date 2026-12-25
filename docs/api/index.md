@@ -181,6 +181,23 @@ Acquired Pi model and optional explicit Pi stream function.
 
 ---
 
+### RunModelCalls
+
+```ts
+type RunModelCalls = Readonly<{
+  unread: readonly Readonly<{
+    requestId: string;
+    sentAt: number;
+  }>[];
+  sending: (requestId) => void;
+  ended: (requestId) => void;
+}>;
+```
+
+A run's own model calls whose end nobody has read, kept across restarts.
+
+---
+
 ### ModelSource
 
 ```ts

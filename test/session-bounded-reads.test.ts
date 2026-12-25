@@ -22,8 +22,13 @@ import {
   type LargeSession,
 } from "./fixtures/large-session.fixture.js";
 import { compactionEntryFixture } from "./fixtures/compaction-entry.fixture.js";
-import { createNativeSqliteOwnerFixture } from "./fixtures/native-sqlite-owner.fixture.js";
+import {
+  createNativeSqliteOwnerFixture,
+  noExtensions,
+} from "./fixtures/native-sqlite-owner.fixture.js";
 import { retainedOutput } from "../src/internal/redaction.js";
+import { makeCloudflareShiitake } from "../src/cloudflare.js";
+import { cloudflareStorageFixture } from "./fixtures/cloudflare-storage.fixture.js";
 
 const activity = { facts: idleFacts, toolOutput: [], readProgress: () => null };
 const contract = { core: "a".repeat(64), extensions: [] } as const;
@@ -580,4 +585,417 @@ describe("bounded reads materialize a constant amount (Node, node:sqlite)", () =
     }
     expect(large.snapshot).toBeLessThan(512 * 1_024);
   }, 120_000);
+});
+
+const olderPictureLine =
+  "(An older image was here. It is no longer sent, to make room for newer ones. Read the file again to see it.)";
+
+/** One run that looked at `count` pictures, one call per answer. */
+function lookAtPictures(
+  owner: SqliteOwner,
+  sessionId: string,
+  count: number,
+  characters: number,
+) {
+  const work = sessionIds.work.generate();
+  const prompt = append(owner, sessionId, command(work, "look at them all"));
+  const run = { kind: "run", value: "run-pictures" } as const;
+  const picture = (index: number) =>
+    `${String(index).padStart(8, "0")}${"A".repeat(characters - 8)}`;
+  const results: string[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const turn = {
+      kind: "turn",
+      value: `turn-${String(index)}`,
+      parent: run,
+    } as const;
+    const call = {
+      type: "toolCall" as const,
+      id: `call-${String(index)}`,
+      name: "read",
+      arguments: { path: `shot-${String(index)}.png` },
+    };
+    const content = [
+      {
+        type: "image" as const,
+        data: picture(index),
+        mimeType: "image/png",
+      },
+    ];
+    const message = (value: string) =>
+      ({ kind: "message", value, parent: turn }) as const;
+    append(owner, sessionId, {
+      kind: "message",
+      workId: work,
+      run,
+      turn,
+      message: message(`asked-${String(index)}`),
+      value: {
+        role: "assistant",
+        content: [call],
+        api: "anthropic-messages",
+        provider: "anthropic",
+        model: "claude-test",
+        usage,
+        stopReason: "toolUse",
+        timestamp: 2,
+      },
+    });
+    append(owner, sessionId, {
+      kind: "tool_outcome",
+      workId: work,
+      run,
+      turn,
+      toolCall: { kind: "tool_call", value: call.id, parent: turn },
+      call,
+      result: { content, isError: false },
+    });
+    results.push(
+      append(owner, sessionId, {
+        kind: "message",
+        workId: work,
+        run,
+        turn,
+        message: message(`answered-${String(index)}`),
+        value: {
+          role: "toolResult",
+          toolCallId: call.id,
+          toolName: "read",
+          content,
+          isError: false,
+          timestamp: 3,
+        },
+      }).id,
+    );
+  }
+  return { work, prompt, results, picture };
+}
+
+/** One answer that asked for every picture at once, and no answer after it. */
+function lookInOneAnswer(
+  owner: SqliteOwner,
+  sessionId: string,
+  count: number,
+  messages: boolean,
+) {
+  const work = sessionIds.work.generate();
+  const prompt = append(owner, sessionId, command(work, "look at them all"));
+  const run = { kind: "run", value: "run-one-answer" } as const;
+  const turn = { kind: "turn", value: "turn-0", parent: run } as const;
+  const calls = Array.from({ length: count }, (_, index) => ({
+    type: "toolCall" as const,
+    id: `call-${String(index)}`,
+    name: "read",
+    arguments: { path: `shot-${String(index)}.png` },
+  }));
+  append(owner, sessionId, {
+    kind: "message",
+    workId: work,
+    run,
+    turn,
+    message: { kind: "message", value: "asked", parent: turn },
+    value: {
+      role: "assistant",
+      content: calls,
+      api: "anthropic-messages",
+      provider: "anthropic",
+      model: "claude-test",
+      usage,
+      stopReason: "toolUse",
+      timestamp: 2,
+    },
+  });
+  const content = [
+    {
+      type: "image" as const,
+      data: "A".repeat(700_000),
+      mimeType: "image/png",
+    },
+  ];
+  for (const call of calls)
+    append(owner, sessionId, {
+      kind: "tool_outcome",
+      workId: work,
+      run,
+      turn,
+      toolCall: { kind: "tool_call", value: call.id, parent: turn },
+      call,
+      result: { content, isError: false },
+    });
+  if (messages)
+    for (const call of calls)
+      append(owner, sessionId, {
+        kind: "message",
+        workId: work,
+        run,
+        turn,
+        message: { kind: "message", value: call.id, parent: turn },
+        value: {
+          role: "toolResult",
+          toolCallId: call.id,
+          toolName: "read",
+          content,
+          isError: false,
+          timestamp: 3,
+        },
+      });
+  return { work, prompt };
+}
+
+/** A SQLite owner that remembers the most stored entry text one read returned. */
+function measureLargestRead(owner: SqliteOwner) {
+  let largest = 0;
+  const measured: SqliteOwner = {
+    ...owner,
+    sql: {
+      exec: (statement, ...bindings) => {
+        const cursor = owner.sql.exec(statement, ...bindings);
+        return {
+          one: () => cursor.one(),
+          toArray: () => {
+            const rows = cursor.toArray();
+            let characters = 0;
+            for (const row of rows) {
+              if (row.data_json !== undefined)
+                characters += JSON.stringify(row.data_json).length;
+            }
+            largest = Math.max(largest, characters);
+            return rows;
+          },
+        };
+      },
+    },
+  };
+  return { owner: measured, largest: () => largest };
+}
+
+/** The pictures a context holds, and how many were left as a line of text. */
+function picturesIn(
+  messages: ReturnType<typeof woodstock.buildSessionContext>,
+) {
+  const parts = messages.flatMap((message) =>
+    message.role === "toolResult" ? message.content : [],
+  );
+  return {
+    whole: parts.flatMap((part) => (part.type === "image" ? [part.data] : [])),
+    left: parts.filter(
+      (part) => part.type === "text" && part.text === olderPictureLine,
+    ).length,
+  };
+}
+
+describe("a context read bounds the picture bytes it loads (Node, node:sqlite)", () => {
+  it("loads the newest of 150 large pictures and a line for each older one", () => {
+    withStore((store) => {
+      const sessionId = "many-pictures";
+      const looked = lookAtPictures(store, sessionId, 150, 700_000);
+      const measured = measureLargestRead(store);
+      woodstock.boundLoadedPictures(measured.owner);
+      // Far above the 20 MiB of pictures kept, far below the 200 MB stored.
+      const bound = 32 * 1_048_576;
+
+      const window = woodstock.readSessionContextPath(measured.owner, {
+        sessionId,
+        workId: looked.work,
+      });
+      const prepared = woodstock.prepareSessionRun(measured.owner, {
+        sessionId,
+        commandFactId: looked.prompt.id,
+      });
+      const work = woodstock.readSessionEntriesForWork(
+        measured.owner,
+        sessionId,
+        looked.work,
+      );
+
+      expect(measured.largest()).toBeLessThan(bound);
+      for (const rows of [window, prepared.path, work])
+        expect(JSON.stringify(rows).length).toBeLessThan(bound);
+      const seen = picturesIn(prepared.messages);
+      expect(seen.whole.length + seen.left).toBe(150);
+      // At least Fungi's own request room, 6,000,000 characters, stays.
+      expect(seen.whole.length).toBeGreaterThanOrEqual(8);
+      expect(seen.whole).toEqual(
+        seen.whole.map((_, index) =>
+          looked.picture(150 - seen.whole.length + index),
+        ),
+      );
+      expect(
+        picturesIn(woodstock.buildSessionContext(window, looked.work)),
+      ).toEqual(seen);
+      // The stored chat keeps every picture, and no read wrote a line back.
+      expect(
+        store.sql
+          .exec(
+            `SELECT sum(instr(data_json, '"type":"image"') > 0) AS pictures,
+                    sum(instr(data_json, 'no longer sent') > 0) AS lines
+               FROM session_entries`,
+          )
+          .one(),
+      ).toEqual({ pictures: 300, lines: 0 });
+      const oldest = woodstock.readSessionEntryById(
+        store,
+        looked.results[0] ?? "",
+      );
+      expect(JSON.stringify(oldest?.entry)).toContain(looked.picture(0));
+    });
+  }, 120_000);
+
+  it.each([
+    { host: "a Worker isolate that says nothing", memory: undefined },
+    { host: "a machine", memory: "machine" as const },
+  ])(
+    "loads for $host what its memory holds",
+    async ({ memory }) => {
+      const fixture = createNativeSqliteOwnerFixture();
+      const storage = cloudflareStorageFixture(fixture.owner);
+      const host = await makeCloudflareShiitake(
+        { storage, waitUntil: () => undefined },
+        {
+          extensions: noExtensions,
+          model: {
+            acquire: () => Promise.reject(new Error("no model in this test")),
+          },
+          instructions: {
+            load: () => Promise.resolve({ revision: "r1", text: "Be brief." }),
+          },
+          ...(memory && { memory }),
+        },
+      );
+      try {
+        const sessionId = "by-host";
+        const looked = lookAtPictures(storage, sessionId, 40, 700_000);
+
+        const window = woodstock.readSessionContextPath(storage, {
+          sessionId,
+          workId: looked.work,
+        });
+        const seen = picturesIn(
+          woodstock.buildSessionContext(window, looked.work),
+        );
+
+        expect(seen.whole.length + seen.left).toBe(40);
+        expect(seen.left === 0).toBe(memory === "machine");
+      } finally {
+        await host.close();
+        fixture.close();
+      }
+    },
+    60_000,
+  );
+
+  it.each([
+    { stored: "as outcomes and messages", messages: true },
+    { stored: "as outcomes only, the process having died", messages: false },
+  ])(
+    "bounds one answer's own pictures, stored $stored",
+    ({ messages }) => {
+      withStore((store) => {
+        const sessionId = "one-answer";
+        const looked = lookInOneAnswer(store, sessionId, 90, messages);
+        const measured = measureLargestRead(store);
+        woodstock.boundLoadedPictures(measured.owner);
+        const bound = 32 * 1_048_576;
+
+        const prepared = woodstock.prepareSessionRun(measured.owner, {
+          sessionId,
+          commandFactId: looked.prompt.id,
+        });
+
+        expect(measured.largest()).toBeLessThan(bound);
+        expect(JSON.stringify(prepared.path).length).toBeLessThan(bound);
+        expect(JSON.stringify(prepared.resume).length).toBeLessThan(bound);
+        // The stored chat keeps every picture.
+        expect(
+          store.sql
+            .exec(
+              `SELECT sum(instr(data_json, '"type":"image"') > 0) AS pictures,
+                      sum(instr(data_json, 'no longer sent') > 0) AS lines
+                 FROM session_entries`,
+            )
+            .one(),
+        ).toEqual({ pictures: messages ? 180 : 90, lines: 0 });
+      });
+    },
+    120_000,
+  );
+
+  it("tells the Agent about every attached picture it left out", () => {
+    withStore((owner) => {
+      const sessionId = "attached-pictures";
+      woodstock.boundLoadedPictures(owner);
+      const picture = "A".repeat(700_000);
+      for (let index = 0; index < 40; index += 1) {
+        const work = sessionIds.work.generate();
+        const sent = command(work, `picture ${String(index)}`);
+        if (sent.kind !== "command" || !("message" in sent))
+          throw new Error("expected a prompt");
+        append(owner, sessionId, {
+          ...sent,
+          message: {
+            ...sent.message,
+            content: [
+              { type: "text", text: `picture ${String(index)}` },
+              { type: "image", data: picture, mimeType: "image/png" },
+            ],
+          },
+        });
+        append(owner, sessionId, {
+          kind: "message",
+          workId: work,
+          run: { kind: "run", value: `run-${String(index)}` },
+          turn: { kind: "turn", value: `turn-${String(index)}` },
+          message: { kind: "message", value: `answer-${String(index)}` },
+          value: {
+            role: "assistant",
+            content: [{ type: "text", text: "Seen." }],
+            api: "anthropic-messages",
+            provider: "anthropic",
+            model: "claude-test",
+            usage,
+            stopReason: "stop",
+            timestamp: 2,
+          },
+        });
+      }
+
+      const told = woodstock
+        .buildSessionContext(
+          woodstock.readSessionContextPath(owner, { sessionId }),
+        )
+        .flatMap((message) =>
+          message.role === "user" && Array.isArray(message.content)
+            ? [message.content]
+            : [],
+        );
+
+      expect(told).toHaveLength(40);
+      const left = told.filter((content) =>
+        content.every((part) => part.type !== "image"),
+      );
+      expect(left.length).toBeGreaterThan(0);
+      expect(left.length).toBeLessThan(40);
+      for (const content of left)
+        expect(content).toContainEqual({
+          type: "text",
+          text: "(An older attached image was here. It is no longer sent, to make room for newer ones.)",
+        });
+    });
+  });
+
+  it("leaves a chat with few pictures byte-for-byte as stored", () => {
+    withStore((owner) => {
+      const sessionId = "few-pictures";
+      woodstock.boundLoadedPictures(owner);
+      const looked = lookAtPictures(owner, sessionId, 5, 700_000);
+      const stored = woodstock.readSelectedPath(owner, { sessionId });
+
+      const window = woodstock.readSessionContextPath(owner, {
+        sessionId,
+        workId: looked.work,
+      });
+
+      expect(JSON.stringify(window)).toBe(JSON.stringify(stored));
+    });
+  });
 });

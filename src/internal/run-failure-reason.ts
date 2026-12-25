@@ -33,6 +33,31 @@ export function unavailableRunReason(
   );
 }
 
+/** `area:code`, alone or leading a detail, as a failed job records it. */
+const diagnosticCode = /^([a-z]+):([a-z][a-z-]*)(?::\s*(.*))?$/su;
+
+/**
+ * A failed job's recorded reason in words for a person. Sentences pass through;
+ * run identities and bare codes become an internal error with a ref.
+ */
+export function settledFailureSentence(
+  recorded: string | undefined,
+  ref: string,
+): string {
+  const internal = (what?: string) =>
+    `Internal error${what === undefined ? "" : ` (${what})`}, ref ${ref}.`;
+  if (recorded === undefined) return internal();
+  if (recorded.includes("reason_unavailable:"))
+    return recorded.replace(/reason_unavailable:.*$/su, internal());
+  if (/^[a-z]+(?:_[a-z]+)+$/u.test(recorded))
+    return internal(recorded.replaceAll("_", " "));
+  const match = diagnosticCode.exec(recorded);
+  if (match === null) return recorded;
+  const [, area = "", code = "", detail = ""] = match;
+  if (detail.includes(" ")) return detail;
+  return internal([area, code, detail].join(" ").trim().replaceAll("-", " "));
+}
+
 /** A retry's reason: the host or supplier cause in words, else its identity. */
 export function retryFailureReason(
   cause: SupplierCause | undefined,

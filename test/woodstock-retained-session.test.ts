@@ -1339,6 +1339,12 @@ it("keeps a preference changed during streaming on the completed message lineage
   }
 });
 
+// Real one-pixel pictures: admission reads the bytes.
+const onePixel =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+const otherPixel =
+  "R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==";
+
 it("durably admits image prompts and includes images in retry identity and pending reads", () => {
   const fixture = createNativeSqliteOwnerFixture();
   try {
@@ -1348,7 +1354,7 @@ it("durably admits image prompts and includes images in retry identity and pendi
       delivery: "followUp",
       requestId: "image-retry",
       text: "",
-      images: [{ type: "image", data: "aGk=", mimeType: "image/png" }],
+      images: [{ type: "image", data: onePixel, mimeType: "image/png" }],
     } as const;
     const first = admitStoredCommand(fixture.owner, "images", prompt);
     expect(promptCommand(first.command.entry)?.message.content).toEqual(
@@ -1360,7 +1366,7 @@ it("durably admits image prompts and includes images in retry identity and pendi
     expect(() =>
       admitStoredCommand(fixture.owner, "images", {
         ...prompt,
-        images: [{ type: "image", data: "Ynl0ZXM=", mimeType: "image/png" }],
+        images: [{ type: "image", data: otherPixel, mimeType: "image/gif" }],
       }),
     ).toThrow(/conflicts/u);
     const snapshot = readClientSnapshot(
@@ -1419,7 +1425,7 @@ it("stores host metadata through reopen and refuses changed metadata on replay",
     type: "prompt",
     requestId: "key-command",
     text: "Inspect the project",
-    images: [{ type: "image", data: "aGk=", mimeType: "image/png" }],
+    images: [{ type: "image", data: onePixel, mimeType: "image/png" }],
     delivery: "followUp",
   };
   try {
@@ -1446,7 +1452,7 @@ it("stores host metadata through reopen and refuses changed metadata on replay",
         "key-session",
         {
           ...prompt,
-          images: [{ type: "image", data: "Ynl0ZXM=", mimeType: "image/png" }],
+          images: [{ type: "image", data: otherPixel, mimeType: "image/gif" }],
         },
         { meta },
       ),

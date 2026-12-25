@@ -598,6 +598,7 @@ function agentMailRoute(namespace, replySettlement): PostRoute<AgentMailAddress,
      address: unknown;
      event: unknown;
   }>;
+  coveredEnvelope?: (envelope) => boolean;
   recordDelivered?: (envelope) => void;
   nameOf: (envelope) => string;
   namespace: Readonly<{
@@ -678,11 +679,12 @@ retries.
 `event`: `Codec`\<`unknown`, `unknown`\>; `encodeEnvelope`: (`envelope`) =>
 `object`; `parseDelivery`: (`envelope`) => `object`; `prepareEnvelope?`:
 (`envelope`, `signal`) => `Promise`\<\{ `key`: `string`; `kind`: `string`;
-`address`: `unknown`; `event`: `unknown`; \}\>; `recordDelivered?`: (`envelope`)
-=> `void`; `nameOf`: (`envelope`) => `string`; `namespace`: `Readonly`\<\{
-`getByName`: (`name`) => `Readonly`\<\{ `deliver`: (`envelope`) =>
-`Promise`\<...\>; \}\>; \}\>; `recordCursor?`: (`envelope`, `cursor`) => `void`;
-`recordRefused?`: (`envelope`) => `void`; \}\>, `"event"` \| `"address"`\>
+`address`: `unknown`; `event`: `unknown`; \}\>; `coveredEnvelope?`: (`envelope`)
+=> `boolean`; `recordDelivered?`: (`envelope`) => `void`; `nameOf`: (`envelope`)
+=> `string`; `namespace`: `Readonly`\<\{ `getByName`: (`name`) => `Readonly`\<\{
+`deliver`: (`envelope`) => `Promise`\<...\>; \}\>; \}\>; `recordCursor?`:
+(`envelope`, `cursor`) => `void`; `recordRefused?`: (`envelope`) => `void`;
+\}\>, `"event"` \| `"address"`\>
 
 ---
 

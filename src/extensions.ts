@@ -334,6 +334,11 @@ export type SettledRunV0 = Readonly<{
   toolCalls: number;
   /** The model call that ended this work was refused for lack of credit. */
   refusedForCredit: boolean;
+  /**
+   * Why a `failed` run failed, in words for a person. It never holds provider
+   * text; a cause with no words is named as an internal error with its ref.
+   */
+  failureReason?: string;
   /** Null for human, mail or host admissions. */
   origin: RunOriginV0 | null;
 }>;

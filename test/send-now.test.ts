@@ -3,6 +3,7 @@ import {
   fauxText,
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
+import { refusedAsTooLong } from "./fixtures/model-context.js";
 import { heldCreditReason } from "@fungi.computer/session-wire";
 import { expect, it, vi } from "vitest";
 import * as Schema from "effect/Schema";
@@ -205,10 +206,7 @@ it("shortens a chat that is too long at once, without ending the command", async
   const harness = await openSendNowAgent(
     [
       runCommand(),
-      fauxAssistantMessage("", {
-        stopReason: "error",
-        errorMessage: "prompt is too long: 213462 tokens > 200000 maximum",
-      }),
+      refusedAsTooLong("prompt is too long: 213462 tokens > 200000 maximum"),
       fauxAssistantMessage("Blue now."),
       fauxAssistantMessage("Round now."),
       fauxAssistantMessage("Green."),
@@ -400,10 +398,7 @@ it("lets the command finish after an overflow where shortening is off", async ()
   const harness = await openSendNowAgent(
     [
       runCommand(),
-      fauxAssistantMessage("", {
-        stopReason: "error",
-        errorMessage: "prompt is too long: 213462 tokens > 200000 maximum",
-      }),
+      refusedAsTooLong("prompt is too long: 213462 tokens > 200000 maximum"),
     ],
     { compaction: { enabled: false } },
   );

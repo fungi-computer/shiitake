@@ -405,6 +405,8 @@ it.each(sizes)(
 it("gives up on a model that refuses every request, after one shortening", async () => {
   const job = await longJob({
     ...luna,
+    // Words alone shorten only a chat near the window the catalogue states.
+    window: 180_000,
     steps: 100,
     characters: 40_000,
     refuses: (_context, answers) => answers >= 10,

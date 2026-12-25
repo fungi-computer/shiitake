@@ -20,6 +20,7 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
 import { agentTurnRecovery } from "./accepted-run-executor.js";
+import { settledFailureSentence } from "./run-failure-reason.js";
 import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import type { SettledRunV0 } from "../extensions.js";
 import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
@@ -48,6 +49,9 @@ import {
   recordWorkSettlement,
   sessionLineageRefused,
   settleControls,
+  restartedTooOften,
+  forgetRunStarts,
+  forgetRunCalls,
 } from "./woodstock/index.js";
 
 const pageSize = 64;
@@ -264,6 +268,8 @@ function reportSettled(
           );
         yield* Effect.try({
           try: () => {
+            forgetRunStarts(store, record.job.queue, record.job.jobId);
+            forgetRunCalls(store, record.job.queue, record.job.jobId);
             advanceCursor(store, reportConsumer, record.sequence);
           },
           catch: () => runtimeFailure("Settled cursor is unavailable"),
@@ -272,6 +278,12 @@ function reportSettled(
     { discard: true },
   );
 }
+
+/** The Watchdog's own ending of a run that used all its restarts, in words. */
+const jobDiagnostic = (job: WatchdogSettledJob) =>
+  job.outcome === "interrupted" && job.recovery !== undefined
+    ? restartedTooOften
+    : job.failureReason;
 
 function repairWorkSettlement(
   store: SqliteOwner,
@@ -291,7 +303,7 @@ function repairWorkSettlement(
       commandFactId: payload.work.commandFactId,
       workId: job.jobId,
       outcome,
-      diagnostic: job.failureReason,
+      diagnostic: jobDiagnostic(job),
     });
   });
 }
@@ -311,8 +323,11 @@ function settleTargetedControls(
       parentWorkId: job.jobId,
       hostMeta,
       outcome,
-      diagnostic: job.failureReason,
+      diagnostic: jobDiagnostic(job),
       enqueue: (work) => {
+        // This repair may have queued it before the host stopped, perhaps
+        // under an older restart limit; the queued job stands.
+        if (watchdog.transactional.readJob(work.jobId) !== undefined) return;
         watchdog.transactional.enqueueAcceptedJob(
           agentJobFromInput({
             work: { ...work, recovery: agentTurnRecovery },
@@ -376,7 +391,7 @@ function settledRun(
         payload.work.commandFactId,
         record.job.jobId,
       );
-  return Object.freeze({
+  const settled = {
     sequence: record.sequence,
     sessionId: payload.work.sessionId,
     workId: record.job.jobId,
@@ -393,7 +408,18 @@ function settledRun(
             ),
             correlation: facts.origin.correlation,
           }),
-  });
+  };
+  return Object.freeze(
+    record.job.outcome === "failed"
+      ? {
+          ...settled,
+          failureReason: settledFailureSentence(
+            record.job.failureReason,
+            record.job.jobId,
+          ),
+        }
+      : settled,
+  );
 }
 
 /**

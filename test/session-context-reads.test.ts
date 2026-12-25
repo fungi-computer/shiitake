@@ -146,7 +146,7 @@ describe("the settled context and footer read the kept window, not history (Node
   // Building and fully reading 2,500 turns is the proof's own setup: about a
   // second on an idle host, several times that on a loaded Gate. The
   // statement counts it asserts do not depend on that.
-  it("takes the same three statements at 500 and 2,000 turns with the same answer", () => {
+  it("takes the same four statements at 500 and 2,000 turns with the same answer", () => {
     const small = settledRead(500);
     const large = settledRead(2_000);
     for (const read of [small, large]) {
@@ -154,9 +154,10 @@ describe("the settled context and footer read the kept window, not history (Node
       expect(woodstock.buildSessionContext(read.context.value)).toEqual(
         read.expectedMessages,
       );
-      // The leaf, one walk from it to the kept entry, then the deciding
-      // facts' indexes, which find none here and so walk nothing.
-      expect(read.context.operations).toBe(3);
+      // The leaf, one walk from it to the kept entry that measures its rows,
+      // their load, then the deciding facts' indexes, which find none here
+      // and so walk nothing.
+      expect(read.context.operations).toBe(4);
       expect(read.footer.value).toBeNull();
       // The leaf, then the preference index: no preference, no walk.
       expect(read.footer.operations).toBe(2);
@@ -241,8 +242,9 @@ describe("the settled context and footer read the kept window, not history (Node
       expect(woodstock.buildSessionContext(context.value)).toEqual(
         woodstock.buildSessionContext(full),
       );
-      // The leaf, the window, the walk to the deciding facts, then their rows.
-      expect(context.operations).toBe(4);
+      // The leaf, the window's sizes, its rows, the walk to the deciding
+      // facts, then their rows.
+      expect(context.operations).toBe(5);
     });
   });
 

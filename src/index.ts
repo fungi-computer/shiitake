@@ -28,6 +28,7 @@ export type {
   NotSentReason,
   ModelDescription,
   ModelSource,
+  RunModelCalls,
   RuntimeHost,
   RuntimePendingWork,
   SqliteCursor,

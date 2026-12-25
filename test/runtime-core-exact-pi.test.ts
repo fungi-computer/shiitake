@@ -209,7 +209,10 @@ it("acquires tool sources for the addressed Session of each run", async () => {
 it.each([
   { phase: "missing", message: "no-tool-runtime" },
   { phase: "runtime", message: "runtime-invalid" },
-  { phase: "source-unavailable", message: "source-unavailable" },
+  {
+    phase: "source-unavailable",
+    message: "source-unavailable (fixture-source)",
+  },
   { phase: "connectors-unavailable", message: "connectors-unavailable" },
   { phase: "computer-unavailable", message: "computer-unavailable" },
   { phase: "source-changing", message: "source-changing" },
@@ -419,7 +422,8 @@ it("projects failed capability acquisition through public watch and cold reopen"
         {
           commandId: accepted.commandId,
           outcome: "failed",
-          diagnostic: "tools:unavailable: source-unavailable",
+          diagnostic:
+            "tools:unavailable: source-unavailable (unavailable-home)",
         },
       ];
       await runtime.runNext();

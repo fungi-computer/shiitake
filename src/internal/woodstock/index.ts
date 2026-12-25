@@ -108,6 +108,14 @@ import {
 import { readSessionAttention } from "./session-attention.js";
 
 export * from "./extension-store.js";
+export { boundLoadedPictures, boundsPictures } from "./session-store.js";
+export {
+  forgetRunStarts,
+  recordRunStart,
+  restartedTooOften,
+  uncountRunStart,
+} from "./run-restarts.js";
+export { forgetRunCalls, runModelCalls } from "./run-calls.js";
 export {
   readRecordedEnding,
   readWoodstockStoreProtocol,
@@ -123,6 +131,7 @@ export {
   createFleetDelegationStore,
 } from "./fleet-store.js";
 export * from "./session-attention.js";
+export * from "./session-writers.js";
 export * from "./work-senders.js";
 import { readSessionParent } from "./work-senders.js";
 export * from "./session-delegator.js";
@@ -330,6 +339,7 @@ export function recordOperatorLine(
     requestId: string;
     author: "operator" | "party";
     meta: Json | undefined;
+    hostMeta: HostMetaOptions | undefined;
     text: string;
     assertIdleSession: (queue: string) => void;
   }>,

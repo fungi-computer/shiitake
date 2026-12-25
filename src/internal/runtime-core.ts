@@ -24,6 +24,7 @@ import type { OwnerBusy } from "./runtime-coordinator.js";
 import {
   resolveWorkMetadata,
   readCommandSettlement,
+  readSessionWriters,
   prepareWoodstockSchema,
 } from "./woodstock/index.js";
 
@@ -39,6 +40,10 @@ export type RuntimeCore = Readonly<{
     sessionId: string,
     commandId: string,
   ) => Effect.Effect<Json | undefined, ShiitakeError>;
+  /** Everybody whose words entered a Session, as the host's `meta.writer` named them. */
+  readWriters: (
+    sessionId: string,
+  ) => Effect.Effect<readonly string[], ShiitakeError>;
   /** Owner-local execution projection; never served by the remote client. */
   activeSessions: Effect.Effect<readonly string[]>;
   /** Synchronous archive blocker; the host supplies the enclosing transaction. */
@@ -115,6 +120,22 @@ export function openRuntimeCore(
                   "store",
                   "rejected",
                   "Work metadata could not be read",
+                  undefined,
+                  cause,
+                ),
+            }),
+          ),
+        ),
+      readWriters: (sessionId) =>
+        runtime.assertOpen.pipe(
+          Effect.andThen(
+            Effect.try({
+              try: () => readSessionWriters(options.store, sessionId),
+              catch: (cause) =>
+                new ShiitakeError(
+                  "store",
+                  "rejected",
+                  "Session writers could not be read",
                   undefined,
                   cause,
                 ),

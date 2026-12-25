@@ -819,10 +819,12 @@ export function createWoodstockStorageConformance(
             maximumPromptImageCharacters,
             Math.floor(room / images) - 64,
           );
+          // A real PNG header: a picture nothing can read is not stored as one.
+          const header = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB";
           const image = {
             type: "image" as const,
-            mimeType: "image/webp",
-            data: "A".repeat(each - (each % 4)),
+            mimeType: "image/png",
+            data: header + "A".repeat(each - (each % 4) - header.length),
           };
           return { text, images: Array.from({ length: images }, () => image) };
         };

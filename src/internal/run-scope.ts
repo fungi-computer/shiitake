@@ -9,6 +9,7 @@ import {
   type MuleListener,
   type MuleRunInput,
   type MuleTool,
+  retriesSpentByRestarts,
 } from "@fungi.computer/mule/effect";
 import {
   MyceliumClosedError,
@@ -50,6 +51,8 @@ import {
   resolveWorkMetadata,
   isCompactCommand,
   appendCompactionNotice,
+  runModelCalls,
+  restartedTooOften,
   unsettledCompactionCheckpoint,
   jsonValueCodec,
   openMuleRecorder,
@@ -62,6 +65,7 @@ import {
   takeSessionControls,
   type PreparedSessionRun,
   type RunContract,
+  boundsPictures,
 } from "./woodstock/index.js";
 
 // A run writes its terminal before scope release. Allow one second per foreign
@@ -159,10 +163,18 @@ function acquireRunModel(
     const sessionId = prepared.command.sessionId;
     let path = prepared.path;
     const selected = checkpoint?.kind === "compaction_selection";
+    const run = () => ({
+      sessionId,
+      commandId: prepared.command.entry.workId,
+      calls: runModelCalls(
+        options.store,
+        sessionId,
+        prepared.command.entry.workId,
+      ),
+    });
     const acquire = options.model
       .acquire({
-        sessionId,
-        commandId: prepared.command.entry.workId,
+        ...run(),
         preference: selected ? checkpoint.model : prepared.modelPreference,
       })
       .pipe(
@@ -187,8 +199,7 @@ function acquireRunModel(
             });
             path = [...path, notice];
             return yield* options.model.acquire({
-              sessionId,
-              commandId: prepared.command.entry.workId,
+              ...run(),
               preference: prepared.modelPreference,
             });
           });
@@ -243,6 +254,9 @@ function leaseReason(error: MyceliumError): ToolSetupReason {
   return "other";
 }
 
+/** A source id is the host's own name for it; anything else is not repeated. */
+const namedSource = /^[a-z0-9][a-z0-9._-]{0,63}$/u;
+
 /** Closed setup reasons owned here; the foreign error stays as `underlying`. */
 export class ToolSetupError extends ShiitakeError {
   constructor(
@@ -259,7 +273,15 @@ export class ToolSetupError extends ShiitakeError {
   }
 
   get diagnostic(): string {
-    return toolSetupReasons[this.reason];
+    const reason = toolSetupReasons[this.reason];
+    const source =
+      this.reason === "sourceUnavailable" &&
+      this.underlying instanceof MyceliumSourceError
+        ? this.underlying.sourceId
+        : undefined;
+    return source !== undefined && namedSource.test(source)
+      ? `${reason} (${source})`
+      : reason;
   }
 }
 
@@ -589,6 +611,7 @@ export function runAcceptedCommand(
               return waitsForCredit || acquired.retryable(message);
             },
             retryAfterLimit: acquired.retryAfterLimit,
+            boundHeldPictures: boundsPictures(options.store),
             notAsked: () => waitsForCredit,
             systemPrompt: instructions.text,
             prepareSystemPrompt: () =>
@@ -741,9 +764,11 @@ export function runAcceptedCommand(
                         provider: acquired.model.provider,
                         model: acquired.model.id,
                       })
-                    : error.value.phase === "model"
-                      ? `model:rejected: ${error.value.message}`.slice(0, 200)
-                      : `runtime:rejected: ${rejectedRun(error.value).diagnostic}`,
+                    : error.value.message === retriesSpentByRestarts
+                      ? restartedTooOften
+                      : error.value.phase === "model"
+                        ? `model:rejected: ${error.value.message}`.slice(0, 200)
+                        : `runtime:rejected: ${rejectedRun(error.value).diagnostic}`,
                 );
               }),
               Effect.mapError((error) =>

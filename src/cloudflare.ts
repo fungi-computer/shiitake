@@ -40,6 +40,7 @@ import {
   TurnSlotReclaimed,
   type TurnLease,
   type TurnSlot,
+  boundLoadedPictures,
 } from "./internal/woodstock/index.js";
 
 import type { ExtensionRosterV0 } from "./extensions.js";
@@ -195,6 +196,13 @@ export type CloudflareShiitakeOptions = Readonly<{
     /** Check the host's current flag synchronously inside admission's transaction. */
     assertOpen: () => void;
   }>;
+  /**
+   * The memory this host runs in. Absent is `"isolate"`: a Worker's 128 MB, so
+   * a read of a Session loads only its newest pictures, a run lets go of its
+   * oldest answered ones, and the model is told the older ones are no longer
+   * sent. `"machine"` is a runtime with no such limit, which keeps every picture.
+   */
+  memory?: "isolate" | "machine";
   /** Compaction budgets; absent uses Pi's defaults for every model. */
   compaction?: CompactionOptions;
   /** Content-free observations from the shared turn owner. */
@@ -679,7 +687,7 @@ function runtimeHost(
                   error instanceof TurnLeaseLost
                     ? Effect.logWarning("shiitake_turn_commit_refused").pipe(
                         Effect.annotateLogs({
-                          code: error.code,
+                          code: "turn_lease_lost",
                           slot: error.slot,
                           generation: error.generation,
                         }),
@@ -804,6 +812,8 @@ export type CloudflareShiitake = ShiitakeOwnerAgent &
       sessionId: string,
       commandId: string,
     ) => Promise<Json | undefined>;
+    /** Everybody whose words entered a Session, as the host's `meta.writer` named them. */
+    readWriters: (sessionId: string) => Promise<readonly string[]>;
     /** Read durable queued/running Session or unresolved delegated work in the
      * host's SQLite transaction, immediately before changing archived state.
      * A confirmed remote settlement must be recorded locally first; unavailable
@@ -882,6 +892,7 @@ export function makeCloudflareShiitake(
   options: CloudflareShiitakeOptions,
 ): Promise<CloudflareShiitake> {
   const state = namedState(unnamed);
+  if (options.memory !== "machine") boundLoadedPictures(state.storage);
   const startup = Deferred.makeUnsafe<boolean>();
   const host = runtimeHost(state, options.hostWork, Deferred.await(startup));
   const coreOptions = effectOptions(state, options, host.runtime);
@@ -897,6 +908,7 @@ export function makeCloudflareShiitake(
         acceptMail,
         readSettlement,
         readWorkMeta,
+        readWriters,
       }) => {
         const handle = toPromiseOwner(agent);
         try {
@@ -913,6 +925,8 @@ export function makeCloudflareShiitake(
             runSessionPromise(readSettlement(sessionId, commandId)),
           readWorkMeta: (sessionId: string, commandId: string) =>
             runSessionPromise(readWorkMeta(sessionId, commandId)),
+          readWriters: (sessionId: string) =>
+            runSessionPromise(readWriters(sessionId)),
           acceptMail: (
             mail: BirdDogMail,
             meta?: Json,

@@ -119,6 +119,16 @@ export type ModelAcquisition = Readonly<{
   release: () => Promise<void>;
 }>;
 
+/** A run's own model calls whose end nobody has read, kept across restarts. */
+export type RunModelCalls = Readonly<{
+  /** Calls stored before this start that may still hold credit. */
+  unread: readonly Readonly<{ requestId: string; sentAt: number }>[];
+  /** Store a call before it is sent. */
+  sending: (requestId: string) => void;
+  /** Forget a call whose end was read, or that holds nothing any more. */
+  ended: (requestId: string) => void;
+}>;
+
 /** Deterministic host seam for model selection and ready egress. */
 export type ModelSource = Readonly<{
   /** Acquire one selection and its request-scoped egress. */
@@ -127,6 +137,8 @@ export type ModelSource = Readonly<{
       sessionId: string;
       /** Exact accepted work; absent for selection-only reads. */
       commandId?: string;
+      /** Present for a run: where this door records what it sends. */
+      calls?: RunModelCalls;
       preference: ModelPreference | null;
       signal: AbortSignal;
     }>,

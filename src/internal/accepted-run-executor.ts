@@ -4,6 +4,7 @@ import {
   type WatchdogRunningJob,
 } from "@fungi.computer/watchdog";
 import { Mycelium } from "@fungi.computer/mycelium";
+import { retriesSpentByRestarts } from "@fungi.computer/mule/effect";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
@@ -34,15 +35,19 @@ import {
   isCompactCommand,
   loadAcceptedRun,
   readExtensionAdmissionOrigin,
+  recordRunStart,
   recordWorkSettlement,
+  restartedTooOften,
+  uncountRunStart,
   type RunContract,
 } from "./woodstock/index.js";
 
-/** Bounded process-loss recovery for every accepted Agent turn. */
-export const agentTurnRecovery = Object.freeze({
-  maxRecoveries: 2,
-  windowMs: 60_000,
-});
+/**
+ * The most restarts after a crash that one accepted run may ever take, whatever
+ * it stored in between. No window resets it. `recordRunStart` stops a run much sooner when
+ * it restarts without storing anything new.
+ */
+export const agentTurnRecovery = Object.freeze({ maxRecoveries: 10 });
 
 function runtimeFailure(message: string): ShiitakeError {
   return new ShiitakeError("runtime", "rejected", message);
@@ -54,6 +59,9 @@ function runtimeFailure(message: string): ShiitakeError {
  * Original provider causes stay in the server log only.
  */
 function failedDecision(error: ShiitakeError): WatchdogExecutionDecision {
+  // The person reads the restart sentence; the log keeps the error itself.
+  if (error.message === retriesSpentByRestarts)
+    return { kind: "failed", reason: restartedTooOften };
   const category = `${error.boundary}:${error.cause}`;
   const diagnostic =
     error instanceof ToolSetupError ||
@@ -96,14 +104,25 @@ export function executeAcceptedRun(
   extensions: ExtensionRuntime | undefined,
   custody: RunCustody,
 ) {
+  /** Set once this start is counted, so an orderly stop takes it back. */
+  let counted: string | undefined;
   return Effect.gen(function* () {
     publishOwnerObservation(options.store, job.queue);
     const payload = yield* Effect.try({
       try: () => decodeAgentJob(job),
       catch: () => runtimeFailure("Agent work payload is invalid"),
     });
+    // Counted before the chat is loaded, so a host that dies loading it counts.
+    const start = recordRunStart(
+      options.store,
+      payload.work.sessionId,
+      job.jobId,
+    );
+    counted = payload.work.sessionId;
     const prepared = yield* loadAcceptedRun(options.store, payload.work);
     if (prepared.ending !== undefined) return prepared.ending;
+    if (start === "stop")
+      return { kind: "failed" as const, reason: restartedTooOften };
     const incompatible = extensions?.incompatibleMigrations()[0];
     if (incompatible !== undefined) {
       yield* Effect.logError("shiitake_run_contract_changed").pipe(
@@ -247,6 +266,13 @@ export function executeAcceptedRun(
   }).pipe(
     Effect.catch((error) =>
       logRunFailed(job.jobId, error).pipe(Effect.as(failedDecision(error))),
+    ),
+    // Only a host that dies leaves a start counted: this one was stopped.
+    Effect.onInterrupt(() =>
+      Effect.sync(() => {
+        if (counted !== undefined)
+          uncountRunStart(options.store, counted, job.jobId);
+      }),
     ),
   );
 }

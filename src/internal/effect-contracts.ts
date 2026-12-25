@@ -20,6 +20,7 @@ import type {
 import type {
   GrantsDelivery,
   GrantsDeliveryResult,
+  RunModelCalls,
   ToolAccess,
 } from "./contracts.js";
 import type { Sandbox } from "@fungi.computer/mycelium/effect";
@@ -93,6 +94,7 @@ export type ModelSourceEffect = Readonly<{
     input: Readonly<{
       sessionId: string;
       commandId?: string;
+      calls?: RunModelCalls;
       preference: ModelPreference | null;
     }>,
   ) => Effect.Effect<ModelAcquisitionEffect, ShiitakeError>;

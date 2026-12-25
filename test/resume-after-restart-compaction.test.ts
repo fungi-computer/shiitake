@@ -52,21 +52,18 @@ for (const boundary of ["abnormal", "retry-abnormal"]) {
     }));
 }
 
-it("records exhaustion after an earlier compaction attempt terminal", () =>
+it("keeps the answer when its summary is cut off at every restart", () =>
   withDatabase(async (path) => {
     await killed(path, "crash-summary", "model-started");
     for (let recovery = 0; recovery < 2; recovery += 1)
       await killed(path, "crash-summary-resume", "model-started");
+    const snapshot = await finished(path);
     const requests = (await readFile(path + ".summary-requests", "utf8"))
       .trim()
       .split("\n");
     expect(requests).toHaveLength(3);
     expect(new Set(requests).size).toBe(1);
-    const snapshot = await finished(path);
-    expect(snapshot.terminals.at(-1)).toMatchObject({
-      outcome: "interrupted",
-      diagnostic: "Restart recovery budget exhausted (2 recoveries)",
-    });
+    expectOutcome(snapshot, "completed");
   }));
 
 it("places a summary pinned before a crash without paying for a second one", () =>

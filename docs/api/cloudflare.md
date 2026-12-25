@@ -558,6 +558,7 @@ type CloudflareShiitakeOptions = Readonly<{
   admission?: Readonly<{
     assertOpen: () => void;
   }>;
+  memory?: "isolate" | "machine";
   compaction?: CompactionOptions;
   observeTurn?: ShiitakeOptions["observeTurn"];
   redaction?: ShiitakeOptions["redaction"];
@@ -580,6 +581,7 @@ Cloudflare host inputs; the model owner resolves one frozen run selection.
 type CloudflareShiitake = ShiitakeOwnerAgent &
   Readonly<{
     readWorkMeta: (sessionId, commandId) => Promise<Json | undefined>;
+    readWriters: (sessionId) => Promise<readonly string[]>;
     busySync: () =>
       | Readonly<{
           kind: "session";

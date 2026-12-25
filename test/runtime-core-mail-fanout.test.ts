@@ -608,7 +608,7 @@ it("fans an exhausted disappeared child claim without fabricating output", async
       accepted.commandId,
     );
     fixture.owner.sql.exec(
-      "UPDATE watchdog_jobs SET state = 'running', claim_token = ?, recovery_count = 2 WHERE job_id = ?",
+      "UPDATE watchdog_jobs SET state = 'running', claim_token = ?, recovery_count = 10 WHERE job_id = ?",
       "disappeared-claim",
       workId,
     );
@@ -658,11 +658,12 @@ it("fans an exhausted disappeared child claim without fabricating output", async
         to: parent,
         from: child,
         content:
-          "The delegated work ended interrupted: Restart recovery budget exhausted (2 recoveries)",
+          "The delegated work ended interrupted: This run stopped because it kept restarting. Send your message again.",
         reply: {
           commandId: accepted.commandId,
           outcome: "interrupted",
-          diagnostic: "Restart recovery budget exhausted (2 recoveries)",
+          diagnostic:
+            "This run stopped because it kept restarting. Send your message again.",
         },
       }),
     ]);
@@ -1701,7 +1702,7 @@ it("a made-by Agent's own turn interrupted by a restart reports it to its maker"
     );
     // The service died mid-turn and its restart budget is spent.
     fixture.owner.sql.exec(
-      "UPDATE watchdog_jobs SET state = 'running', claim_token = ?, recovery_count = 2 WHERE job_id = ?",
+      "UPDATE watchdog_jobs SET state = 'running', claim_token = ?, recovery_count = 10 WHERE job_id = ?",
       "disappeared-claim",
       workId,
     );
@@ -1724,6 +1725,70 @@ it("a made-by Agent's own turn interrupted by a restart reports it to its maker"
     await Effect.runPromise(core?.agent.close ?? Effect.void);
     fixture.close();
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it("repairs a waiting message whose job was queued under an older restart limit", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const faux = fauxModel([]);
+  faux.setResponses([fauxAssistantMessage("Took the correction")]);
+  const { room } = mailRoom([]);
+  const runtime = manualRuntime();
+  const core = await Effect.runPromise(
+    openRuntimeCore(runtimeOptions(fixture.owner, runtime.runtime, faux), room),
+  );
+  try {
+    const accepted = await Effect.runPromise(
+      core.acceptMail(addressedMail("older-limit-1", "Inspect the process")),
+    );
+    const workId = requireAcceptedWorkId(
+      fixture.owner,
+      child.sessionId,
+      accepted.commandId,
+    );
+    fixture.owner.sql.exec(
+      "UPDATE watchdog_jobs SET state = 'running', claim_token = ?, recovery_count = 10 WHERE job_id = ?",
+      "disappeared-claim",
+      workId,
+    );
+    const session = toPromiseAgent(core.agent, "older-limit").session(
+      child.sessionId,
+    );
+    const steer = await session.command({
+      type: "prompt",
+      delivery: "steer",
+      requestId: "correction",
+      text: "Look at the other one",
+    });
+    const steerWork = requireAcceptedWorkId(
+      fixture.owner,
+      child.sessionId,
+      steer.commandId,
+    );
+    // The host stopped after queueing the message's job, under the old limit,
+    // and before the ended run's own settlement was finished.
+    fixture.owner.sql.exec(
+      `INSERT INTO watchdog_jobs
+         (job_id, queue_name, lane, priority, payload_json, recovery_max, recovery_window_ms,
+          not_before, state, outcome, claim_token, recovery_count, cancellation_id)
+       SELECT ?, queue_name, lane, priority,
+              replace(replace(payload_json, ?, ?), '"followUp"', '"steer"'),
+              2, 60000, 0, 'queued', NULL, NULL, 0, NULL
+         FROM watchdog_jobs WHERE job_id = ?`,
+      steerWork,
+      workId,
+      steerWork,
+      workId,
+    );
+    for (let tick = 0; tick < 4; tick += 1) await runtime.reconcile();
+    // The ended run settled and the waiting message ran as its own turn.
+    expect((await session.read()).terminals).toMatchObject([
+      { commandId: accepted.commandId, outcome: "interrupted" },
+      { commandId: steer.commandId, outcome: "completed" },
+    ]);
+  } finally {
+    await Effect.runPromise(core.agent.close);
+    fixture.close();
   }
 });
 

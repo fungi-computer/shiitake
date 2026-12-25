@@ -136,9 +136,36 @@ async function outgrownChat(
   };
 }
 
+it.each([
+  { why: "the provider typed an outage", cause: { code: "overloaded" } },
+  { why: "the chat is far below the window", cause: undefined },
+])("does not shorten on overflow words when $why", async ({ cause }) => {
+  let down = false;
+  const chat = await outgrownChat({
+    answerReply: () => {
+      if (!down) return fauxAssistantMessage("ok");
+      const reply = fauxAssistantMessage("", {
+        stopReason: "error",
+        errorMessage: "529 Overloaded: too many tokens",
+      });
+      if (cause !== undefined)
+        Object.assign(reply, { modelFailure: { provider: "faux", cause } });
+      return reply;
+    },
+  });
+  chat.state.summaries = "reply";
+  down = true;
+  await chat.say("outage", "Carry on.");
+  await chat.wake();
+  expect(chat.state.paid).toBe(0);
+  await chat.close();
+});
+
 it("stops automatic shortening for one message, whatever wakes it", async () => {
   const chat = await outgrownChat();
   chat.state.limitBytes = 700_000;
+  // Words alone shorten only a chat near the window the catalogue states.
+  chat.state.contextWindow = 500_000;
   await chat.say("first", "next");
   await chat.wake();
   for (let pass = 0; pass < 40; pass += 1) await chat.restart();

@@ -411,6 +411,9 @@ export const hostedAgentExtensionsGrant: ExtensionGrantV0 = {
 const maximumSections = 16;
 const maximumCached = 256;
 const sectionBytes = 8192;
+/** What one sandbox namespace carries; past it the whole run would be refused. */
+const maximumTools = 256;
+const maximumToolName = 128;
 const sectionName = /^[a-z][A-Za-z0-9_-]{0,63}$/u;
 
 /** One hosted extension a host attached to this Agent, as the host decided it. */
@@ -563,10 +566,7 @@ export function hostedAppExtensions<Attachment extends HostedAppAttachment>(
       return marker("failed");
     }
   };
-  const toolsOf = async (
-    attachment: Attachment,
-    run: RunIdentityV0,
-  ): Promise<(readonly [string, ReturnType<typeof remoteModule>])[]> => {
+  const toolsOf = async (attachment: Attachment, run: RunIdentityV0) => {
     const skipped = (outcome: string) => {
       ports.report({ kind: "tools_skipped", attachment, outcome });
       return [];
@@ -582,6 +582,14 @@ export function hostedAppExtensions<Attachment extends HostedAppAttachment>(
       const parsed = hostedToolsOutputSchema.safeParse(result.value);
       if (!parsed.success) return skipped("invalid");
       if (parsed.data.module === null) return [];
+      const paths = Object.keys(parsed.data.module.operations);
+      if (
+        paths.some(
+          (path) =>
+            `${attachment.bindingName}.${path}`.length > maximumToolName,
+        )
+      )
+        return skipped("tool_name_too_long");
       const child = remoteModule({
         id: `hosted-extension:${attachment.installationId}`,
         name: attachment.bindingName,
@@ -609,7 +617,7 @@ export function hostedAppExtensions<Attachment extends HostedAppAttachment>(
           return hostedCallOutputSchema.parse(called.value).value;
         },
       });
-      return [[attachment.bindingName, child] as const];
+      return [{ attachment, child, count: paths.length }];
     } catch (cause) {
       ports.report({ kind: "tools_failed", attachment, cause });
       return [];
@@ -658,8 +666,21 @@ export function hostedAppExtensions<Attachment extends HostedAppAttachment>(
           .filter((attachment) => attachment.level === "write")
           .map((attachment) => toolsOf(attachment, run)),
       );
-      const operations = Object.fromEntries(children.flat());
-      if (Object.keys(operations).length === 0) return null;
+      const operations: Record<string, ReturnType<typeof remoteModule>> = {};
+      let count = 0;
+      for (const tools of children.flat()) {
+        if (count + tools.count > maximumTools) {
+          ports.report({
+            kind: "tools_skipped",
+            attachment: tools.attachment,
+            outcome: "too_many_tools",
+          });
+          continue;
+        }
+        count += tools.count;
+        operations[tools.attachment.bindingName] = tools.child;
+      }
+      if (count === 0) return null;
       return Mycelium.module({
         id: hostedAgentExtensionsId,
         name: "extensions",

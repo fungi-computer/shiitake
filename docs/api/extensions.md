@@ -924,6 +924,7 @@ type SettledRunV0 = Readonly<{
   terminal: RunOutcomeV0 | "missing";
   toolCalls: number;
   refusedForCredit: boolean;
+  failureReason?: string;
   origin: RunOriginV0 | null;
 }>;
 ```

@@ -25,6 +25,10 @@ import {
   noExtensions,
 } from "./fixtures/native-sqlite-owner.fixture.js";
 
+/** A real picture: admission leaves out bytes nobody can read. */
+const onePixel =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
 /** A host's own metadata contract; Shiitake only checks values against it. */
 const HostMeta = Schema.Struct({
   author: Schema.Struct({ id: Schema.String, name: Schema.String }),
@@ -77,7 +81,7 @@ it("selects the newest own pending prompt beyond the oldest-first page, includin
         delivery: "followUp",
       });
     const images: SendOptions["images"] = [
-      { type: "image", data: "aGVsbG8=", mimeType: "image/png" },
+      { type: "image", data: onePixel, mimeType: "image/png" },
     ];
     const last = await session.send("newest", {
       requestId: "last",
@@ -527,7 +531,7 @@ it("returns admitted host metadata on a pending prompt before execution", async 
       requestId: "pending-meta",
       delivery: "followUp",
       text: "hello",
-      images: [{ type: "image", data: "aGk=", mimeType: "image/png" }],
+      images: [{ type: "image", data: onePixel, mimeType: "image/png" }],
     };
     const accepted = await agent
       .withMeta(ada)

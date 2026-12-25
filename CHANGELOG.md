@@ -1,5 +1,59 @@
 # @fungi.computer/shiitake
 
+## 0.31.1
+
+### Patch Changes
+
+- Changes since 0.31.0:
+
+  - fix(hub): plain words for failures and styled pages where a person lands
+  - fix(shiitake): say a run kept restarting when restarts used up its model
+    retries
+  - fix(shiitake): wait for a stopped attempt's own credit hold instead of
+    refusing
+  - fix(shiitake): keep an upgrade and an orderly stop from ending or stalling a
+    run
+  - fix(shiitake): let a stuck picture chat go on and end runs that keep
+    restarting
+  - fix(agents): let go of a long run's older pictures in an isolate
+  - fix(shiitake): do not shorten a chat on overflow words alone
+  - fix(loop): retry a refused tick and say why a tick failed
+  - fix(agents): bound loaded pictures only where an isolate limits memory
+  - fix(agents): bound the picture bytes a session read loads
+  - fix(hub): keep a member's page from an agent others write to
+  - fix(mycelium): parse log facts with a schema and keep caught causes
+  - fix(mycelium): keep failure words and keys out of operator logs
+  - fix(agent): keep the cause when tools can't load
+  - fix(readmes): commands that work and claims that are true
+  - fix(hub): give hosted agents their pictures, cloud browser and app tools
+  - perf(shiitake): skip a delivery that a newer copy already covers
+  - fix(mule): name the Model keys page when a provider rejects a key
+  - fix(package-docs): use a whole first sentence as a search title
+  - fix(settings): name settings pages as the sidebar does
+  - fix(shiitake): use the current Pi version in the README
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.52.0
+  - @fungi.computer/cairn@0.1.3
+  - @fungi.computer/carrier@0.5.5
+  - @fungi.computer/knapsack@0.6.9
+  - @fungi.computer/mule@0.7.0
+  - @fungi.computer/mycelium@0.6.40
+  - @fungi.computer/seam@0.2.34
+  - @fungi.computer/session-wire@0.1.1
+  - @fungi.computer/veil@0.16.0
+  - @fungi.computer/watchdog@0.5.1
+  - @fungi.computer/bird-dog@0.3.31
+
 ## 0.31.0
 
 ### Minor Changes

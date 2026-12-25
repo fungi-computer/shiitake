@@ -118,6 +118,8 @@ const stopAtExhaustion =
   mode === "crash-exhausted-decision-zero" ||
   mode === "crash-exhausted-decision-one";
 let interceptRetryCommit = false;
+/** Stop while the run is loading its chat, once it has started. */
+let interceptLoad = false;
 // Stop right after a finished summary is pinned, before its placement.
 const stopAtPinnedSummary = mode === "crash-pinned";
 const store =
@@ -177,7 +179,26 @@ const store =
           return result;
         },
       }
-    : fixture.owner;
+    : mode === "crash-load"
+      ? {
+          ...fixture.owner,
+          sql: {
+            ...fixture.owner.sql,
+            exec: (
+              ...input: Parameters<typeof fixture.owner.sql.exec>
+            ): ReturnType<typeof fixture.owner.sql.exec> => {
+              if (
+                interceptLoad &&
+                input[0].includes("FROM session_command_admissions")
+              ) {
+                process.send?.("loading");
+                signalSelf("SIGSTOP");
+              }
+              return fixture.owner.sql.exec(...input);
+            },
+          },
+        }
+      : fixture.owner;
 if (mode === "finish-completion")
   fixture.owner.sql.exec("DROP TRIGGER refuse_completion");
 const runtime = createCompatibilityRuntimeHost();
@@ -331,6 +352,14 @@ if (mode === "fail-context")
       errorMessage: "400 Bad Request",
     }),
   ]);
+if (mode === "finish-hold")
+  faux.setResponses([
+    fauxAssistantMessage("", {
+      stopReason: "error",
+      errorMessage: "credit_on_hold",
+    }),
+    fauxAssistantMessage("verified recovered context"),
+  ]);
 if (mode === "finish-history")
   faux.setResponses([
     (context) => {
@@ -440,9 +469,28 @@ const agent = await makeAgent({
       if (mode === "paused")
         throw new Error("Host model acquisition is paused");
       const acquired = await dependencies.model.acquire();
+      // A start after "crash-hold" waits for the call that start left.
+      const leftBefore = request.calls?.unread ?? [];
+      let waiting = mode === "finish-hold";
       return {
         ...acquired,
         model: faux.model,
+        notSent: (message) =>
+          message.errorMessage === "credit_on_hold"
+            ? "credit_on_hold"
+            : undefined,
+        leftCalls: {
+          longestMs: 1_500_000,
+          mayHoldCredit: () => waiting,
+          settled: () => {
+            for (const { requestId } of leftBefore) {
+              appendFileSync(databasePath + ".waited", requestId + "\n");
+              request.calls?.ended(requestId);
+            }
+            waiting = false;
+            return Promise.resolve();
+          },
+        },
         retryable: () =>
           mode === "crash-exhausted-after-retry" ||
           mode === "crash-retry" ||
@@ -516,7 +564,18 @@ const agent = await makeAgent({
             markStarted();
             return new Promise<never>(() => undefined);
           }
+          if (mode === "crash-hold") request.calls?.sending("held-call");
+          if (mode === "stop-model") {
+            markStarted();
+            const signal = options?.signal;
+            return new Promise<never>((_, reject) => {
+              signal?.addEventListener("abort", () => {
+                reject(new Error("The model call was stopped"));
+              });
+            });
+          }
           if (
+            mode === "crash-hold" ||
             mode === "crash-model" ||
             mode === "crash-exhausted-initial" ||
             (mode === "crash-exhausted-after-retry" && requests === 2) ||
@@ -539,7 +598,11 @@ if (mode === "crash-completion")
   fixture.owner.sql.exec(
     "CREATE TRIGGER refuse_completion BEFORE UPDATE OF state ON watchdog_jobs WHEN NEW.state = 'settled' BEGIN SELECT RAISE(ABORT, 'projection unavailable'); END",
   );
-if (mode?.startsWith("crash-") || mode === "cancel-mid-tool")
+if (
+  mode?.startsWith("crash-") ||
+  mode === "stop-model" ||
+  mode === "cancel-mid-tool"
+)
   await agent.session("restart").command({
     type: "prompt",
     delivery: "followUp",
@@ -565,7 +628,16 @@ if (mode === "cancel") {
   await agent.session("restart").cancel({ commandId });
 }
 interceptRetryCommit = mode === "crash-retry-decision" || stopAtExhaustion;
+interceptLoad = mode === "crash-load";
 const running = runtime.runNext();
+if (mode === "stop-model") {
+  // An orderly stop: the host closes while the model is answering.
+  await started;
+  await agent.close();
+  await Promise.allSettled([running]);
+  process.send?.("stopped");
+  await new Promise<never>(() => undefined);
+}
 // Cancel while the tool is still executing, then ask for the next turn.
 if (mode === "cancel-mid-tool") {
   await toolStarted;

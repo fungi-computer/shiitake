@@ -401,7 +401,7 @@ it("keeps a replacement slot and its alarm when an expired host pass finishes la
     await agent.wake();
     await agent.alarm();
     await vi.advanceTimersByTimeAsync(1);
-    expect(lateCommit).toMatchObject({ code: "turn_lease_lost" });
+    expect(lateCommit).toBeInstanceOf(TurnLeaseLost);
     expect(runs).toBe(2);
     expect(laterModules).toBe(0);
     expect(
