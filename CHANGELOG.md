@@ -1,5 +1,12 @@
 # @fungi.computer/shiitake
 
+## 0.31.3
+
+### Patch Changes
+
+- Updated dependencies
+  - @fungi.computer/veil@0.16.1
+
 ## 0.31.2
 
 ### Patch Changes
