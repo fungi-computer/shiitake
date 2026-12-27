@@ -119,7 +119,10 @@ export function executeAcceptedRun(
       job.jobId,
     );
     counted = payload.work.sessionId;
-    const prepared = yield* loadAcceptedRun(options.store, payload.work);
+    const prepared = yield* loadAcceptedRun(options.store, {
+      ...payload.work,
+      agentLine: options.meta?.agentLine,
+    });
     if (prepared.ending !== undefined) return prepared.ending;
     if (start === "stop")
       return { kind: "failed" as const, reason: restartedTooOften };

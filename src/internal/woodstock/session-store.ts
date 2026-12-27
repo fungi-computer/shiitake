@@ -49,6 +49,8 @@ import {
   commandContextMessage,
   lateResultContextMessage,
   operatorContextMessage,
+  agentSpokeFirstMessage,
+  type AgentLinePolicy,
   promptCommand,
   type CompactionTrigger,
   type OperatorSessionEntry,
@@ -610,6 +612,7 @@ export type SessionQueueHead =
 export type PrepareSessionRunInput = Readonly<{
   sessionId: string;
   commandFactId: string;
+  agentLine?: AgentLinePolicy;
 }>;
 
 export type PreparedSessionRun = Readonly<{
@@ -4328,6 +4331,7 @@ export function withdrawnWorkIds(
 export function buildSessionContext(
   path: readonly StoredSessionRow[],
   activeWorkId?: string,
+  agentLine?: AgentLinePolicy,
 ): readonly ModelMessage[] {
   const withdrawn = withdrawnWorkIds(path);
   let compaction: StoredSessionRow | undefined;
@@ -4353,12 +4357,15 @@ export function buildSessionContext(
     if (prompt !== undefined && !withdrawn.has(prompt.workId))
       messages.push(commandContextMessage(prompt));
     if (row.entry.kind === "operator")
-      messages.push(operatorContextMessage(row.entry));
+      messages.push(operatorContextMessage(row.entry, agentLine));
     if (row.entry.kind === "message" && visible.has(row.id))
       messages.push(row.entry.value);
     if (row.entry.kind === "tool_late_result" && visible.has(row.id))
       messages.push(lateResultContextMessage(row.entry));
   }
+  const first = messages[0];
+  if (first?.role === "assistant")
+    messages.unshift(agentSpokeFirstMessage(first.timestamp));
   return Object.freeze(messages);
 }
 
@@ -4435,7 +4442,11 @@ export function prepareSessionRun(
         input.sessionId,
         command.id,
       ),
-      messages: buildSessionContext(continuedPath, command.entry.workId),
+      messages: buildSessionContext(
+        continuedPath,
+        command.entry.workId,
+        input.agentLine,
+      ),
       path: continuedPath,
       entryDelivery,
       resume: recoverAssistantTurn(work),

@@ -54,6 +54,7 @@ import {
   type LiveRetryEvent,
   entryCodec,
   type OutputKind,
+  type AgentLinePolicy,
   type PersistableSessionEntry,
   type StoredSessionEntry,
 } from "./session-entry.js";
@@ -374,12 +375,17 @@ export function forkSession(
 /** Load the exact retained lineage ending at one accepted command. */
 export function loadAcceptedRun(
   owner: SqliteOwner,
-  input: Readonly<{ sessionId: string; commandFactId: string }>,
+  input: Readonly<{
+    sessionId: string;
+    commandFactId: string;
+    agentLine?: AgentLinePolicy;
+  }>,
 ): Effect.Effect<PreparedSessionRun, ShiitakeError> {
   return storeEffect(() => {
     const prepared = prepareSessionRun(owner, {
       sessionId: decodeClientSessionId(input.sessionId),
       commandFactId: input.commandFactId,
+      agentLine: input.agentLine,
     });
     if (prepared.entryDelivery === "new")
       publishOwnerObservation(owner, input.sessionId);
@@ -879,6 +885,7 @@ export type ExtensionAdmissionOrigin = Readonly<{
 export type SettledRunFacts = Readonly<{
   toolCalls: number;
   refusedForCredit: boolean;
+  asksPerson: boolean;
   /** Latest run or work terminal recorded for the work, if any. */
   terminal: "completed" | "failed" | "cancelled" | "interrupted" | "missing";
   origin: ExtensionAdmissionOrigin;
@@ -904,6 +911,15 @@ export function readExtensionAdmissionOrigin(
         correlation: admission.origin.correlation,
       })
     : null;
+}
+
+/** Words that are not the writer's own: links, code and quotations. */
+const notOwnWords =
+  /https?:\/\/\S+|```[\s\S]*?```|`[^`\n]*`|"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’/gu;
+
+/** Whether a reply asks its reader something in the writer's own words. */
+export function asksReader(text: string): boolean {
+  return /[?？؟]/u.test(text.replace(notOwnWords, ""));
 }
 
 /** Read the terminal and admission origin of one settled accepted command. */
@@ -942,6 +958,12 @@ export function readSettledRunFacts(
     .at(-1);
   return Object.freeze({
     refusedForCredit: reply?.modelFailure?.cause.code === "insufficient_credit",
+    asksPerson: asksReader(
+      (reply?.content ?? [])
+        .filter((part) => part.type === "text")
+        .map((part) => part.text)
+        .join(""),
+    ),
     terminal:
       terminal?.kind === "run_terminal" || terminal?.kind === "work_terminal"
         ? terminal.outcome

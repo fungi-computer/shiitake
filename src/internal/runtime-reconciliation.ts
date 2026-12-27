@@ -378,6 +378,7 @@ function settledRun(
         terminal: "missing" as const,
         toolCalls: 0,
         refusedForCredit: false,
+        asksPerson: false,
         origin: readExtensionAdmissionOrigin(
           store,
           payload.work.sessionId,
@@ -399,6 +400,7 @@ function settledRun(
     terminal: facts.terminal,
     toolCalls: facts.toolCalls,
     refusedForCredit: facts.refusedForCredit,
+    asksPerson: facts.asksPerson,
     origin:
       facts.origin === null
         ? null

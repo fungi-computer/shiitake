@@ -11,6 +11,7 @@ import type {
   ExtensionStateError,
   ExtensionTx,
 } from "../extensions.js";
+import type { InputSource } from "../input-source.js";
 import { type CommandsV0 } from "@fungi.computer/session-wire/extension-contract";
 import {
   type ExtensionCommandCallerV0,
@@ -29,6 +30,7 @@ export type RegisteredExtensionCommandV0 = (
     sessionId: string | null;
     input: Json;
     caller?: ExtensionCommandCallerV0;
+    inputSource?: InputSource;
   }>,
 ) => Result.Result<
   ExtensionPreparationV0<
@@ -42,6 +44,7 @@ type CommandCall<Scope extends keyof CommandSessionIdsV0, Input> = Readonly<{
   sessionId: CommandSessionIdsV0[Scope];
   input: Input;
   caller?: ExtensionCommandCallerV0;
+  inputSource?: InputSource;
 }>;
 
 type SessionSchemas = {
@@ -98,10 +101,13 @@ function bindCommand<
   return (frame) =>
     Result.flatMap(decodeSession(frame.sessionId), (sessionId) =>
       Result.map(decodeInput(frame.input), (input) => {
-        const call =
-          frame.caller === undefined
-            ? { sessionId, input }
-            : { sessionId, input, caller: frame.caller };
+        const call = Object.assign(
+          { sessionId, input },
+          frame.caller === undefined ? {} : { caller: frame.caller },
+          frame.inputSource === undefined
+            ? {}
+            : { inputSource: frame.inputSource },
+        );
         return "prepare" in handler
           ? Effect.suspend(() => handler.prepare(call)).pipe(
               Effect.map(encodeBody),

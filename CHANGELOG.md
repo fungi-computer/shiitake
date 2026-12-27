@@ -1,5 +1,33 @@
 # @fungi.computer/shiitake
 
+## 0.33.0
+
+### Minor Changes
+
+- Changes since 0.32.0:
+
+  - fix(shiitake): count a card answer as a person's only when a person sent it
+  - fix(shiitake): read full-width and Arabic question marks as asking
+  - fix(shiitake): carry setup on when a turn stops part way
+  - fix(billing): bill the Cloudflare models at their listed prices
+  - feat(hub): offer GLM-5.3, Qwen3.8 27B, Gemma 4 and gpt-oss-120b
+  - feat(fungi): offer Kimi K3.1 Pro and MiniMax M4
+  - feat(shiitake): let a host open a conversation as the Agent
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.55.0
+  - @fungi.computer/gills@0.4.3
+  - @fungi.computer/knapsack@0.6.14
+  - @fungi.computer/session-wire@0.2.0
+  - @fungi.computer/veil@0.17.0
+  - @fungi.computer/mycelium@0.6.41
+
 ## 0.32.0
 
 ### Minor Changes

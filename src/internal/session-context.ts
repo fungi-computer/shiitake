@@ -47,7 +47,11 @@ function settledContextTokens(
     contextPathReaders.set(options, read);
   }
   const path = read(sessionId);
-  const messages = buildSessionContext(path);
+  const messages = buildSessionContext(
+    path,
+    undefined,
+    options.meta?.agentLine,
+  );
   return messages.length === 0 ? null : estimateContextTokens(messages).tokens;
 }
 

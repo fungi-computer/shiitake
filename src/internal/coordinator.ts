@@ -727,6 +727,7 @@ export function openCoordinator(
                   command,
                   input,
                   caller,
+                  inputSource,
                 ),
               ),
             ),

@@ -11,7 +11,10 @@ import {
 } from "@fungi.computer/session-wire/messages";
 
 import { CompactionInstructionsSchema } from "@fungi.computer/session-wire/client-boundary";
-import { HostMetaSchema } from "@fungi.computer/session-wire/host-meta";
+import {
+  HostMetaSchema,
+  type HostMetaOptions,
+} from "@fungi.computer/session-wire/host-meta";
 import type { ModelMessage } from "@fungi.computer/session-wire";
 import { userContextMessage, VerifiedAgentReplySchema } from "./agent-reply.js";
 import { SandboxFailureEventSchema } from "@fungi.computer/mycelium/sandbox-failure-event";
@@ -20,6 +23,7 @@ import {
   lateToolResultMessage,
   type JsonValue,
   type MuleIdentity,
+  type AssistantMessage,
   type UserMessage,
 } from "@fungi.computer/mule/effect";
 import * as Schema from "effect/Schema";
@@ -571,13 +575,20 @@ export type OperatorSessionEntry = Extract<
   { kind: "operator" }
 >;
 
+/** Which operator lines the host says are the Agent's own words. */
+export type AgentLinePolicy = HostMetaOptions["agentLine"];
+
 /**
- * What a later model run sees of an operator line: always a user-role note,
- * so a human's words are never presented as the model's own output.
+ * What a later model run sees of an operator line: a user-role note, so a
+ * human's words are never presented as the model's own output. Only a line the
+ * host names as the Agent's own is an assistant turn.
  */
 export function operatorContextMessage(
   entry: OperatorSessionEntry,
-): UserMessage {
+  agentLine: AgentLinePolicy,
+): UserMessage | AssistantMessage {
+  if (entry.author === "operator" && agentLine?.(entry.meta) === true)
+    return operatorAssistantMessage(entry);
   return userContextMessage(
     entry.author === "party"
       ? entry.message
@@ -587,6 +598,19 @@ export function operatorContextMessage(
           timestamp: entry.message.timestamp,
         },
   );
+}
+
+/**
+ * Several providers refuse a transcript that opens with an assistant turn, so
+ * one that would is told how the conversation began.
+ */
+export function agentSpokeFirstMessage(timestamp: number): UserMessage {
+  return userContextMessage({
+    role: "user",
+    content:
+      "[The person opened this conversation. You spoke first; their reply follows.]",
+    timestamp,
+  });
 }
 
 /**
@@ -604,7 +628,14 @@ export function commandContextMessage(entry: PromptCommandEntry): UserMessage {
 export function operatorClientMessage(
   entry: OperatorSessionEntry,
 ): ModelMessage {
-  if (entry.author === "party") return entry.message;
+  return entry.author === "party"
+    ? entry.message
+    : operatorAssistantMessage(entry);
+}
+
+function operatorAssistantMessage(
+  entry: OperatorSessionEntry,
+): AssistantMessage {
   const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
   return {
     role: "assistant",

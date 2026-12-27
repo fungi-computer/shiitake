@@ -1,6 +1,8 @@
 import { fauxModel } from "@fungi.computer/mule/testing";
 import type { Context } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
+import * as Equal from "effect/Equal";
+import * as Schema from "effect/Schema";
 import { expect, it } from "vitest";
 import { requestMessages } from "./fixtures/model-context.js";
 
@@ -226,6 +228,87 @@ it("refuses an operator line while a run is queued and serves it over HTTP", asy
     });
   } finally {
     await client.close();
+    await agent.close();
+    fixture.close();
+  }
+});
+
+it("gives the model a line the host names as the Agent's own as its earlier turn, after a user turn", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const runtime = createCompatibilityRuntimeHost();
+  const contexts: Context[] = [];
+  const own = { author: { id: "agent_self" }, line: "own" };
+  const agent = await Shiitake.make({
+    ...compatibilityRunDependencies(),
+    meta: {
+      schema: Schema.Json,
+      agentLine: (meta) => Equal.equals(meta, own),
+    },
+    model: {
+      acquire: () => {
+        const faux = fauxModel([]);
+        faux.setResponses([fauxAssistantMessage("A birthday card, then.")]);
+        return Promise.resolve({
+          model: faux.model,
+          retryable: () => false,
+          stream: (model, context, options) => {
+            contexts.push({ ...context, messages: [...context.messages] });
+            return faux.stream(model, context, options);
+          },
+          release: () => Promise.resolve(),
+        });
+      },
+    },
+    store: fixture.owner,
+    runtime: runtime.runtime,
+  });
+  try {
+    const sessionId = await agent.createSession("opened");
+    const opener = {
+      type: "operator" as const,
+      requestId: "opener",
+      author: "operator" as const,
+      text: "What would you like to make first?",
+    };
+    await agent.withMeta(own).session(sessionId).command(opener);
+    // Another person's line in the same chat stays a note, never model output.
+    await agent
+      .withMeta({ author: { id: "user_sam" } })
+      .session(sessionId)
+      .command({ ...opener, requestId: "sam", text: "Sam here." });
+    expect(contexts).toEqual([]);
+    const opened = await agent.session(sessionId).read();
+    expect(opened.messages[0]?.value).toMatchObject({
+      role: "assistant",
+      content: [{ type: "text", text: opener.text }],
+    });
+    expect(opened.terminals).toEqual([]);
+
+    await agent.session(sessionId).command({
+      type: "prompt",
+      requestId: "reply",
+      text: "Something for my sister",
+      delivery: "followUp",
+    });
+    await runtime.runNext();
+    expect(requestMessages(contexts[0])).toMatchObject([
+      {
+        role: "user",
+        content:
+          "[The person opened this conversation. You spoke first; their reply follows.]",
+      },
+      { role: "assistant", content: [{ type: "text", text: opener.text }] },
+      {
+        role: "user",
+        content:
+          "[A human operator replied to the user on your behalf]\nSam here.",
+      },
+      { role: "user", content: "Something for my sister" },
+    ]);
+    // The conversation is named after what the person asked for.
+    const { sessions } = await agent.listSessions();
+    expect(sessions[0]).toMatchObject({ title: "Something for my sister" });
+  } finally {
     await agent.close();
     fixture.close();
   }

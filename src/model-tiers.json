@@ -95,7 +95,8 @@
     "k3-256k": "giga"
   },
   "moonshotai": {
-    "kimi-k3": "giga"
+    "kimi-k3": "giga",
+    "kimi-k3.1-pro": "giga"
   },
   "moonshotai-cn": {
     "kimi-k3": "giga"
@@ -219,5 +220,11 @@
     "openai/gpt-6.2-sol-fast": "giga",
     "openai/gpt-6.3-astra": "ultra",
     "openai/gpt-6.3-astra-fast": "ultra"
+  },
+  "cloudflare-workers-ai": {
+    "@cf/zai-org/glm-5.3": "light",
+    "@cf/qwen/qwen3.8-27b": "light",
+    "@cf/google/gemma-4-26b-a4b-it": "light",
+    "@cf/openai/gpt-oss-120b": "light"
   }
 }

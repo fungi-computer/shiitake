@@ -3,6 +3,7 @@ import type {
   ExtensionCommandCallerV0,
 } from "@fungi.computer/session-wire/extensions";
 
+import type { InputSource } from "./input-source.js";
 import type { FileTool } from "@fungi.computer/knapsack";
 import type {
   AttentionItem,
@@ -334,6 +335,8 @@ export type SettledRunV0 = Readonly<{
   toolCalls: number;
   /** The model call that ended this work was refused for lack of credit. */
   refusedForCredit: boolean;
+  /** The final reply asks its reader something, outside any quoted words. */
+  asksPerson: boolean;
   /**
    * Why a `failed` run failed, in words for a person. It never holds provider
    * text; a cause with no words is named as an internal error with its ref.
@@ -430,6 +433,11 @@ export type CommandHandlersV0<C extends CommandsV0> = {
           input: C[K]["input"]["Type"];
           /** Present only when the owning in-process host authenticates a caller. */
           caller?: ExtensionCommandCallerV0;
+          /**
+           * The host's attested source of a Session command; absent for an
+           * Agent-scoped one. Only "person" is a person.
+           */
+          inputSource?: InputSource;
         }>,
       ) =>
         | C[K]["output"]["Type"]
@@ -448,6 +456,11 @@ export type CommandHandlersV0<C extends CommandsV0> = {
             input: C[K]["input"]["Type"];
             /** Present only when the owning in-process host authenticates a caller. */
             caller?: ExtensionCommandCallerV0;
+            /**
+             * The host's attested source of a Session command; absent for an
+             * Agent-scoped one. Only "person" is a person.
+             */
+            inputSource?: InputSource;
           }>,
         ) => ExtensionPreparationV0<
           C[K]["output"]["Type"],

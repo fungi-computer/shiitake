@@ -152,11 +152,14 @@ function lookup<T>(
 const tiers = new Map(
   Object.entries(
     z
-      .record(z.string(), z.record(z.string(), z.enum(["giga", "ultra"])))
+      .record(
+        z.string(),
+        z.record(z.string(), z.enum(["light", "giga", "ultra"])),
+      )
       .parse(rawTiers),
   ).map(([provider, models]) => [provider, new Map(Object.entries(models))]),
 );
-const namedLevels = { giga: 3, ultra: 4 } as const;
+const namedLevels = { light: 1, giga: 3, ultra: 4 } as const;
 
 /** A catalog entry with its identity and the optional facts a sort reads. */
 export type RankedModel = Readonly<{
@@ -174,8 +177,9 @@ function address(
   const slash = model.upstream?.indexOf("/") ?? -1;
   if (model.upstream === undefined || slash <= 0)
     return [model.providerId, model.id];
+  // AI Gateway's names for some models are not Pi's.
+  if (model.upstream === "minimax/m4") return ["minimax", "MiniMax-M4"];
   const provider = model.upstream.slice(0, slash);
-  // AI Gateway's name for Cloudflare's own models is not Pi's.
   return [
     provider === "workers-ai" ? "cloudflare-workers-ai" : provider,
     model.upstream.slice(slash + 1),

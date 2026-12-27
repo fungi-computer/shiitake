@@ -924,6 +924,7 @@ type SettledRunV0 = Readonly<{
   terminal: RunOutcomeV0 | "missing";
   toolCalls: number;
   refusedForCredit: boolean;
+  asksPerson: boolean;
   failureReason?: string;
   origin: RunOriginV0 | null;
 }>;
@@ -1088,6 +1089,7 @@ type CommandHandlersV0<C> = {
           sessionId: CommandSessionIdsV0[C[K]["scope"]];
           input: C[K]["input"]["Type"];
           caller?: ExtensionCommandCallerV0;
+          inputSource?: InputSource;
         }>,
       ) =>
         | C[K]["output"]["Type"]
@@ -1102,6 +1104,7 @@ type CommandHandlersV0<C> = {
             sessionId: CommandSessionIdsV0[C[K]["scope"]];
             input: C[K]["input"]["Type"];
             caller?: ExtensionCommandCallerV0;
+            inputSource?: InputSource;
           }>,
         ) => ExtensionPreparationV0<
           C[K]["output"]["Type"],
@@ -1671,9 +1674,9 @@ Parsed input retains its typed preparation and atomic body.
 
 #### Parameters
 
-| Parameter | Type                                                                                                         |
-| --------- | ------------------------------------------------------------------------------------------------------------ |
-| `frame`   | `Readonly`\<\{ `sessionId`: `string` \| `null`; `input`: `Json`; `caller?`: `ExtensionCommandCallerV0`; \}\> |
+| Parameter | Type                                                                                                                                                                |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `frame`   | `Readonly`\<\{ `sessionId`: `string` \| `null`; `input`: `Json`; `caller?`: `ExtensionCommandCallerV0`; `inputSource?`: [`InputSource`](index.md#inputsource); \}\> |
 
 #### Returns
 

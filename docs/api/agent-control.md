@@ -291,8 +291,8 @@ const escalateOutput: ZodDiscriminatedUnion<
       {
         status: ZodLiteral<"escalated">;
         to: ZodEnum<{
-          agent: "agent";
           person: "person";
+          agent: "agent";
         }>;
         waitingOn: ZodExactOptional<
           ZodObject<

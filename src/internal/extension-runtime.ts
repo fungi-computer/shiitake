@@ -226,6 +226,7 @@ export type ExtensionRuntime = Readonly<{
     command: string,
     input: Json,
     caller?: import("@fungi.computer/session-wire/extensions").ExtensionCommandCallerV0,
+    inputSource?: import("../input-source.js").InputSource,
   ) => Effect.Effect<Json, ShiitakeError>;
   list: () => readonly ExtensionStatusV0[];
   resume: (id: string) => Effect.Effect<ExtensionStatusV0, ShiitakeError>;
@@ -2105,7 +2106,7 @@ export function openExtensionRuntime(
         }
         return Object.freeze(slots);
       },
-      call: (target, extensionId, command, raw, caller) =>
+      call: (target, extensionId, command, raw, caller, inputSource) =>
         Effect.gen(function* () {
           const member = members.get(extensionId);
           if (member?.admitted.grants.has("commands") !== true)
@@ -2176,10 +2177,13 @@ export function openExtensionRuntime(
               ),
             );
           }
-          const prepared =
-            caller === undefined
-              ? handler({ sessionId, input: raw })
-              : handler({ sessionId, input: raw, caller });
+          const prepared = handler(
+            Object.assign(
+              { sessionId, input: raw },
+              caller === undefined ? {} : { caller },
+              inputSource === undefined ? {} : { inputSource },
+            ),
+          );
           if (prepared._tag === "Failure")
             return yield* Effect.fail(
               new ShiitakeError(

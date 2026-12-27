@@ -321,3 +321,14 @@ it("reads a Cloudflare model's facts by the gateway's address for it", () => {
   expect(modelScore(deepseek)).toBe(39.6);
   expect(modelReleased(deepseek)).toBe("2026-12-14");
 });
+
+it("reads MiniMax M4's facts under the name its maker's catalog uses", () => {
+  const minimax = {
+    providerId: "@fungi",
+    id: "minimax",
+    name: "MiniMax M4",
+    upstream: "minimax/m4",
+  };
+  expect(modelScore(minimax)).toBe(43.4);
+  expect(modelReleased(minimax)).toBe("2026-12-03");
+});

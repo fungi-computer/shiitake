@@ -69,6 +69,7 @@ import {
   contextMessageIds,
   commandContextMessage,
   operatorContextMessage,
+  type AgentLinePolicy,
   placeCompactionTransition,
   appendCompactionCheckpointOwned,
   appendCompactionSelectionOwned,
@@ -127,6 +128,7 @@ export class CompactionCommitError extends ShiitakeError {
 function sourceEntries(
   path: readonly StoredSessionRow[],
   activeWorkId: string,
+  agentLine: AgentLinePolicy,
 ): CompactionSourceEntry[] {
   const visible = contextMessageIds(path, activeWorkId);
   const withdrawn = withdrawnWorkIds(path);
@@ -145,7 +147,7 @@ function sourceEntries(
       entries.push({
         id: row.id,
         kind: "message",
-        message: operatorContextMessage(row.entry),
+        message: operatorContextMessage(row.entry, agentLine),
       });
       continue;
     }
@@ -226,6 +228,8 @@ export type SessionCompactionInput = Readonly<{
   handoff?: CompactionHandoffV0 | undefined;
   /** This model's resolved budgets and the global automatic switch. */
   settings: CompactionSettings;
+  /** Which operator lines are the Agent's own words. */
+  agentLine?: AgentLinePolicy;
   path: readonly StoredSessionRow[];
   messages: readonly Message[];
   /** Finish the durable assistant/tool boundary before compacting it. */
@@ -259,6 +263,7 @@ type CommitInput = Pick<
   | "settings"
   | "cleanup"
   | "observeTurn"
+  | "agentLine"
 >;
 
 type CommitRequest = Readonly<{
@@ -273,6 +278,7 @@ function tokensAfterCompaction(
   expected: StoredSessionRow,
   entry: Extract<StoredSessionRow["entry"], { kind: "compaction" }>,
   workId: string,
+  agentLine: AgentLinePolicy,
 ): number {
   const boundary: StoredSessionRow = {
     ...expected,
@@ -282,15 +288,16 @@ function tokensAfterCompaction(
     timestamp: Date.now(),
     entry,
   };
-  return messageTokens([...path, boundary], workId);
+  return messageTokens([...path, boundary], workId, agentLine);
 }
 
 /** The chat's own size, without instructions and tools. */
 function messageTokens(
   path: readonly StoredSessionRow[],
   workId: string,
+  agentLine: AgentLinePolicy,
 ): number {
-  return buildSessionContext(path, workId).reduce(
+  return buildSessionContext(path, workId, agentLine).reduce(
     (sum, message) => sum + estimateMessageTokens(message),
     0,
   );
@@ -552,7 +559,7 @@ function recoverCheckpoint(
     seen < 0
       ? undefined
       : prepareCompaction(
-          sourceEntries(path.slice(0, seen + 1), input.workId),
+          sourceEntries(path.slice(0, seen + 1), input.workId, input.agentLine),
           pinnedSelection?.settings ?? input.settings,
           pinnedSelection,
         );
@@ -712,7 +719,7 @@ function commitCompactionEffect(
 ): Effect.Effect<CompactionContext | undefined, ShiitakeError> {
   return Effect.gen(function* () {
     const preparation = prepareCompaction(
-      sourceEntries(path, input.workId),
+      sourceEntries(path, input.workId, input.agentLine),
       input.settings,
     );
     if (preparation === undefined) return undefined;
@@ -845,6 +852,7 @@ function compactionRow(
       },
     },
     input.workId,
+    input.agentLine,
   );
   const row = {
     sessionId: input.sessionId,
@@ -852,7 +860,7 @@ function compactionRow(
     trigger: request.trigger,
     tokensAfter,
     shortened:
-      messageTokens(path, input.workId) - tokensAfter >=
+      messageTokens(path, input.workId, input.agentLine) - tokensAfter >=
       leastShortened(input.model.contextWindow),
     expectedLeafId: expected.id,
     workId: input.workId,
@@ -875,7 +883,7 @@ function rebuilt(
   const committedPath = [...path, committed];
   return {
     path: committedPath,
-    messages: buildSessionContext(committedPath, input.workId),
+    messages: buildSessionContext(committedPath, input.workId, input.agentLine),
   };
 }
 
@@ -1107,7 +1115,7 @@ function forkBackground(
 ): Effect.Effect<BackgroundSlot | undefined, ShiitakeError> {
   const tail = path.at(-1);
   const preparation = prepareCompaction(
-    sourceEntries(path, input.workId),
+    sourceEntries(path, input.workId, input.agentLine),
     input.settings,
   );
   if (
@@ -1746,6 +1754,7 @@ export function compactSession(
     | "notSent"
     | "cleanup"
     | "observeTurn"
+    | "agentLine"
     | "handoff"
     | "settings"
     | "path"
