@@ -1,3 +1,4 @@
+import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import { expect, it } from "vitest";
 import rawScores from "../src/model-scores.json" with { type: "json" };
 
@@ -6,12 +7,14 @@ import {
   laterAgentModelListSchema,
   costLevel,
   jobCost,
+  modelReleased,
   modelScore,
   modelScoreSource,
   modelSortOrder,
   modelSorts,
   publishedCost,
-  smartsLevel,
+  brainLevel,
+  brainNames,
   type RankedModel,
 } from "../src/model-list.js";
 
@@ -48,20 +51,82 @@ it("prices the typical job at 800k tokens in and 200k out", () => {
   expect(costLevel(undefined)).toBeUndefined();
 });
 
-it.each([
-  [0, 1],
-  [29.9, 1],
-  [30, 2],
-  [44.9, 2],
-  [45, 3],
-  [61.6, 3],
-] as const)("bands score %s as smarts level %s", (score, level) => {
-  expect(smartsLevel(score)).toBe(level);
+const hosted = (id: string, upstream: string) => ({
+  providerId: "@fungi",
+  id,
+  upstream,
 });
 
-it("shows no brain for a model the index does not list", () => {
-  expect(modelScore(unscored)).toBeUndefined();
-  expect(smartsLevel(modelScore(unscored))).toBeUndefined();
+it.each([
+  ["Luna", hosted("luna", "openai/gpt-6-luna"), "Full brain"],
+  ["hosted Sol", hosted("sol", "openai/gpt-6-sol"), "Giga brain"],
+  ["hosted Kimi K3", hosted("trip", "moonshotai/kimi-k3"), "Giga brain"],
+  [
+    "Sol by its reply address",
+    model("@fungi", "openai/gpt-6-sol"),
+    "Giga brain",
+  ],
+  ["Haiku", model("anthropic", "claude-haiku-5-5"), "Full brain"],
+  ["Sonnet", model("anthropic", "claude-sonnet-5-6"), "Giga brain"],
+  ["Opus", model("anthropic", "claude-opus-5-6"), "Giga brain"],
+  ["Opus 5, unscored", model("anthropic", "claude-opus-5"), "Giga brain"],
+  ["Fable", model("anthropic", "claude-fable-5-2"), "Ultra giga brain"],
+  ["Astra", model("openai", "gpt-6.3-astra"), "Ultra giga brain"],
+  ["the first Astra", model("openai", "gpt-6-astra"), "Ultra giga brain"],
+  ["below Luna", model("openrouter", "qwen/qwen4-35b-a3b"), "Light brain"],
+] as const)("gives %s its brain", (_case, entry, name) => {
+  const level = brainLevel(entry);
+  expect(level === undefined ? undefined : brainNames[level]).toBe(name);
+});
+
+it.each([
+  [unscored],
+  [model("my-server", "gpt-6.3-astra")],
+  [model("ollama", "llama3")],
+] as const)("shows no brain for the unknown model %o", (entry) => {
+  expect(brainLevel(entry)).toBeUndefined();
+});
+
+it("never gives ultra giga by score, however high", () => {
+  // Opus 5.6 scores above Fable 5.2 and Astra 6.3.
+  expect(modelScore(model("anthropic", "claude-opus-5-6"))).toBeGreaterThan(
+    modelScore(model("anthropic", "claude-fable-5-2")) ?? Infinity,
+  );
+  for (const [provider, models] of Object.entries(rawScores.scores))
+    for (const id of Object.keys(models))
+      if (brainLevel(model(provider, id)) === 4)
+        expect(id).toMatch(/fable|astra/iu);
+});
+
+it("names every Fable and Astra address in the pinned catalog ultra giga", () => {
+  const catalog = builtinProviders().flatMap((provider) =>
+    provider.getModels(),
+  );
+  const families = catalog.filter(({ name }) =>
+    /\b(?:Fable|Astra)\b/u.test(name),
+  );
+  expect(families.length).toBeGreaterThan(0);
+  expect(
+    families
+      .filter(({ provider, id }) => brainLevel(model(provider, id)) !== 4)
+      .map(({ provider, id }) => `${provider}/${id}`),
+  ).toEqual([]);
+});
+
+it("orders smartest by brain before score", () => {
+  const opus = model("anthropic", "claude-opus-5-6");
+  const fable = model("anthropic", "claude-fable-5-2");
+  const hostedSol = model("openai", "gpt-6-sol");
+  expect(
+    names("smartest", [luna, unscored, opus, hostedSol, fable, terra]),
+  ).toEqual([
+    "claude-fable-5-2",
+    "claude-opus-5-6",
+    "gpt-6.1-terra",
+    "gpt-6-sol",
+    "gpt-6-luna",
+    "gpt-4o",
+  ]);
 });
 
 it("keeps the public source and as-of date with the scores", () => {
@@ -238,4 +303,21 @@ it("keeps a long prompt's price out of the list, which older readers would refus
 
 it("retains the indexed release that has no published API address", () => {
   expect(rawScores.unrouted).toEqual({ "muse-wonder-full": 46.5 });
+});
+
+it("leads every order with the host's recommended models", () => {
+  const open = { ...mistral, name: "Open", recommended: true };
+  for (const sort of modelSorts)
+    expect(names(sort, [sol, luna, open, terra])[0]).toBe("mistral-large-4");
+});
+
+it("reads a Cloudflare model's facts by the gateway's address for it", () => {
+  const deepseek = {
+    providerId: "@fungi",
+    id: "deepseek",
+    name: "DeepSeek V4.1 Flash",
+    upstream: "workers-ai/@cf/deepseek-ai/deepseek-v4.1-flash-1214",
+  };
+  expect(modelScore(deepseek)).toBe(39.6);
+  expect(modelReleased(deepseek)).toBe("2026-12-14");
 });

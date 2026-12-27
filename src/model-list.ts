@@ -1,5 +1,6 @@
 import releases from "./model-releases.json" with { type: "json" };
 import rawScores from "./model-scores.json" with { type: "json" };
+import rawTiers from "./model-tiers.json" with { type: "json" };
 import { z } from "zod";
 import { reasoningLevels as modelReasoningLevels } from "@fungi.computer/session-wire/model-preference";
 
@@ -18,6 +19,10 @@ const entrySchema = z.strictObject({
   cost: costSchema.optional(),
   /** `provider/model` the entry is served from, when `id` is a product alias. */
   upstream: z.string().min(3).max(512).optional(),
+  /** The maker publishes the weights. */
+  open: z.boolean().optional(),
+  /** The host puts it first in every order. */
+  recommended: z.boolean().optional(),
 });
 export const agentModelListSchema = z.array(entrySchema).max(1024).readonly();
 
@@ -89,12 +94,7 @@ const dates = new Map(
   ]),
 );
 function release(provider: string, id: string) {
-  if (provider === "@fungi" || provider === "fungi") {
-    const slash = id.indexOf("/");
-    if (slash > 0)
-      return dates.get(id.slice(0, slash))?.get(id.slice(slash + 1)) ?? "";
-  }
-  return dates.get(provider)?.get(id) ?? "";
+  return lookup(dates, provider, id) ?? "";
 }
 
 /**
@@ -131,14 +131,32 @@ export const modelScoreSource = Object.freeze({
   asOf: scoreTable.asOf,
 });
 
-function score(provider: string, id: string): number | undefined {
+function lookup<T>(
+  table: ReadonlyMap<string, ReadonlyMap<string, T>>,
+  provider: string,
+  id: string,
+): T | undefined {
   if (provider === "@fungi" || provider === "fungi") {
     const slash = id.indexOf("/");
     if (slash > 0)
-      return scores.get(id.slice(0, slash))?.get(id.slice(slash + 1));
+      return table.get(id.slice(0, slash))?.get(id.slice(slash + 1));
   }
-  return scores.get(provider)?.get(id);
+  return table.get(provider)?.get(id);
 }
+
+/**
+ * Levels we name ourselves, by provider and exact model ID. The index cannot
+ * give them: it ranks some giga models above the ultra giga ones, and lists no
+ * score for others. Add each new Fable, Astra, Sol, Kimi K3 and Opus 5 address.
+ */
+const tiers = new Map(
+  Object.entries(
+    z
+      .record(z.string(), z.record(z.string(), z.enum(["giga", "ultra"])))
+      .parse(rawTiers),
+  ).map(([provider, models]) => [provider, new Map(Object.entries(models))]),
+);
+const namedLevels = { giga: 3, ultra: 4 } as const;
 
 /** A catalog entry with its identity and the optional facts a sort reads. */
 export type RankedModel = Readonly<{
@@ -147,18 +165,26 @@ export type RankedModel = Readonly<{
   name: string;
   cost?: Readonly<{ input: number; output: number }> | undefined;
   upstream?: string | undefined;
+  recommended?: boolean | undefined;
 }>;
 
-function address(model: RankedModel): [string, string] {
+function address(
+  model: Pick<RankedModel, "providerId" | "id" | "upstream">,
+): [string, string] {
   const slash = model.upstream?.indexOf("/") ?? -1;
-  return model.upstream !== undefined && slash > 0
-    ? [model.upstream.slice(0, slash), model.upstream.slice(slash + 1)]
-    : [model.providerId, model.id];
+  if (model.upstream === undefined || slash <= 0)
+    return [model.providerId, model.id];
+  const provider = model.upstream.slice(0, slash);
+  // AI Gateway's name for Cloudflare's own models is not Pi's.
+  return [
+    provider === "workers-ai" ? "cloudflare-workers-ai" : provider,
+    model.upstream.slice(slash + 1),
+  ];
 }
 
 /** Published benchmark score, or undefined when the index does not list the model. */
 export function modelScore(model: RankedModel): number | undefined {
-  return score(...address(model));
+  return lookup(scores, ...address(model));
 }
 
 /** Full ISO release date, or "" when none is published. */
@@ -192,19 +218,40 @@ export function jobCost(model: RankedModel): number | undefined {
   );
 }
 
-/** Mark levels: 1 is the least cost or smarts, 3 the most. */
-export type MarkLevel = 1 | 2 | 3;
+/** Cost levels: 1 is the least, 3 the most. */
+export type CostLevel = 1 | 2 | 3;
 
 /** Typical-job cost bands in USD: under $1, $1 up to $5, $5 or more. */
-export function costLevel(usd: number | undefined): MarkLevel | undefined {
+export function costLevel(usd: number | undefined): CostLevel | undefined {
   if (usd === undefined) return undefined;
   return usd < 1 ? 1 : usd < 5 ? 2 : 3;
 }
 
-/** Intelligence Index bands: under 30, 30 up to 45, 45 or more. */
-export function smartsLevel(value: number | undefined): MarkLevel | undefined {
+/** The brain a model wears: Light, Full, Giga or Ultra giga. */
+export type BrainLevel = 1 | 2 | 3 | 4;
+
+/** The name of each brain, for hover and screen readers. */
+export const brainNames = Object.freeze({
+  1: "Light brain",
+  2: "Full brain",
+  3: "Giga brain",
+  4: "Ultra giga brain",
+}) satisfies Readonly<Record<BrainLevel, string>>;
+
+/**
+ * A named level first; otherwise the Intelligence Index band: under 24.4
+ * (GPT-6 Luna) light, under 43 full, then giga. A score never gives ultra giga,
+ * and a model with neither a name nor a score has no brain.
+ */
+export function brainLevel(
+  model: Pick<RankedModel, "providerId" | "id" | "upstream">,
+): BrainLevel | undefined {
+  const [provider, id] = address(model);
+  const named = lookup(tiers, provider, id);
+  if (named !== undefined) return namedLevels[named];
+  const value = lookup(scores, provider, id);
   if (value === undefined) return undefined;
-  return value < 30 ? 1 : value < 45 ? 2 : 3;
+  return value < 24.4 ? 1 : value < 43 ? 2 : 3;
 }
 
 /** The orders the model picker offers. */
@@ -216,10 +263,11 @@ export type ModelComparator = (a: RankedModel, b: RankedModel) => number;
 // Unknown values sort after known ones.
 const unknownLast = (a: number | undefined, b: number | undefined) =>
   Number(a === undefined) - Number(b === undefined);
-const smarter: ModelComparator = (a, b) => {
-  const [x, y] = [modelScore(a), modelScore(b)];
-  return unknownLast(x, y) || (y ?? 0) - (x ?? 0);
-};
+const higherFirst = (a: number | undefined, b: number | undefined) =>
+  unknownLast(a, b) || (b ?? 0) - (a ?? 0);
+const smarter: ModelComparator = (a, b) =>
+  higherFirst(brainLevel(a), brainLevel(b)) ||
+  higherFirst(modelScore(a), modelScore(b));
 const cheaper: ModelComparator = (a, b) => {
   const [x, y] = [jobCost(a), jobCost(b)];
   return unknownLast(x, y) || (x ?? 0) - (y ?? 0);
@@ -235,13 +283,17 @@ const chains = {
 } satisfies Record<ModelSort, readonly ModelComparator[]>;
 
 /**
- * Compare two models for a sort. Smartest: score, then newer, then cheaper.
- * Newest: release date, then score, then cheaper. Cheapest: typical-job cost,
- * then score, then newer. Names and IDs make the order total.
+ * Compare two models for a sort. Smartest: brain level, then score, then newer,
+ * then cheaper. Newest: release date, then smartest, then cheaper. Cheapest:
+ * typical-job cost, then smartest, then newer. Recommended models lead each
+ * of them. Names and IDs make the order total.
  */
 export function modelSortOrder(sort: ModelSort): ModelComparator {
   const chain = chains[sort];
   return (a, b) => {
+    const lead =
+      Number(b.recommended === true) - Number(a.recommended === true);
+    if (lead !== 0) return lead;
     for (const compare of chain) {
       const result = compare(a, b);
       if (result !== 0) return result;

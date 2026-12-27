@@ -1,5 +1,22 @@
 # @fungi.computer/shiitake
 
+## 0.32.0
+
+### Minor Changes
+
+- Changes since 0.31.5:
+
+  - feat(hub): offer DeepSeek V4.1 Flash as the one recommended open model
+  - feat(hub): more models from Fungi, each with a brain level, open models
+    recommended
+  - feat(parakeet): give every model a four-level brain
+
+### Patch Changes
+
+- @fungi.computer/agar@0.54.2
+  - @fungi.computer/knapsack@0.6.13
+  - @fungi.computer/session-wire@0.1.5
+
 ## 0.31.5
 
 ### Patch Changes
