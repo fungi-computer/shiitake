@@ -1,5 +1,5 @@
 import type { HostMetaOptions } from "@fungi.computer/session-wire/host-meta";
-import type { TurnObserver } from "./turn-observation.js";
+import type { SettleReason, TurnObserver } from "./turn-observation.js";
 import {
   agentJobFromInput,
   decodeAgentJob,
@@ -20,7 +20,10 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
 import { agentTurnRecovery } from "./accepted-run-executor.js";
-import { settledFailureSentence } from "./run-failure-reason.js";
+import {
+  ReplyFanOutError,
+  settledFailureSentence,
+} from "./run-failure-reason.js";
 import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import type { SettledRunV0 } from "../extensions.js";
 import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
@@ -47,7 +50,10 @@ import {
   readWorksSentBy,
   type WaitingOnYou,
   recordWorkSettlement,
-  sessionLineageRefused,
+  PermanentSettlementError,
+  type SettlementFault,
+  settlementSessionState,
+  sessionWorkUnsettled,
   settleControls,
   restartedTooOften,
   forgetRunStarts,
@@ -58,6 +64,38 @@ const pageSize = 64;
 
 function runtimeFailure(message: string, cause?: unknown): ShiitakeError {
   return new ShiitakeError("runtime", "rejected", message, undefined, cause);
+}
+
+/** A store read that keeps the owner's own typed failure. */
+function storeRead<A>(
+  read: () => A,
+  unavailable: string,
+): Effect.Effect<A, ShiitakeError> {
+  return Effect.try({
+    try: read,
+    catch: (cause) =>
+      cause instanceof ShiitakeError
+        ? cause
+        : runtimeFailure(unavailable, cause),
+  });
+}
+
+/** Run one settlement step; a fault no retry can change is kept, not thrown. */
+function unlessPermanent(
+  faults: SettlementFault[],
+  step: Effect.Effect<void, ShiitakeError>,
+): Effect.Effect<boolean, ShiitakeError> {
+  return step.pipe(
+    Effect.as(true),
+    Effect.catch((error) =>
+      error instanceof PermanentSettlementError
+        ? Effect.sync(() => {
+            faults.push(error.fault);
+            return false;
+          })
+        : Effect.fail(error),
+    ),
+  );
 }
 
 /** BirdDog's settlement facts for one settled job, without its correspondents. */
@@ -90,21 +128,34 @@ function settlementFacts(
 function decodeJob(job: Parameters<typeof decodeAgentJob>[0]) {
   return Effect.try({
     try: () => decodeAgentJob(job),
-    catch: (cause) => runtimeFailure("Agent work payload is invalid", cause),
+    catch: (cause) =>
+      new PermanentSettlementError(
+        "work_payload_invalid",
+        "Agent work payload is invalid",
+        "runtime",
+        "rejected",
+        cause,
+      ),
   });
+}
+
+/** Core has already given up, by name, on a payload nobody can decode. */
+function readableJob(job: WatchdogSettledJob): boolean {
+  return Exit.isSuccess(Effect.runSyncExit(decodeJob(job)));
 }
 
 function fanOut(
   mailRoom: BirdDogEffect,
   settled: BirdDogSettlement,
 ): Effect.Effect<void, ShiitakeError> {
-  return mailRoom
-    .fanOut(settled)
-    .pipe(
-      Effect.mapError(() =>
-        runtimeFailure("Agent reply fan-out is unavailable"),
-      ),
-    );
+  return mailRoom.fanOut(settled).pipe(
+    Effect.mapError((error) =>
+      // A mail room that names no step failed while staging.
+      error.cause instanceof ReplyFanOutError
+        ? error.cause
+        : new ReplyFanOutError("reply_staging_unavailable", error),
+    ),
+  );
 }
 
 /** Reply to the delegating mail that admitted this work, if it asked for one. */
@@ -118,15 +169,15 @@ function replyToMail(
     const payload = yield* decodeJob(job);
     if ((payload.mail?.replyTo.length ?? 0) === 0) return;
     // The reply goes to the mail's sender: name what waits on that sender.
-    const waiting = Effect.try({
-      try: () =>
+    const waiting = storeRead(
+      () =>
         readWaitingOnSender(
           store,
           payload.work.sessionId,
           payload.work.commandFactId,
         ),
-      catch: () => runtimeFailure("Session attention is unavailable"),
-    });
+      "Session attention is unavailable",
+    );
     yield* fanOut(mailRoom, yield* settlementFacts(store, job, waiting));
   });
 }
@@ -160,10 +211,10 @@ function reportToDelegator(
         ),
       );
     if (head.state !== "idle") return;
-    const recorded = yield* Effect.try({
-      try: () => readSessionDelegator(store, payload.work.sessionId),
-      catch: () => runtimeFailure("Session delegator is unavailable"),
-    });
+    const recorded = yield* storeRead(
+      () => readSessionDelegator(store, payload.work.sessionId),
+      "Session delegator is unavailable",
+    );
     const delegator =
       recorded ??
       (yield* makerDelegator(
@@ -182,11 +233,10 @@ function reportToDelegator(
       );
     if (anotherAgentsMail) return;
     // The report goes to the delegator: name what waits on it.
-    const waiting = Effect.try({
-      try: () =>
-        readWaitingOn(store, payload.work.sessionId, delegator.replyTo),
-      catch: () => runtimeFailure("Session attention is unavailable"),
-    });
+    const waiting = storeRead(
+      () => readWaitingOn(store, payload.work.sessionId, delegator.replyTo),
+      "Session attention is unavailable",
+    );
     const settled = yield* settlementFacts(store, job, waiting);
     const content =
       job.outcome === "cancelled"
@@ -212,10 +262,10 @@ function makerDelegator(
 ): Effect.Effect<BirdDogDelegator | undefined, ShiitakeError> {
   if (createdBy === undefined) return Effect.succeed(undefined);
   return Effect.gen(function* () {
-    const works = yield* Effect.try({
-      try: () => readWorksSentBy(store, sessionId, createdBy, makerMailSearch),
-      catch: () => runtimeFailure("Session senders are unavailable"),
-    });
+    const works = yield* storeRead(
+      () => readWorksSentBy(store, sessionId, createdBy, makerMailSearch),
+      "Session senders are unavailable",
+    );
     for (const workId of works) {
       const read = yield* watchdog
         .read(workId)
@@ -258,13 +308,28 @@ function reportSettled(
         const later = records
           .slice(index + 1)
           .some(({ job }) => job.queue === record.job.queue);
-        if (!later && !(yield* settledInRefusedSession(store, record.job)))
-          yield* reportToDelegator(
-            store,
-            watchdog,
-            mailRoom,
-            record.job,
-            createdBy,
+        const faults: SettlementFault[] = [];
+        if (!later)
+          yield* unlessPermanent(
+            faults,
+            Effect.gen(function* () {
+              const state = yield* settledSessionState(store, record.job);
+              if (state === "open")
+                yield* reportToDelegator(
+                  store,
+                  watchdog,
+                  mailRoom,
+                  record.job,
+                  createdBy,
+                );
+            }),
+          );
+        if (faults[0] !== undefined)
+          yield* Effect.logWarning("shiitake_report_abandoned").pipe(
+            Effect.annotateLogs({
+              workId: record.job.jobId,
+              reason: faults[0],
+            }),
           );
         yield* Effect.try({
           try: () => {
@@ -339,59 +404,85 @@ function settleTargetedControls(
   });
 }
 
-/**
- * Whether the settled work belongs to a Session the lineage audit refused.
- * Nothing more can be recorded in that Session: its Watchdog settlement, with
- * the refusal as its failure reason, is the work's whole terminal.
- */
-function settledInRefusedSession(
+/** Whether the settled work's Session can still record anything. */
+function settledSessionState(
   store: SqliteOwner,
   job: WatchdogSettledJob,
-): Effect.Effect<boolean, ShiitakeError> {
+): Effect.Effect<ReturnType<typeof settlementSessionState>, ShiitakeError> {
   return Effect.gen(function* () {
     const payload = yield* decodeJob(job);
-    const refused = yield* Effect.try({
-      try: () => sessionLineageRefused(store, payload.work.sessionId),
-      catch: () => runtimeFailure("Session lineage state is unavailable"),
-    });
-    if (refused)
-      yield* Effect.logWarning("shiitake_settlement_session_refused").pipe(
-        Effect.annotateLogs({ workId: job.jobId }),
-      );
-    return refused;
+    return yield* storeRead(
+      () => settlementSessionState(store, payload.work.sessionId),
+      "Session lineage state is unavailable",
+    );
   });
 }
 
+/** Run one owner read, answering `unreadable` when no retry could read it. */
+function readOr<A>(
+  read: () => A,
+  unreadable: Effect.Effect<A, ShiitakeError>,
+): Effect.Effect<A, ShiitakeError> {
+  return storeRead(read, "Settled run facts are unavailable").pipe(
+    Effect.catchIf(
+      (error) => error instanceof PermanentSettlementError,
+      () => unreadable,
+    ),
+  );
+}
+
 /**
- * Join one core-processed settled record with its exact Woodstock facts. A
- * run of a Session the lineage audit refused reaches extensions with only
- * Watchdog's outcome and its admission origin: no terminal and no tool
- * calls can be read from that history.
+ * What core can still say about one ended run when its Session cannot be
+ * read: no terminal and no tool calls, and the admission origin only while
+ * the admission itself survives.
  */
-function settledRun(
+function runFacts(
   store: SqliteOwner,
-  record: WatchdogSettledRecord,
-): SettledRunV0 {
-  const payload = decodeAgentJob(record.job);
-  const facts = sessionLineageRefused(store, payload.work.sessionId)
-    ? Object.freeze({
-        terminal: "missing" as const,
-        toolCalls: 0,
-        refusedForCredit: false,
-        asksPerson: false,
+  job: WatchdogSettledJob,
+): Effect.Effect<ReturnType<typeof readSettledRunFacts>, ShiitakeError> {
+  return Effect.gen(function* () {
+    const { work } = yield* decodeJob(job);
+    const nothing = Object.freeze({
+      terminal: "missing" as const,
+      toolCalls: 0,
+      refusedForCredit: false,
+      asksPerson: false,
+      origin: null,
+    });
+    const unread = readOr<ReturnType<typeof readSettledRunFacts>>(
+      () => ({
+        ...nothing,
         origin: readExtensionAdmissionOrigin(
           store,
-          payload.work.sessionId,
-          payload.work.commandFactId,
-          record.job.jobId,
+          work.sessionId,
+          work.commandFactId,
+          job.jobId,
         ),
-      })
-    : readSettledRunFacts(
-        store,
-        payload.work.sessionId,
-        payload.work.commandFactId,
-        record.job.jobId,
-      );
+      }),
+      Effect.succeed(nothing),
+    );
+    const state = yield* settledSessionState(store, job);
+    if (state === "session_missing") return nothing;
+    if (state === "session_refused") return yield* unread;
+    return yield* readOr(
+      () =>
+        readSettledRunFacts(
+          store,
+          work.sessionId,
+          work.commandFactId,
+          job.jobId,
+        ),
+      unread,
+    );
+  });
+}
+
+/** Join one core-processed settled record with its exact Woodstock facts. */
+function settledRun(
+  record: WatchdogSettledRecord,
+  facts: ReturnType<typeof readSettledRunFacts>,
+): SettledRunV0 {
+  const payload = decodeAgentJob(record.job);
   const settled = {
     sequence: record.sequence,
     sessionId: payload.work.sessionId,
@@ -424,11 +515,117 @@ function settledRun(
   );
 }
 
+const unrecordedEnding = "This turn's ending could not be recorded.";
+
 /**
- * The `core` settled consumer: publish the idle owner observation, repair
- * terminals, settle targeted controls, fan out mail, then advance the durable core cursor, one record
- * at a time. Every step is idempotent, so a crash before the cursor advance
- * repeats work without duplicating a reply.
+ * Close work whose settlement can never be recorded: end it as failed where
+ * its Session still takes that, and tell a delegator that waits on it.
+ */
+function closeUnrecordable(
+  store: SqliteOwner,
+  mailRoom: BirdDogEffect | undefined,
+  job: WatchdogSettledJob,
+  replied: boolean,
+): Effect.Effect<void, ShiitakeError> {
+  return Effect.gen(function* () {
+    const faults: SettlementFault[] = [];
+    const payload = yield* decodeJob(job);
+    const { sessionId, commandFactId } = payload.work;
+    yield* unlessPermanent(
+      faults,
+      Effect.gen(function* () {
+        // A recorded ending stands: never settle the same work twice.
+        const unsettled = yield* storeRead(
+          () => sessionWorkUnsettled(store, sessionId, job.jobId),
+          "Session work state is unavailable",
+        );
+        if (unsettled)
+          yield* recordWorkSettlement(store, {
+            sessionId,
+            commandFactId,
+            workId: job.jobId,
+            outcome: "failed",
+            diagnostic: unrecordedEnding,
+          });
+      }),
+    );
+    if (!replied) yield* replyWithoutSession(mailRoom, job);
+  });
+}
+
+/** Answer delegating mail from Watchdog's facts alone. */
+function replyWithoutSession(
+  mailRoom: BirdDogEffect | undefined,
+  job: WatchdogSettledJob,
+): Effect.Effect<void, ShiitakeError> {
+  if (mailRoom === undefined) return Effect.void;
+  return Effect.gen(function* () {
+    const payload = yield* decodeJob(job);
+    if ((payload.mail?.replyTo.length ?? 0) === 0) return;
+    yield* fanOut(mailRoom, {
+      job: job.outcome === "completed" ? { ...job, outcome: "failed" } : job,
+      content: "",
+      diagnostic: jobDiagnostic(job) ?? unrecordedEnding,
+    });
+  });
+}
+
+/**
+ * Record one ended run: repair terminals, settle targeted controls and fan out
+ * mail. A transient failure fails the whole record for a later pass; a
+ * permanent one closes it and names why.
+ */
+function settleRecord(
+  store: SqliteOwner,
+  watchdog: WatchdogRuntimeEffect,
+  mailRoom: BirdDogEffect | undefined,
+  job: WatchdogSettledJob,
+  hostMeta: HostMetaOptions | undefined,
+): Effect.Effect<SettleReason, ShiitakeError> {
+  return Effect.gen(function* () {
+    const faults: SettlementFault[] = [];
+    const state = yield* settledSessionState(store, job).pipe(
+      Effect.catchIf(
+        (error) => error instanceof PermanentSettlementError,
+        (error) =>
+          Effect.sync(() => {
+            faults.push(error.fault);
+            return "open" as const;
+          }),
+      ),
+    );
+    if (state !== "open") {
+      // Nothing can be recorded in a refused or deleted Session: the
+      // Watchdog settlement is the whole terminal. A deleted one can no
+      // longer answer its delegator, so Watchdog's facts do.
+      if (state === "session_missing")
+        yield* unlessPermanent(faults, replyWithoutSession(mailRoom, job));
+      return state;
+    }
+    yield* unlessPermanent(faults, repairWorkSettlement(store, job));
+    yield* unlessPermanent(
+      faults,
+      settleTargetedControls(store, watchdog, job, hostMeta),
+    );
+    const replied = yield* unlessPermanent(
+      faults,
+      replyToMail(store, mailRoom, job),
+    );
+    const fault = faults[0];
+    if (fault === undefined) return "recorded";
+    yield* unlessPermanent(
+      faults,
+      closeUnrecordable(store, mailRoom, job, replied),
+    );
+    return fault;
+  });
+}
+
+/**
+ * The `core` settled consumer: publish the idle owner observation, record the
+ * ending, then advance the durable core cursor, one record at a time. Every
+ * step is idempotent, so a crash before the cursor advance repeats work
+ * without duplicating a reply.
  */
 function settleCore(
   store: SqliteOwner,
@@ -447,25 +644,35 @@ function settleCore(
         // leave live watchers reporting the finished run as active. A replay
         // after a crash repeats the same announcement.
         publishOwnerObservation(store, record.job.queue);
-        observeTurn?.({
-          sessionId: record.job.queue,
-          workId: record.job.jobId,
-          phase: "settle",
-          outcome: record.job.outcome,
-        });
-        // A refused Session can neither record a repair nor give a reply
-        // its content: the failed Watchdog settlement is all there is.
-        if (!(yield* settledInRefusedSession(store, record.job))) {
-          yield* repairWorkSettlement(store, record.job);
-          yield* settleTargetedControls(store, watchdog, record.job, hostMeta);
-          yield* replyToMail(store, mailRoom, record.job);
-        }
+        const observe = (reason: SettleReason) =>
+          Effect.sync(() => {
+            observeTurn?.({
+              sessionId: record.job.queue,
+              workId: record.job.jobId,
+              phase: "settle",
+              outcome: record.job.outcome,
+              reason,
+            });
+          });
+        const reason = yield* settleRecord(
+          store,
+          watchdog,
+          mailRoom,
+          record.job,
+          hostMeta,
+        ).pipe(Effect.tapError(() => observe("retrying")));
+        yield* observe(reason);
         yield* Effect.try({
           try: () => {
             advanceCursor(store, coreConsumer, record.sequence);
           },
           catch: () => runtimeFailure("Settled cursor is unavailable"),
         });
+        // Said once: the advanced cursor never offers this record again.
+        if (reason !== "recorded")
+          yield* Effect.logWarning("shiitake_settlement_unrecorded").pipe(
+            Effect.annotateLogs({ workId: record.job.jobId, reason }),
+          );
       }),
     { discard: true },
   );
@@ -569,13 +776,20 @@ export function reconcileRuntime(
       try: () => readCursor(input.store, coreConsumer) ?? 0,
       catch: () => runtimeFailure("Settled cursor is unavailable"),
     });
-    const runs = yield* Effect.try({
-      try: () =>
-        page
-          .filter(({ sequence }) => sequence <= processed)
-          .map((record) => settledRun(input.store, record)),
-      catch: () => runtimeFailure("Settled run facts are unavailable"),
-    });
+    const runs = yield* Effect.forEach(
+      page.filter(
+        ({ sequence, job }) => sequence <= processed && readableJob(job),
+      ),
+      (record) =>
+        runFacts(input.store, record.job).pipe(
+          Effect.flatMap((facts) =>
+            Effect.try({
+              try: () => settledRun(record, facts),
+              catch: () => runtimeFailure("Settled run facts are unavailable"),
+            }),
+          ),
+        ),
+    );
     yield* input.extensions.deliverSettled(runs, processed);
     const reports = yield* Effect.exit(
       reportSettled(

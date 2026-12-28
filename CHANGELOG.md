@@ -1,5 +1,16 @@
 # @fungi.computer/shiitake
 
+## 0.33.7
+
+### Patch Changes
+
+- Changes since 0.33.6:
+
+  - fix(shiitake): log failed passes through the logger and move status callers
+  - fix(shiitake): check the team before sending a deleted chat's reply
+  - fix(shiitake): answer for deleted delegated chats without holding others
+  - fix(shiitake): settle past work that can never be recorded
+
 ## 0.33.6
 
 ### Patch Changes

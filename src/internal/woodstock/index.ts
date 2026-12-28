@@ -77,6 +77,7 @@ import {
   readRecordedEnding,
   readSessionEntriesForWork,
   readWorkEntriesMatching,
+  PermanentSettlementError,
   readSessionCommandAdmission,
   endUnfinishedCalls,
   settleSessionControls,
@@ -118,6 +119,8 @@ export {
 } from "./run-restarts.js";
 export { forgetRunCalls, runModelCalls } from "./run-calls.js";
 export {
+  PermanentSettlementError,
+  type SettlementFault,
   readRecordedEnding,
   readWoodstockStoreProtocol,
   upgradeWoodstockStore,
@@ -186,6 +189,15 @@ export function placeCompactionTransition(
 
 function rejected(message: string): ShiitakeError {
   return new ShiitakeError("store", "rejected", message);
+}
+
+function workMissing(message: string): PermanentSettlementError {
+  return new PermanentSettlementError(
+    "work_missing",
+    message,
+    "store",
+    "rejected",
+  );
 }
 
 function conflict(message: string): ShiitakeError {
@@ -412,7 +424,7 @@ export function readSettlementContent(
       input.commandFactId,
     );
     if (admission === undefined)
-      throw rejected("Accepted Session command is unavailable");
+      throw workMissing("Accepted Session command is unavailable");
     const entries = readSessionEntriesForWork(
       owner,
       input.sessionId,
@@ -460,7 +472,7 @@ export function readSettlementStretchContent(
           currentId,
         );
         if (admission === undefined)
-          throw rejected("Accepted Session command is unavailable");
+          throw workMissing("Accepted Session command is unavailable");
         if (
           readExtensionAdmissionOrigin(
             owner,
@@ -472,7 +484,12 @@ export function readSettlementStretchContent(
           return undefined;
         let row = readSessionEntryById(owner, currentId);
         if (row === undefined)
-          throw rejected("Accepted Session command entry is unavailable");
+          throw new PermanentSettlementError(
+            "record_unreadable",
+            "Accepted Session command entry is unavailable",
+            "store",
+            "rejected",
+          );
         // Walk only this command's ancestry. Strictly decreasing sequences
         // bound the walk and exclude sibling branches or newer queued work.
         while (row.parentId !== null) {
@@ -481,7 +498,12 @@ export function readSettlementStretchContent(
             parent?.sessionId !== input.sessionId ||
             parent.sequence >= row.sequence
           )
-            throw rejected("Session stretch ancestry is unavailable");
+            throw new PermanentSettlementError(
+              "record_unreadable",
+              "Session stretch ancestry is unavailable",
+              "store",
+              "rejected",
+            );
           if (parent.entry.kind === "command") return parent.id;
           row = parent;
         }
@@ -510,7 +532,7 @@ export function readSettlementMeta(
       input.commandFactId,
     );
     if (admission === undefined)
-      throw rejected("Accepted Session command is unavailable");
+      throw workMissing("Accepted Session command is unavailable");
     if (outcome !== "cancelled") return admission.entry.meta;
     const cancellation = readSessionEntriesForWork(
       owner,
@@ -538,7 +560,7 @@ export function readSettlementDiagnostic(
       input.commandFactId,
     );
     if (admission === undefined)
-      throw rejected("Accepted Session command is unavailable");
+      throw workMissing("Accepted Session command is unavailable");
     return diagnosticsByWorkId(
       readSessionEntriesForWork(owner, input.sessionId, admission.entry.workId),
     ).get(admission.entry.workId);
@@ -785,7 +807,12 @@ function appendRecordedEntryOwned(
     )
       return "replay" as const;
     if (sameStoredSessionEntry(existing.entry, entry)) return "replay" as const;
-    throw conflict("Mule event identity conflicts");
+    throw new PermanentSettlementError(
+      "record_conflict",
+      "Mule event identity conflicts",
+      "store",
+      "conflict",
+    );
   }
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -904,7 +931,7 @@ export function readExtensionAdmissionOrigin(
     commandFactId,
   );
   if (admission?.entry.workId !== workId)
-    throw rejected("Accepted Session work is unavailable");
+    throw workMissing("Accepted Session work is unavailable");
   return admission.origin.kind === "extension"
     ? Object.freeze({
         extensionId: admission.origin.extensionId,
@@ -1065,7 +1092,7 @@ export function recordWorkSettlement(
       input.commandFactId,
     );
     if (admission?.entry.workId !== input.workId)
-      throw rejected("Settled Session work is unavailable");
+      throw workMissing("Settled Session work is unavailable");
     // Stopped too often before it settled, yet it ended: that ending stands.
     const ending =
       input.outcome === "interrupted"

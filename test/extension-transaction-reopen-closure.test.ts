@@ -148,6 +148,7 @@ it.each(["explicit resume", "new revision"])(
         ]);
         expect(await host.pendingWork()).toEqual({
           pending: false,
+          queued: false,
           nextWakeAt: null,
         });
       });
@@ -177,6 +178,7 @@ it.each(["explicit resume", "new revision"])(
       await withAgent(databasePath, reopened, async (agent, host) => {
         expect(await host.pendingWork()).toEqual({
           pending: false,
+          queued: false,
           nextWakeAt: null,
         });
         await host.reconcile();

@@ -43,6 +43,7 @@ export type {
   ShiitakeHostJobs,
   SessionRedactionResult,
   SessionRedactor,
+  SettleReason,
   ShiitakeOptions,
   ShiitakeOwnerAgent,
   TurnPhase,

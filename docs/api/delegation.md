@@ -54,6 +54,25 @@ accepted receipt outstanding for busySync to refuse.
 
 `Promise`\<`void`\>
 
+##### isTeammate()
+
+```ts
+isTeammate(agentId, signal): Promise<boolean>;
+```
+
+Whether an Agent is still in this Team; an unreadable directory fails.
+
+###### Parameters
+
+| Parameter | Type          |
+| --------- | ------------- |
+| `agentId` | `string`      |
+| `signal`  | `AbortSignal` |
+
+###### Returns
+
+`Promise`\<`boolean`\>
+
 ##### settlement()
 
 ```ts
@@ -234,9 +253,9 @@ new AgentMail(deps): AgentMail;
 
 ###### Parameters
 
-| Parameter | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `deps`    | `Readonly`\<\{ `storage`: `WatchdogSqliteOwner`; `post`: () => [`AgentMailPost`](#agentmailpost); `identity`: () => \| [`DelegationIdentity`](#delegationidentity) \| `null` \| `Promise`\<[`DelegationIdentity`](#delegationidentity) \| `null`\>; `replySettlement`: [`AgentReplySettlement`](#agentreplysettlement); `workMeta`: [`ShiitakeHost`](index.md#shiitakehost)\[`"readWorkMeta"`\]; `onUndeliverable`: (`original`, `reply`) => `Promise`\<`PostDeliveryResult`\>; `drain`: () => `Promise`\<`void`\>; `wake`: () => `Promise`\<`void`\>; \}\> |
+| Parameter | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deps`    | `Readonly`\<\{ `storage`: [`SqliteOwner`](index.md#sqliteowner); `post`: () => [`AgentMailPost`](#agentmailpost); `identity`: () => \| [`DelegationIdentity`](#delegationidentity) \| `null` \| `Promise`\<[`DelegationIdentity`](#delegationidentity) \| `null`\>; `replySettlement`: [`AgentReplySettlement`](#agentreplysettlement); `recipientInTeam`: [`AgentReplyRecipient`](#agentreplyrecipient); `workMeta`: [`ShiitakeHost`](index.md#shiitakehost)\[`"readWorkMeta"`\]; `onUndeliverable`: (`original`, `reply`) => `Promise`\<`PostDeliveryResult`\>; `drain`: () => `Promise`\<`void`\>; `wake`: () => `Promise`\<`void`\>; \}\> |
 
 ###### Returns
 
@@ -343,6 +362,27 @@ fail.
 
 ---
 
+### AgentReplyRecipient
+
+```ts
+type AgentReplyRecipient = (mail) => Promise<boolean>;
+```
+
+Whether a reply's recipient is still in the sender's Team. False is a refusal; a
+check that cannot be answered must fail.
+
+#### Parameters
+
+| Parameter | Type          |
+| --------- | ------------- |
+| `mail`    | `BirdDogMail` |
+
+#### Returns
+
+`Promise`\<`boolean`\>
+
+---
+
 ### AgentMailPost
 
 ```ts
@@ -380,7 +420,12 @@ link routes Agent work without owning Shiitake's grammar.
 ### agentMailRoute()
 
 ```ts
-function agentMailRoute(namespace, replySettlement): PostRoute<AgentMailAddress,
+function agentMailRoute(
+   namespace,
+   replySettlement,
+   storage,
+   recipientInTeam
+): PostRoute<AgentMailAddress,
   | {
   from: {
      kind: "agent";
@@ -616,10 +661,12 @@ retries.
 
 #### Parameters
 
-| Parameter         | Type                                                                                                                            |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `namespace`       | `Readonly`\<\{ `getByName`: (`name`) => `Readonly`\<\{ `deliver`: (`envelope`) => `Promise`\<`PostDeliveryResult`\>; \}\>; \}\> |
-| `replySettlement` | [`AgentReplySettlement`](#agentreplysettlement)                                                                                 |
+| Parameter         | Type                                                                                                                            | Description                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `namespace`       | `Readonly`\<\{ `getByName`: (`name`) => `Readonly`\<\{ `deliver`: (`envelope`) => `Promise`\<`PostDeliveryResult`\>; \}\>; \}\> | -                                                                          |
+| `replySettlement` | [`AgentReplySettlement`](#agentreplysettlement)                                                                                 | -                                                                          |
+| `storage`         | [`SqliteOwner`](index.md#sqliteowner)                                                                                           | The sending Agent's own store, which holds the Sessions replies are about. |
+| `recipientInTeam` | [`AgentReplyRecipient`](#agentreplyrecipient)                                                                                   | -                                                                          |
 
 #### Returns
 

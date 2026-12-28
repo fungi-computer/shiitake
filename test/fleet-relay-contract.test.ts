@@ -558,6 +558,7 @@ it.each([true, false])(
       }),
       workMeta: (sessionId, commandId) =>
         child.readWorkMeta(sessionId, commandId),
+      recipientInTeam: () => Promise.resolve(true),
       replySettlement: (reply) => {
         if (
           reply.from.kind !== "agent" ||

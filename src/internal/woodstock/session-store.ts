@@ -1,4 +1,5 @@
 import { InputSourceSchema } from "../../input-source.js";
+import type { SettleReason } from "../turn-observation.js";
 import { ExtensionAdmissionOriginSchema } from "@fungi.computer/session-wire/origin";
 import { prepareExtensionStoreInTransaction } from "./extension-store.js";
 import {
@@ -794,13 +795,13 @@ const contextRowCharacters = new WeakMap<StoredSessionRow, number>();
 function parseEntryRow(owner: SqliteOwner, raw: RawRow): StoredSessionRow {
   const decodedRow = decodeEntryRow(raw);
   if (decodedRow._tag === "Failure")
-    throw unavailable("Stored Session entry row is invalid");
+    throw unreadable("Stored Session entry row is invalid");
 
   const row = decodedRow.success;
   if (row.damaged === 1) throw brokenSession(owner, row.session_id);
   const decodedEntry = decodeStoredSessionEntry(row.data_json);
   if (decodedEntry._tag === "Failure")
-    throw unavailable("Stored Session entry data is invalid");
+    throw unreadable("Stored Session entry data is invalid");
 
   const entry = decodedEntry.success;
   if (
@@ -809,7 +810,7 @@ function parseEntryRow(owner: SqliteOwner, raw: RawRow): StoredSessionRow {
     row.request_id !== requestIdFor(entry) ||
     row.role !== roleFor(entry)
   )
-    throw unavailable("Stored Session entry columns disagree with its data");
+    throw unreadable("Stored Session entry columns disagree with its data");
 
   const value = Object.freeze({
     id: row.id,
@@ -828,7 +829,7 @@ function parseEntryRow(owner: SqliteOwner, raw: RawRow): StoredSessionRow {
 function parseCommandAdmissionRow(raw: RawRow): StoredCommandAdmission {
   const decodedRow = decodeCommandAdmissionRow(raw);
   if (decodedRow._tag === "Failure")
-    throw unavailable("Stored command admission row is invalid");
+    throw unreadable("Stored command admission row is invalid");
 
   const row = decodedRow.success;
   const decodedEntry = decodeStoredSessionEntry(row.data_json);
@@ -836,7 +837,7 @@ function parseCommandAdmissionRow(raw: RawRow): StoredCommandAdmission {
     decodedEntry._tag === "Failure" ||
     decodedEntry.success.kind !== "command"
   )
-    throw unavailable("Stored command admission data is invalid");
+    throw unreadable("Stored command admission data is invalid");
   const entry = decodedEntry.success;
   if (
     row.request_id !== entry.requestId ||
@@ -845,9 +846,7 @@ function parseCommandAdmissionRow(raw: RawRow): StoredCommandAdmission {
     row.id !== entry.workId ||
     row.timestamp !== commandTimestamp(entry)
   )
-    throw unavailable(
-      "Stored command admission columns disagree with its data",
-    );
+    throw unreadable("Stored command admission columns disagree with its data");
 
   const userOrigin: AdmissionOrigin =
     entry.inputSource === undefined
@@ -867,7 +866,7 @@ function parseCommandAdmissionRow(raw: RawRow): StoredCommandAdmission {
     (row.origin_kind === "user" &&
       (row.origin_id !== null || row.origin_correlation !== null))
   )
-    throw unavailable("Stored command admission origin is invalid");
+    throw unreadable("Stored command admission origin is invalid");
 
   return Object.freeze({
     id: row.id,
@@ -2089,21 +2088,78 @@ function brokenSession(
 }
 
 /**
- * Whether the lineage audit refused this Session. Settlement asks before it
- * records anything in the Session, which it can no longer write.
+ * Why settlement can never record one piece of settled work. Retrying reads
+ * the same stored facts and fails the same way.
  */
-export function sessionLineageRefused(
+export type SettlementFault = Extract<
+  SettleReason,
+  | "work_missing"
+  | "work_payload_invalid"
+  | "record_unreadable"
+  | "record_conflict"
+>;
+
+/** A settlement failure that no retry can change; every other one may. */
+export class PermanentSettlementError extends ShiitakeError {
+  constructor(
+    readonly fault: SettlementFault,
+    message: string,
+    ...[boundary = "store", category = "unavailable", underlying]: Readonly<
+      [
+        boundary?: ShiitakeError["boundary"],
+        category?: ShiitakeError["cause"],
+        underlying?: unknown,
+      ]
+    >
+  ) {
+    super(boundary, category, message, undefined, underlying);
+  }
+}
+
+function unreadable(message: string): PermanentSettlementError {
+  return new PermanentSettlementError("record_unreadable", message);
+}
+
+/**
+ * Whether settlement can still record anything in this Session: a deleted one
+ * is gone, and one the lineage audit refused can no longer be written.
+ */
+export function settlementSessionState(
   owner: SqliteOwner,
   sessionId: string,
+): "open" | "session_missing" | "session_refused" {
+  const found = (statement: string) =>
+    owner.sql.exec(statement, sessionId).toArray().length > 0;
+  if (
+    found("SELECT session_id FROM session_lineage_damage WHERE session_id = ?")
+  )
+    return "session_refused";
+  return found("SELECT id FROM sessions WHERE id = ?")
+    ? "open"
+    : "session_missing";
+}
+
+/**
+ * Whether nothing is left to read about one accepted command: its Session or
+ * admission row is gone, or its stored record can never be read. Any other
+ * read failure is thrown, so the caller tries again.
+ */
+export function settlementRecordGone(
+  owner: SqliteOwner,
+  sessionId: string,
+  commandId: string,
 ): boolean {
-  return (
-    owner.sql
-      .exec(
-        "SELECT session_id FROM session_lineage_damage WHERE session_id = ?",
-        sessionId,
-      )
-      .toArray().length > 0
-  );
+  const state = settlementSessionState(owner, sessionId);
+  if (state !== "open") return state === "session_missing";
+  try {
+    const admission = readSessionCommandAdmission(owner, sessionId, commandId);
+    if (admission === undefined) return true;
+    readSessionEntriesForWork(owner, sessionId, admission.entry.workId);
+    return false;
+  } catch (error) {
+    if (error instanceof PermanentSettlementError) return true;
+    throw error;
+  }
 }
 
 /**
@@ -5488,28 +5544,40 @@ export function acceptSessionAbort(
     // that have no separate Watchdog job yet.
     // The immutable admission sequence bounds this transaction even if a
     // future projection fails to remove an admission from the pending page.
+    // Work that already ended but has not settled has nothing left to stop:
+    // its settlement records the ending, so Stop leaves it alone.
+    const ended = new Set<string>();
     for (
       let remaining = nextAdmissionSequence(owner, sessionId);
       remaining > 0;
     ) {
-      const { commands: pending } = readPendingSessionCommands(
+      const pending = readPendingSessionCommands(
         owner,
         sessionId,
-        64,
-      );
+        64 + ended.size,
+      ).commands.filter(({ id }) => !ended.has(id));
       if (pending.length === 0) return active;
       remaining -= pending.length;
       for (const admission of pending) {
+        const decisions = new Set<string>();
         const cancellation = acceptSessionCancellationInTransaction(
           owner,
           sessionId,
           admission.id,
           readQueueHead,
-          record,
+          (intent) => {
+            const decision = record(intent);
+            decisions.add(decision.status);
+            return decision;
+          },
           false,
           meta,
           true,
         );
+        if (decisions.has("decided")) {
+          ended.add(admission.id);
+          continue;
+        }
         if (cancellation === undefined)
           throw unavailable("Pending Session command could not be cancelled");
         // Keep the exact prompt (including images, attribution and host meta)

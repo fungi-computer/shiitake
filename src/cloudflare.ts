@@ -46,6 +46,7 @@ import {
 import type { ExtensionRosterV0 } from "./extensions.js";
 import { type Json } from "@fungi.computer/session-wire/extensions";
 import { ShiitakeError } from "@fungi.computer/session-wire/errors";
+import { ReplyFanOutError } from "./internal/run-failure-reason.js";
 import {
   createSessionHttpRoutes,
   type SessionHttpEnv,
@@ -255,6 +256,45 @@ function alarmRetryDelayMs(consecutiveFailures: number): number {
   );
 }
 
+/** A failing pass waits longer each time, from this first wait to the cap. */
+const PASS_RETRY_BASE_MS = 5_000;
+const PASS_RETRY_CAP_MS = 60_000;
+
+/**
+ * One line a host's log indexes: where the pass failed and the class of what
+ * failed, never its message or any stored content.
+ */
+function reportFailure(
+  input: Readonly<{
+    cause: unknown;
+    operation: "host-work.run" | "durable-wake.reconcile";
+    moduleIndex?: number;
+    retryInMs?: number;
+  }>,
+) {
+  return Effect.suspend(() => {
+    const { cause, ...detail } = input;
+    const failure = cause instanceof Error ? cause : undefined;
+    const owned = cause instanceof ShiitakeError ? cause : undefined;
+    const thrown =
+      owned?.underlying instanceof Error ? owned.underlying : failure;
+    const line = {
+      boundary: owned?.boundary ?? "runtime",
+      errorName: thrown?.name.slice(0, 64) ?? "NonErrorThrown",
+      ...detail,
+    };
+    const named =
+      owned === undefined ? line : { ...line, category: owned.cause };
+    return Effect.logError("shiitake_reconciliation_failed").pipe(
+      Effect.annotateLogs(
+        owned instanceof ReplyFanOutError
+          ? { ...named, reason: owned.reason }
+          : named,
+      ),
+    );
+  });
+}
+
 /** One native alarm protects queued and executing owner-local work. */
 function runtimeHost(
   state: CloudflareShiitakeState,
@@ -313,12 +353,27 @@ function runtimeHost(
                     null,
                   );
                 const now = Date.now();
-                const retry = passes.some((slot) => slot.retry) || host.due;
+                const retries = passes.flatMap(({ retryAt }) =>
+                  retryAt === undefined ? [] : [retryAt],
+                );
+                const soon = now + PASS_RETRY_BASE_MS;
+                const retryDue =
+                  retries.length === 0
+                    ? null
+                    : Math.max(now + 1, Math.min(...retries));
                 const future = (at: number | null) =>
                   at !== null && at > now ? at : null;
+                // Another owner's wake time, held off when it is already past.
+                const wakeAt = (at: number | null) =>
+                  at === null ? null : (future(at) ?? soon);
                 // A past host deadline belongs to the pass holding its lease.
                 let due: number | null;
                 if (held !== null) {
+                  // Without a failing pass, any pending work is checked soon.
+                  const waiting =
+                    mutationNeedsPass ||
+                    host.due ||
+                    (retryDue === null ? owned.pending : owned.queued);
                   due = earliest(
                     held,
                     earliest(
@@ -326,12 +381,23 @@ function runtimeHost(
                         future(owned.nextWakeAt),
                         future(host.nextWakeAt),
                       ),
-                      retry || owned.pending || mutationNeedsPass
-                        ? now + 5_000
-                        : null,
+                      waiting ? soon : retryDue,
                     ),
                   );
-                } else if (retry) due = now + 5_000;
+                } else if (retryDue !== null)
+                  // A pass that failed waits its own delay, which never
+                  // pushes out another due wake. Unsettled records are what
+                  // it retries, so only queued work counts as waiting.
+                  due = earliest(
+                    earliest(
+                      retryDue,
+                      mutationNeedsPass || host.due || owned.queued
+                        ? soon
+                        : null,
+                    ),
+                    earliest(wakeAt(owned.nextWakeAt), wakeAt(host.nextWakeAt)),
+                  );
+                else if (host.due) due = soon;
                 else if (mutationNeedsPass || owned.pending) due = now + 1;
                 else due = earliest(owned.nextWakeAt, host.nextWakeAt);
                 return due === null ? null : { owner: "shiitake-runtime", due };
@@ -364,17 +430,11 @@ function runtimeHost(
             } catch (error) {
               if (signal.aborted) throw error;
               await runSessionPromise(
-                Effect.logError(
-                  "shiitake_reconciliation_failed",
-                  Redacted.make(error),
-                ).pipe(
-                  Effect.annotateLogs({
-                    operation: "host-work.run",
-                    moduleIndex,
-                    failureKind:
-                      error instanceof Error ? "Error" : "NonErrorThrown",
-                  }),
-                ),
+                reportFailure({
+                  cause: error,
+                  operation: "host-work.run",
+                  moduleIndex,
+                }),
               );
               failures.push(error);
             }
@@ -393,14 +453,24 @@ function runtimeHost(
                 task: Promise<void>;
               }
             | undefined;
-          let retry = false;
+          let failures = 0;
+          let retryAt: number | undefined;
+          const backOff = () => {
+            failures += 1;
+            const delay = Math.min(
+              PASS_RETRY_BASE_MS * 2 ** (failures - 1),
+              PASS_RETRY_CAP_MS,
+            );
+            retryAt = Date.now() + delay;
+            return delay;
+          };
           const slot = {
             name,
             get active() {
               return active?.task;
             },
-            get retry() {
-              return retry;
+            get retryAt() {
+              return retryAt;
             },
             stop() {
               active?.controller.abort();
@@ -510,21 +580,16 @@ function runtimeHost(
                   run(controller.signal),
                 );
                 if (closed || !current()) return;
-                retry = false;
+                failures = 0;
+                retryAt = undefined;
               } catch (error) {
                 if (!current()) return;
-                retry = true;
                 await runSessionPromise(
-                  Effect.logError(
-                    "shiitake_reconciliation_failed",
-                    Redacted.make(error),
-                  ).pipe(
-                    Effect.annotateLogs({
-                      operation: "durable-wake.reconcile",
-                      failureKind:
-                        error instanceof Error ? "Error" : "NonErrorThrown",
-                    }),
-                  ),
+                  reportFailure({
+                    cause: error,
+                    operation: "durable-wake.reconcile",
+                    retryInMs: backOff(),
+                  }),
                 );
               }
               if (!current()) return;
@@ -546,7 +611,7 @@ function runtimeHost(
               // A known failed pass has ended; it need not wait for lease
               // expiry. An unsettled pass keeps its stamp for alarm recovery.
               if (current()) {
-                retry = true;
+                backOff();
                 leases.release(name, lease);
               }
               throw error;

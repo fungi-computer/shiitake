@@ -520,6 +520,7 @@ export function openRuntimeCoordinator(
           .length > 0;
       return {
         pending: watchdogWake.pending || settledLag,
+        queued: watchdogWake.pending,
         nextWakeAt: watchdogWake.nextWakeAt,
       };
     });

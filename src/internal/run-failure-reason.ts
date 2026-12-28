@@ -1,3 +1,4 @@
+import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import {
   isContextOverflow,
   supplierCause,
@@ -112,4 +113,26 @@ export function returnedFailureReason(
     provider: run.message.provider,
     model: run.message.model,
   });
+}
+
+/** The step of one reply fan-out that failed; no message or stored content. */
+export type ReplyFanOutReason =
+  | "reply_disclosure_unavailable"
+  | "reply_work_facts_unavailable"
+  | "reply_staging_unavailable";
+
+/** A reply fan-out that may still succeed, with its cause and failed step. */
+export class ReplyFanOutError extends ShiitakeError {
+  constructor(
+    readonly reason: ReplyFanOutReason,
+    cause: unknown,
+  ) {
+    super(
+      "runtime",
+      "rejected",
+      "Agent reply fan-out is unavailable",
+      undefined,
+      cause,
+    );
+  }
 }

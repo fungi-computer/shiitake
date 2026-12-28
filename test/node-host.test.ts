@@ -255,7 +255,8 @@ it("retries after a failed pass even when the failure observer throws", async ()
           ? Promise.reject(new Error("first pass fails"))
           : Promise.resolve();
       },
-      pendingWork: () => Promise.resolve({ pending: false, nextWakeAt: null }),
+      pendingWork: () =>
+        Promise.resolve({ pending: false, queued: false, nextWakeAt: null }),
     });
     await settlePass();
     expect(reconciles).toBe(1);
@@ -287,7 +288,8 @@ it("keeps the earliest requested wake when a later one arrives", async () => {
         reconciles += 1;
         return Promise.resolve();
       },
-      pendingWork: () => Promise.resolve({ pending: false, nextWakeAt: null }),
+      pendingWork: () =>
+        Promise.resolve({ pending: false, queued: false, nextWakeAt: null }),
     });
     await settlePass();
     expect(reconciles).toBe(1);
@@ -321,7 +323,8 @@ it("caps far-future wake chunks and reconciles only after the original deadline"
     await host.runtime.bind({
       reconcileHost: undefined,
       reconcile,
-      pendingWork: () => Promise.resolve({ pending: false, nextWakeAt: null }),
+      pendingWork: () =>
+        Promise.resolve({ pending: false, queued: false, nextWakeAt: null }),
     });
     await settlePass();
     expect(reconcile).toHaveBeenCalledTimes(1);
@@ -398,7 +401,8 @@ it("cancels a rearmed far-future chunk when the bound host closes", async () => 
     await host.runtime.bind({
       reconcileHost: undefined,
       reconcile,
-      pendingWork: () => Promise.resolve({ pending: false, nextWakeAt: null }),
+      pendingWork: () =>
+        Promise.resolve({ pending: false, queued: false, nextWakeAt: null }),
     });
     await settlePass();
     host.scheduleWake(Date.now() + maximumDelay * 2 + 60_000);
@@ -438,7 +442,8 @@ it("replaces a capped chunk with an earlier hint without postponing it for a lat
     await host.runtime.bind({
       reconcileHost: undefined,
       reconcile,
-      pendingWork: () => Promise.resolve({ pending: false, nextWakeAt: null }),
+      pendingWork: () =>
+        Promise.resolve({ pending: false, queued: false, nextWakeAt: null }),
     });
     await settlePass();
     const farFuture = Date.now() + maximumDelay * 2 + 60_000;
@@ -594,7 +599,8 @@ it("keeps Session passes moving while delivery is held and joins delivery on clo
         markEntered();
         await delivery;
       },
-      pendingWork: () => Promise.resolve({ pending: false, nextWakeAt: null }),
+      pendingWork: () =>
+        Promise.resolve({ pending: false, queued: false, nextWakeAt: null }),
     });
     await entered;
     await expect.poll(() => reconciles).toBe(1);

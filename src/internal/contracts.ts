@@ -232,6 +232,8 @@ export type ToolSource = Readonly<{
 export type RuntimePendingWork = Readonly<{
   /** Immediate recovery work remains subject to the host's retry cadence. */
   pending: boolean;
+  /** Queued or running work is due now, besides any unsettled records. */
+  queued: boolean;
   /** Earliest owner-supplied wall-clock candidate for the shared host wake. */
   nextWakeAt: number | null;
 }>;
@@ -494,4 +496,8 @@ export type {
   GrantsDeliveryResult,
 } from "./woodstock/index.js";
 
-export type { TurnPhase, TurnObserver } from "./turn-observation.js";
+export type {
+  SettleReason,
+  TurnPhase,
+  TurnObserver,
+} from "./turn-observation.js";

@@ -141,6 +141,7 @@ it("stops only the extension whose hook dies, with a visible reason, and resume 
     ]);
     expect(await host.pendingWork()).toEqual({
       pending: false,
+      queued: false,
       nextWakeAt: null,
     });
     expect(errors).toHaveBeenCalledWith(
@@ -235,6 +236,7 @@ it("shares one Watchdog deadline between extension timers and real Post retries"
     );
     expect(await host.pendingWork()).toEqual({
       pending: false,
+      queued: false,
       nextWakeAt: 6000,
     });
     if (post === undefined || jobs === undefined)
@@ -253,6 +255,7 @@ it("shares one Watchdog deadline between extension timers and real Post retries"
     );
     expect(await host.pendingWork()).toEqual({
       pending: false,
+      queued: false,
       nextWakeAt: 3000,
     });
     available = true;
@@ -261,6 +264,7 @@ it("shares one Watchdog deadline between extension timers and real Post retries"
     expect(post.read("reply")).toEqual({ state: "delivered" });
     expect(await host.pendingWork()).toEqual({
       pending: false,
+      queued: false,
       nextWakeAt: 6000,
     });
   } finally {
@@ -288,6 +292,7 @@ it("fires a due timer once, admitting through the door with the extension as ori
     ).resolves.toEqual({ armed: true });
     expect(await host.pendingWork()).toEqual({
       pending: false,
+      queued: false,
       nextWakeAt: later,
     });
 
@@ -314,6 +319,7 @@ it("fires a due timer once, admitting through the door with the extension as ori
     ]);
     expect(await host.pendingWork()).toEqual({
       pending: false,
+      queued: false,
       nextWakeAt: later,
     });
   } finally {
@@ -872,6 +878,7 @@ it("does not re-fan mail or re-deliver settled runs after a cold reopen", async 
     const second = await openCore(fixture.owner, roster(), mail.room);
     expect(await second.host.pendingWork()).toEqual({
       pending: false,
+      queued: false,
       nextWakeAt: null,
     });
     await second.host.reconcile();

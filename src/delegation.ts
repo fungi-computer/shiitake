@@ -20,6 +20,12 @@ import {
 } from "./fleet.js";
 import { commandSettlementSchema } from "@fungi.computer/session-wire/client-wire";
 import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
+import type { SqliteOwner } from "./internal/contracts.js";
+import {
+  ReplyFanOutError,
+  type ReplyFanOutReason,
+} from "./internal/run-failure-reason.js";
+import { settlementRecordGone } from "./internal/woodstock/index.js";
 import * as Schema from "effect/Schema";
 import { agentMailAddressSchema } from "@fungi.computer/seam/machine-link-protocol";
 import {
@@ -165,6 +171,12 @@ export class AgentDelegation {
     if (source === undefined)
       throw new OperationRefused("Agent is outside this scope");
     return { ...identity, agents, source };
+  }
+
+  /** Whether an Agent is still in this Team; an unreadable directory fails. */
+  async isTeammate(agentId: string, signal: AbortSignal): Promise<boolean> {
+    const agents = await this.deps.directory().list(signal);
+    return agents.some((agent) => agent.agentId === agentId);
   }
 
   /** Recipient-local disclosure through the public host, never another Agent's RPC. */
@@ -476,10 +488,61 @@ export type AgentReplySettlement = (
   mail: BirdDogMail,
 ) => Promise<CommandSettlement | undefined>;
 
+/**
+ * Whether a reply's recipient is still in the sender's Team. False is a
+ * refusal; a check that cannot be answered must fail.
+ */
+export type AgentReplyRecipient = (mail: BirdDogMail) => Promise<boolean>;
+
+/**
+ * Current disclosure for one settled reply. A refusal stays a refusal. A read
+ * that fails because the work is no longer on record, such as in a deleted
+ * conversation, has nothing left to disclose: the reply goes as written to a
+ * recipient still in the Team. Every other failure is thrown, so the caller
+ * tries again.
+ */
+async function replyDisclosure(
+  storage: SqliteOwner,
+  replySettlement: AgentReplySettlement,
+  recipientInTeam: AgentReplyRecipient,
+  mail: BirdDogMail,
+): Promise<CommandSettlement | "record_gone" | undefined> {
+  try {
+    return await replySettlement(mail);
+  } catch (cause) {
+    if (
+      mail.from.kind === "agent" &&
+      mail.reply !== undefined &&
+      mail.reply.outcome !== "undeliverable" &&
+      settlementRecordGone(storage, mail.from.sessionId, mail.reply.commandId)
+    )
+      // The failed read may never have reached the membership check.
+      return (await recipientInTeam(mail)) ? "record_gone" : undefined;
+    throw cause;
+  }
+}
+
+/** Name the step of a reply fan-out that failed, keeping its cause. */
+async function fanOutStep<A>(
+  reason: ReplyFanOutReason,
+  step: () => Promise<A> | A,
+): Promise<A> {
+  try {
+    return await step();
+  } catch (cause) {
+    throw cause instanceof ReplyFanOutError
+      ? cause
+      : new ReplyFanOutError(reason, cause);
+  }
+}
+
 /** Current disclosure admission runs at every transport attempt, including frozen retries. */
 export function agentMailRoute(
   namespace: PostRoute<never, never>["namespace"],
   replySettlement: AgentReplySettlement,
+  /** The sending Agent's own store, which holds the Sessions replies are about. */
+  storage: SqliteOwner,
+  recipientInTeam: AgentReplyRecipient,
 ) {
   return definePostRoute({
     addressKind: "agent",
@@ -503,7 +566,12 @@ export function agentMailRoute(
             mail.reply !== undefined &&
             mail.reply.outcome !== "undeliverable" &&
             mail.reply.outcome !== "accepted" &&
-            (await replySettlement(mail)) === undefined
+            (await replyDisclosure(
+              storage,
+              replySettlement,
+              recipientInTeam,
+              mail,
+            )) === undefined
           )
             return "refused";
           return namespace.getByName(name).deliver(envelope);
@@ -523,12 +591,14 @@ export type AgentMailPost = Pick<
 export class AgentMail {
   constructor(
     private readonly deps: Readonly<{
-      storage: WatchdogSqliteOwner;
+      storage: SqliteOwner;
       post: () => AgentMailPost;
       identity: () =>
         DelegationIdentity | null | Promise<DelegationIdentity | null>;
       /** Only a typed disclosure refusal becomes undefined; missing settled facts must fail. */
       replySettlement: AgentReplySettlement;
+      /** Asked only when a reply's own record is gone. */
+      recipientInTeam: AgentReplyRecipient;
       /** Read the exact local settled work; never a model's envelope metadata. */
       workMeta: ShiitakeHost["readWorkMeta"];
       /** Route a terminal reply for this sender through its Fleet admission. */
@@ -641,32 +711,50 @@ export class AgentMail {
             );
             const admitted: Parameters<AgentMailPost["send"]>[0][] = [];
             for (const mail of replies) {
-              const facts = await this.deps.replySettlement(mail);
-              if (facts === undefined) continue;
-              if (mail.from.kind !== "agent")
-                throw new Error("Settled reply has no Agent");
-              const workMeta = await this.deps.workMeta(
-                mail.from.sessionId,
-                facts.terminal.commandId,
+              const disclosed = await fanOutStep(
+                "reply_disclosure_unavailable",
+                async () => {
+                  const facts = await replyDisclosure(
+                    this.deps.storage,
+                    this.deps.replySettlement,
+                    this.deps.recipientInTeam,
+                    mail,
+                  );
+                  if (facts === undefined) return undefined;
+                  if (facts === "record_gone") return mail;
+                  const { from } = mail;
+                  if (from.kind !== "agent")
+                    throw new Error("Settled reply has no Agent");
+                  const workMeta = await fanOutStep(
+                    "reply_work_facts_unavailable",
+                    () =>
+                      this.deps.workMeta(
+                        from.sessionId,
+                        facts.terminal.commandId,
+                      ),
+                  );
+                  return {
+                    ...mail,
+                    meta: delegationReplyWorkMeta(workMeta),
+                    content:
+                      facts.terminal.outcome === "cancelled"
+                        ? mail.content
+                        : facts.content || mail.content,
+                  };
+                },
               );
-              admitted.push(
-                await this.envelope({
-                  ...mail,
-                  meta: delegationReplyWorkMeta(workMeta),
-                  content:
-                    facts.terminal.outcome === "cancelled"
-                      ? mail.content
-                      : facts.content || mail.content,
-                }),
-              );
+              if (disclosed !== undefined)
+                admitted.push(await this.envelope(disclosed));
             }
-            this.deps.storage.transactionSync(() => {
-              for (const envelope of admitted) {
-                if (this.deps.post().read(envelope.key) === undefined)
-                  this.deps.post().send(envelope);
-              }
+            await fanOutStep("reply_staging_unavailable", async () => {
+              this.deps.storage.transactionSync(() => {
+                for (const envelope of admitted) {
+                  if (this.deps.post().read(envelope.key) === undefined)
+                    this.deps.post().send(envelope);
+                }
+              });
+              if (admitted.length > 0) await this.deps.wake();
             });
-            if (admitted.length > 0) await this.deps.wake();
           },
           catch: (cause) =>
             new BirdDogError("Agent reply fan-out is unavailable", { cause }),

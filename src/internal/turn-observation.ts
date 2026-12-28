@@ -1,5 +1,19 @@
 import type { MuleEvent } from "@fungi.computer/mule";
 
+/**
+ * The closed result of one settlement pass over one ended turn. `retrying`
+ * may still succeed; every other value is final.
+ */
+export type SettleReason =
+  | "recorded"
+  | "session_missing"
+  | "session_refused"
+  | "work_missing"
+  | "work_payload_invalid"
+  | "record_unreadable"
+  | "record_conflict"
+  | "retrying";
+
 /** Content-free lifecycle facts; hosts add their own Team and Agent scope. */
 export type TurnPhase = Readonly<{
   sessionId: string;
@@ -15,6 +29,8 @@ export type TurnPhase = Readonly<{
     | "settle";
   attempt?: number;
   outcome?: string;
+  /** On `settle`: what recording the outcome came to. */
+  reason?: SettleReason;
   toolCallId?: string;
   tool?: string;
 }>;

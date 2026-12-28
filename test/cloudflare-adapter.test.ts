@@ -23,9 +23,7 @@ import {
   type ModelPreference,
 } from "@fungi.computer/session-wire";
 import * as Effect from "effect/Effect";
-import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import { inspect } from "node:util";
 
 import {
   defineExtension,
@@ -36,6 +34,7 @@ import {
   createNativeSqliteOwnerFixture,
   noExtensions,
 } from "./fixtures/native-sqlite-owner.fixture.js";
+import { ReplyFanOutError } from "../src/internal/run-failure-reason.js";
 
 /** The one structured shape `ShiitakeDO.alarm()` logs through Effect's logger. */
 type AlarmFailureLog = Readonly<{
@@ -1312,6 +1311,7 @@ it("runs every host module and preserves the earliest wake through a failed pass
       cause: channelCause,
     },
   );
+  let inboxRejects: Error = inboxFailure;
   const logs = vi.spyOn(console, "log").mockImplementation(() => undefined);
   const agent = await automaticShiitake(
     { storage, waitUntil: (task) => tasks.push(task) },
@@ -1327,7 +1327,7 @@ it("runs every host module and preserves the earliest wake through a failed pass
         {
           pending: () => inbox,
           run: () =>
-            failInbox ? Promise.reject(inboxFailure) : Promise.resolve(),
+            failInbox ? Promise.reject(inboxRejects) : Promise.resolve(),
         },
         {
           pending: () => channel,
@@ -1353,48 +1353,72 @@ it("runs every host module and preserves the earliest wake through a failed pass
     await agent.alarm();
     for (const task of tasks) await task;
     expect(channelPasses).toBe(before + 1);
-    expect(logs).toHaveBeenCalled();
-    const reportedValues = logs.mock.calls
-      .flatMap((args: unknown[]) => args)
-      .filter(Redacted.isRedacted);
-    const reportedErrors = reportedValues
-      .map(Redacted.value)
-      .filter((value): value is Error => value instanceof Error);
-    expect(reportedErrors.find((error) => error === inboxFailure)).toBe(
-      inboxFailure,
+    const decodeLine = Schema.decodeUnknownSync(
+      Schema.Record(
+        Schema.String,
+        Schema.Union([Schema.String, Schema.Number]),
+      ),
     );
-    expect(reportedErrors.find((error) => error === channelFailure)).toBe(
-      channelFailure,
-    );
-    expect(inboxFailure.cause).toBe(inboxCause);
-    expect(channelFailure.cause).toBe(channelCause);
-    const aggregate = reportedErrors.find(
-      (error) => error instanceof AggregateError,
-    );
-    expect(aggregate?.errors).toEqual([inboxFailure, channelFailure]);
-    expect(logs).toHaveBeenCalledWith(
-      expect.any(String),
-      "shiitake_reconciliation_failed",
-      reportedValues.find((value) => Redacted.value(value) === inboxFailure),
-      expect.objectContaining({ operation: "host-work.run", moduleIndex: 0 }),
-    );
-    expect(logs).toHaveBeenCalledWith(
-      expect.any(String),
-      "shiitake_reconciliation_failed",
-      reportedValues.find((value) => Redacted.value(value) === aggregate),
-      expect.objectContaining({ operation: "durable-wake.reconcile" }),
-    );
-    expect(JSON.stringify(logs.mock.calls)).not.toContain(secretMarker);
-    expect(inspect(logs.mock.calls, { depth: null })).not.toContain(
-      secretMarker,
-    );
-    expect(
+    const lines = () =>
       logs.mock.calls
-        .flatMap((args: unknown[]) => args)
-        .map(String)
-        .join(" "),
-    ).not.toContain(secretMarker);
+        .filter(([, event]) => event === "shiitake_reconciliation_failed")
+        .map(([, , annotations]) => decodeLine(annotations));
+    const failed = { boundary: "runtime" };
+    expect(lines()).toEqual([
+      {
+        ...failed,
+        errorName: "Error",
+        operation: "host-work.run",
+        moduleIndex: 0,
+      },
+      {
+        ...failed,
+        errorName: "Error",
+        operation: "host-work.run",
+        moduleIndex: 1,
+      },
+      {
+        ...failed,
+        errorName: "AggregateError",
+        operation: "durable-wake.reconcile",
+        retryInMs: 5_000,
+      },
+    ]);
+    // A pass that keeps failing waits longer each time.
+    for (const retryInMs of [10_000, 20_000]) {
+      logs.mockClear();
+      await agent.alarm();
+      for (const task of tasks) await task;
+      expect(lines().at(-1)).toEqual(expect.objectContaining({ retryInMs }));
+    }
+    expect(JSON.stringify(logs.mock.calls)).not.toContain(secretMarker);
     expect(await storage.getAlarm()).toBeLessThan(now + 60_000);
+    // A failed reply fan-out names its step, never what it carried.
+    logs.mockClear();
+    inboxRejects = new ReplyFanOutError(
+      "reply_disclosure_unavailable",
+      new TypeError(secretMarker),
+    );
+    await agent.alarm();
+    for (const task of tasks) await task;
+    expect(lines()[0]).toMatchObject({
+      reason: "reply_disclosure_unavailable",
+      errorName: "TypeError",
+    });
+    inboxRejects = inboxFailure;
+    // The backed-off pass never pushes out another owner's due wake.
+    const dueSoon = Date.now() + 8_000;
+    channel = { due: false, nextWakeAt: dueSoon };
+    await agent.alarm();
+    for (const task of tasks) await task;
+    expect(await storage.getAlarm()).toBeLessThanOrEqual(dueSoon);
+    channel = { due: false, nextWakeAt: null };
+    inbox = { due: false, nextWakeAt: null };
+    const before40 = Date.now();
+    await agent.alarm();
+    for (const task of tasks) await task;
+    // With nothing else to wake for, the backoff holds.
+    expect(await storage.getAlarm()).toBeGreaterThanOrEqual(before40 + 40_000);
 
     failInbox = false;
     channel = { due: false, nextWakeAt: null };

@@ -25,14 +25,14 @@ import {
   readWorksSentBy,
 } from "../src/internal/woodstock/work-senders.js";
 
-// Work whose Session repair cannot run: the payload no longer decodes, so
-// every reconcile fails before Session controls are touched.
+// Work whose Session repair cannot run yet: this store has no Session tables,
+// so every reconcile fails before Session controls are touched.
 const unrepairable: WatchdogSettledJob = {
   jobId: "work-1",
   queue: "session-1",
   lane: "default",
   priority: 0,
-  payload: { broken: true },
+  payload: { work: { sessionId: "session-1", commandFactId: "command-1" } },
   state: "settled",
   outcome: "failed",
 };
@@ -265,7 +265,7 @@ async function publishedFor(
     expect(outcome).toHaveProperty("failure.boundary", "runtime");
     expect(outcome).toHaveProperty(
       "failure.message",
-      "Agent work payload is invalid",
+      "Session lineage state is unavailable",
     );
     expect(outcome).toHaveProperty("failure.underlying", expect.any(Error));
     expect(phases).toEqual([
@@ -274,6 +274,7 @@ async function publishedFor(
         workId: "work-1",
         phase: "settle",
         outcome: "failed",
+        reason: "retrying",
       },
     ]);
     const signal = await Effect.runPromise(watcher.pollSignal);
