@@ -189,6 +189,7 @@ export function openRuntimeCoordinator(
         }>
       | undefined;
     let preparing = false;
+    let applying = false;
     const requestBoundWake = Effect.suspend(
       () =>
         boundRuntime.requestWake ??
@@ -286,8 +287,17 @@ export function openRuntimeCoordinator(
                       Effect.fail(new WatchdogError("execution_failed")))
                     : Effect.gen(function* () {
                         const pending = pendingConfiguration;
-                        if (pending !== undefined) {
-                          yield* pending.apply;
+                        // One being prepared builds on this one, so it
+                        // waits for the next turn.
+                        if (pending !== undefined && !preparing) {
+                          applying = true;
+                          yield* pending.apply.pipe(
+                            Effect.ensuring(
+                              Effect.sync(() => {
+                                applying = false;
+                              }),
+                            ),
+                          );
                           const { tools: oldTools, ...base } = options;
                           void oldTools;
                           turnOptions = { ...base, ...pending.configuration };
@@ -596,11 +606,7 @@ export function openRuntimeCoordinator(
     return Object.freeze({
       prepareConfiguration: (configuration) =>
         Effect.gen(function* () {
-          if (
-            lifecycleState !== "open" ||
-            preparing ||
-            pendingConfiguration !== undefined
-          )
+          if (lifecycleState !== "open" || preparing || applying)
             return yield* Effect.fail(
               runtimeFailure(
                 "A configuration change is already pending, or the Agent is closing",

@@ -155,6 +155,41 @@ it("diffs lifecycle members and refuses failed additions and same-ID replacement
     } finally {
       clock.mockRestore();
     }
+    // A second configuration before any turn replaces the waiting one.
+    (
+      await agent.prepareConfiguration(
+        roster([unchanged, member("superseded")]),
+      )
+    ).commit();
+    (
+      await agent.prepareConfiguration(roster([unchanged, member("latest")]))
+    ).commit();
+    await session.send("The newest one.", { requestId: "newest" });
+    await runtime.runNext();
+    expect(closed).toContain("superseded");
+    expect(await session.extension("latest").call("ping", {})).toBe("latest");
+    await expect(
+      session.extension("superseded").call("ping", {}),
+    ).rejects.toThrow();
+
+    // A replacement that fails, or that is discarded, loses nothing.
+    const accepted = [unchanged, member("latest"), member("accepted")];
+    (await agent.prepareConfiguration(roster(accepted))).commit();
+    await expect(
+      agent.prepareConfiguration(
+        roster([unchanged, member("broken", "1.0.0", true)]),
+      ),
+    ).rejects.toThrow(/probe startup failed/u);
+    await (
+      await agent.prepareConfiguration(roster([unchanged, member("abandoned")]))
+    ).discard();
+    expect(closed).toContain("abandoned");
+    await session.send("The accepted one.", { requestId: "accepted" });
+    await runtime.runNext();
+    expect(await session.extension("accepted").call("ping", {})).toBe(
+      "accepted",
+    );
+    expect(started.filter((id) => id === "accepted")).toHaveLength(1);
   } finally {
     await agent.close();
     fixture.close();

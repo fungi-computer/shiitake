@@ -1,5 +1,14 @@
 # @fungi.computer/shiitake
 
+## 0.33.6
+
+### Patch Changes
+
+- Changes since 0.33.5:
+
+  - fix(shiitake): keep the waiting configuration until a new one is accepted
+  - fix(shiitake): let a newer configuration replace a waiting one
+
 ## 0.33.5
 
 ### Patch Changes

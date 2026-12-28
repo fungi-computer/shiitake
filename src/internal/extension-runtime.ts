@@ -1662,11 +1662,55 @@ export function openExtensionRuntime(
         ),
     });
 
+    // Started for a configuration that no turn has applied yet. A later one
+    // reuses them; a failed or discarded one leaves them as they were.
+    const waiting = new Map<
+      ExtensionId,
+      Readonly<{ member: Member; emptyNamespace: boolean }>
+    >();
+    /** Close members that never ran and forget what only their start wrote. */
+    const release = (
+      started: ReadonlyMap<
+        ExtensionId,
+        Readonly<{ member: Member; emptyNamespace: boolean }>
+      >,
+    ) =>
+      Effect.forEach(
+        [...started.values()].reverse(),
+        ({ member }) =>
+          Effect.exit(
+            member.scope === undefined
+              ? Effect.void
+              : Scope.close(member.scope, Exit.void),
+          ),
+        { concurrency: 1 },
+      ).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            // Include failed preparation: its cursor and stopped status
+            // are written outside the core preparation transaction.
+            // Finalizers may write state, so clear namespaces only after
+            // all candidate scopes have closed, including the failure.
+            owner.transactionSync(() => {
+              for (const [id, { emptyNamespace }] of started) {
+                if (!emptyNamespace) continue;
+                deleteAllRecords(owner, id);
+                deleteExtensionTimers(owner, input.watchdog, id);
+                deleteExtensionActivationMetadata(owner, id);
+              }
+            });
+            for (const id of started.keys()) incompatibleMigrations.delete(id);
+          }),
+        ),
+        Effect.flatMap(Exit.asVoidAll),
+      );
+
     const runtime: ExtensionRuntime = {
       stage: (admitted) =>
         Effect.gen(function* () {
           const changed = admitted.filter((next) => {
-            const previous = members.get(next.id);
+            const previous =
+              members.get(next.id) ?? waiting.get(next.id)?.member;
             return (
               previous !== undefined &&
               previous.admitted.fingerprint !== next.fingerprint
@@ -1680,62 +1724,38 @@ export function openExtensionRuntime(
                 `Extensions ${changed.map(({ id }) => id).join(", ")}: this change needs a restart: run fungi stop, then reopen fungi`,
               ),
             );
+          const added = admitted.filter(
+            (next) => !members.has(next.id) && !waiting.has(next.id),
+          );
           // Roster absence does not imply empty storage: removed extensions
           // and previous Agent sessions can leave healthy records and timers.
           // Capture all eligible IDs before any preparation or startup writes.
           const emptyNamespaces = owner.transactionSync(
             () =>
               new Set(
-                admitted
-                  .filter(
-                    (next) =>
-                      !members.has(next.id) &&
-                      !hasExtensionNamespace(owner, next.id),
-                  )
+                added
+                  .filter((next) => !hasExtensionNamespace(owner, next.id))
                   .map(({ id }) => id),
               ),
           );
-          const additions = new Map<ExtensionId, Member>();
-          const discard = Effect.suspend(() =>
-            Effect.forEach(
-              [...additions.values()].reverse(),
-              (member) =>
-                Effect.exit(
-                  member.scope === undefined
-                    ? Effect.void
-                    : Scope.close(member.scope, Exit.void),
-                ),
-              { concurrency: 1 },
-            ).pipe(
-              Effect.tap(() =>
-                Effect.sync(() => {
-                  // Include failed preparation: its cursor and stopped status
-                  // are written outside the core preparation transaction.
-                  // Finalizers may write state, so clear namespaces only after
-                  // all candidate scopes have closed, including the failure.
-                  owner.transactionSync(() => {
-                    for (const id of additions.keys()) {
-                      if (!emptyNamespaces.has(id)) continue;
-                      deleteAllRecords(owner, id);
-                      deleteExtensionTimers(owner, input.watchdog, id);
-                      deleteExtensionActivationMetadata(owner, id);
-                    }
-                  });
-                  for (const next of admitted)
-                    if (!members.has(next.id))
-                      incompatibleMigrations.delete(next.id);
-                }),
-              ),
-              Effect.flatMap(Exit.asVoidAll),
-            ),
-          );
+          const own = new Map<
+            ExtensionId,
+            Readonly<{ member: Member; emptyNamespace: boolean }>
+          >();
+          const discard = Effect.suspend(() => {
+            for (const id of own.keys()) waiting.delete(id);
+            return release(own);
+          });
           yield* Effect.gen(function* () {
-            for (const next of admitted)
-              if (!members.has(next.id))
-                yield* startMember(next, true, (member) => {
-                  additions.set(next.id, member);
+            for (const next of added)
+              yield* startMember(next, true, (member) => {
+                own.set(next.id, {
+                  member,
+                  emptyNamespace: emptyNamespaces.has(next.id),
                 });
+              });
           }).pipe(Effect.onError(() => discard));
+          for (const [id, started] of own) waiting.set(id, started);
           const target = new Set(admitted.map(({ id }) => id));
           let settled = false;
           return {
@@ -1785,7 +1805,13 @@ export function openExtensionRuntime(
                   members.delete(id);
                   incompatibleMigrations.delete(member.admitted.id);
                 }
-              for (const [id, member] of additions) members.set(id, member);
+              const unwanted = new Map(
+                [...waiting].filter(([id]) => !target.has(id)),
+              );
+              for (const [id, { member }] of waiting)
+                if (target.has(id)) members.set(id, member);
+              waiting.clear();
+              yield* release(unwanted);
               settled = true;
             }),
           };
