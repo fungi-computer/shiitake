@@ -1,5 +1,13 @@
 # @fungi.computer/shiitake
 
+## 0.33.9
+
+### Patch Changes
+
+- Updated dependencies
+  - @fungi.computer/carrier@0.5.7
+  - @fungi.computer/seam@0.2.36
+
 ## 0.33.8
 
 ### Patch Changes

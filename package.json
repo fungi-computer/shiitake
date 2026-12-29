@@ -1,6 +1,6 @@
 {
   "name": "@fungi.computer/shiitake",
-  "version": "0.33.8",
+  "version": "0.33.9",
   "author": "Levi <levi@technomancy.dev>",
   "description": "Shiitake by Fungi: open-source AI agents with durable conversations, tools and permissions checked by the system.",
   "type": "module",
@@ -95,11 +95,11 @@
   "dependencies": {
     "@fungi.computer/bird-dog": "0.3.32",
     "@fungi.computer/cairn": "0.1.3",
-    "@fungi.computer/carrier": "0.5.6",
+    "@fungi.computer/carrier": "0.5.7",
     "@fungi.computer/knapsack": "0.6.20",
     "@fungi.computer/mule": "0.7.0",
     "@fungi.computer/mycelium": "0.6.44",
-    "@fungi.computer/seam": "0.2.35",
+    "@fungi.computer/seam": "0.2.36",
     "@fungi.computer/watchdog": "0.5.2",
     "effect": "4.0.2",
     "zod": "4.4.3",
