@@ -1,7 +1,9 @@
 // Runtime for every law here: Node 24, `node:sqlite` (Woodstock's Local host).
+import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vitest";
 
+import type { UserMessage } from "@fungi.computer/mule/effect";
 import type { SessionSnapshot } from "@fungi.computer/session-wire";
 import type { SqliteOwner } from "../src/internal/contracts.js";
 import {
@@ -65,7 +67,7 @@ function append(
 
 function command(
   workId: string,
-  content: string,
+  content: UserMessage["content"],
   targetWorkId?: string,
 ): StoredSessionEntry {
   const entry = {
@@ -784,7 +786,85 @@ function picturesIn(
   };
 }
 
+function contextTokens(rows: readonly woodstock.StoredSessionRow[]) {
+  return estimateContextTokens(woodstock.buildSessionContext(rows)).tokens;
+}
+
 describe("a context read bounds the picture bytes it loads (Node, node:sqlite)", () => {
+  it("keeps picture counts, not picture data, in the footer's reusable window", () => {
+    withStore((owner) => {
+      const sessionId = "footer";
+      const read = woodstock.openSessionContextPathReader(owner);
+      const picture = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB";
+      const image = {
+        type: "image",
+        data: picture,
+        mimeType: "image/png",
+      } as const;
+      const check = (content: UserMessage["content"]) => {
+        append(owner, sessionId, command(sessionIds.work.generate(), content));
+        const full = woodstock.readSessionContextPath(owner, { sessionId });
+        const cached = read(sessionId);
+        // A second read at this tip returns the window still held by the reader.
+        expect(read(sessionId)).toBe(cached);
+        expect(contextTokens(cached)).toBe(contextTokens(full));
+        expect(JSON.stringify(cached)).not.toContain(picture);
+      };
+      check("Text only");
+      check([image]);
+      check([{ type: "text", text: "Compare these" }, image, image]);
+      const full = woodstock.readSessionContextPath(owner, { sessionId });
+      expect(JSON.stringify(woodstock.buildSessionContext(full))).toContain(
+        picture,
+      );
+    });
+  });
+
+  it("drops the payload from both the tool outcome and its message in the footer only", () => {
+    withStore((owner) => {
+      const sessionId = "footer-tool";
+      const looked = lookAtPictures(owner, sessionId, 1, 128);
+      const read = woodstock.openSessionContextPathReader(owner);
+      const cached = read(sessionId);
+      const full = woodstock.readSessionContextPath(owner, { sessionId });
+      expect(JSON.stringify(cached)).not.toContain(looked.picture(0));
+      const messages = (rows: typeof full) =>
+        woodstock.buildSessionContext(rows, looked.work);
+      expect(picturesIn(messages(full)).whole).toEqual([looked.picture(0)]);
+      expect(estimateContextTokens(messages(cached)).tokens).toBe(
+        estimateContextTokens(messages(full)).tokens,
+      );
+    });
+  });
+
+  it("counts the same pictures as a fresh read when an append pushes old ones out", () => {
+    withStore((store) => {
+      const sessionId = "footer-cutoff";
+      woodstock.boundLoadedPictures(store);
+      const read = woodstock.openSessionContextPathReader(store);
+      const image = {
+        type: "image",
+        data: "A".repeat(1_000_000),
+        mimeType: "image/png",
+      } as const;
+      const send = () => {
+        append(store, sessionId, command(sessionIds.work.generate(), [image]));
+        return read(sessionId);
+      };
+      const first = send()[0];
+      for (let n = 2; n < 20; n++) send();
+      const before = send();
+      // The first marker is still reusable, though the images could not fit.
+      expect(before[0]).toBe(first);
+      const fresh = () =>
+        woodstock.readSessionContextPath(store, { sessionId });
+      expect(contextTokens(before)).toBe(contextTokens(fresh()));
+      const after = send();
+      expect(JSON.stringify(after[0])).toContain("no longer sent");
+      expect(contextTokens(after)).toBe(contextTokens(fresh()));
+    });
+  });
+
   it("loads the newest of 150 large pictures and a line for each older one", () => {
     withStore((store) => {
       const sessionId = "many-pictures";
@@ -927,19 +1007,14 @@ describe("a context read bounds the picture bytes it loads (Node, node:sqlite)",
       const picture = "A".repeat(700_000);
       for (let index = 0; index < 40; index += 1) {
         const work = sessionIds.work.generate();
-        const sent = command(work, `picture ${String(index)}`);
-        if (sent.kind !== "command" || !("message" in sent))
-          throw new Error("expected a prompt");
-        append(owner, sessionId, {
-          ...sent,
-          message: {
-            ...sent.message,
-            content: [
-              { type: "text", text: `picture ${String(index)}` },
-              { type: "image", data: picture, mimeType: "image/png" },
-            ],
-          },
-        });
+        append(
+          owner,
+          sessionId,
+          command(work, [
+            { type: "text", text: `picture ${String(index)}` },
+            { type: "image", data: picture, mimeType: "image/png" },
+          ]),
+        );
         append(owner, sessionId, {
           kind: "message",
           workId: work,

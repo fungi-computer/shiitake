@@ -1,5 +1,20 @@
 # @fungi.computer/shiitake
 
+## 0.34.1
+
+### Patch Changes
+
+- Changes since 0.34.0:
+
+  - perf(shiitake): keep image payloads out of footer cache
+
+- Updated dependencies
+  - @fungi.computer/mule@0.7.2
+  - @fungi.computer/knapsack@0.6.28
+  - @fungi.computer/mycelium@0.6.49
+  - @fungi.computer/session-wire@0.3.1
+  - @fungi.computer/veil@0.18.2
+
 ## 0.34.0
 
 ### Minor Changes

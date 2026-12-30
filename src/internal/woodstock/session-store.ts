@@ -3900,6 +3900,7 @@ function readContextWindow(
   later: readonly MeasuredRow[] = [],
 ): Readonly<{
   rows: readonly StoredSessionRow[];
+  pictureBytes: number;
   compacted: boolean;
   later: readonly StoredSessionRow[];
 }> {
@@ -3944,7 +3945,9 @@ function readContextWindow(
     .toArray()
     .map(parseMeasuredRow);
   const laterIds = new Set(later.map(({ id }) => id));
-  const loaded = loadContextRows(owner, [...window, ...later]);
+  const measured = [...window, ...later];
+  const pictureBytes = measuredPictureBytes(measured);
+  const loaded = loadContextRows(owner, measured, pictureBytes);
   const rows = loaded.filter(({ id }) => !laterIds.has(id));
   const kept = rows[0];
   if (kept === undefined) throw unavailable(failures.empty);
@@ -3961,6 +3964,7 @@ function readContextWindow(
     throw unavailable(failures.missingParent);
   return Object.freeze({
     rows: Object.freeze(rows),
+    pictureBytes,
     compacted,
     later: Object.freeze(loaded.filter(({ id }) => laterIds.has(id))),
   });
@@ -4021,58 +4025,80 @@ function parseMeasuredRow(raw: RawRow): MeasuredRow {
   return decoded.success;
 }
 
-/** The row with each of its pictures left as a line of text. */
-function withoutPictures(row: StoredSessionRow): StoredSessionRow {
-  const value = Object.freeze({
-    ...row,
-    entry: entryWithoutPictures(row.entry),
-  });
-  contextRowCharacters.set(value, JSON.stringify(value.entry).length);
+function projectPictures(
+  row: StoredSessionRow,
+  project: typeof leaveImages,
+): StoredSessionRow {
+  const entry = projectEntryPictures(row.entry, project);
+  if (entry === row.entry) return row;
+  const value = Object.freeze({ ...row, entry });
+  contextRowCharacters.set(value, JSON.stringify(entry).length);
   return value;
 }
 
-function entryWithoutPictures(entry: StoredSessionEntry): StoredSessionEntry {
+function hasPictures(
+  content: UserMessage["content"],
+): content is Exclude<UserMessage["content"], string> {
+  return (
+    isPromptParts(content) && content.some((part) => part.type === "image")
+  );
+}
+
+function projectMessagePictures(
+  message: ModelMessage,
+  project: typeof leaveImages,
+): ModelMessage {
+  if (message.role !== "user" && message.role !== "toolResult") return message;
+  if (!hasPictures(message.content)) return message;
+  return { ...message, content: project(message.role, message.content) };
+}
+
+function projectEntryPictures(
+  entry: StoredSessionEntry,
+  project: typeof leaveImages,
+): StoredSessionEntry {
   switch (entry.kind) {
-    case "message":
-      if (entry.value.role === "toolResult")
-        return {
-          ...entry,
-          value: {
-            ...entry.value,
-            content: leaveImages("toolResult", entry.value.content),
-          },
-        };
-      return entry.value.role === "user" && Array.isArray(entry.value.content)
-        ? {
-            ...entry,
-            value: {
-              ...entry.value,
-              content: leaveImages("user", entry.value.content),
-            },
-          }
-        : entry;
+    case "message": {
+      const value = projectMessagePictures(entry.value, project);
+      return value === entry.value ? entry : { ...entry, value };
+    }
     case "tool_outcome":
     case "tool_late_result":
+      if (!hasPictures(entry.result.content)) return entry;
       return {
         ...entry,
         result: {
           ...entry.result,
-          content: leaveImages("toolResult", entry.result.content),
+          content: project("toolResult", entry.result.content),
         },
       };
     case "command":
-      return "message" in entry && Array.isArray(entry.message.content)
+      return "message" in entry && hasPictures(entry.message.content)
         ? {
             ...entry,
             message: {
               ...entry.message,
-              content: leaveImages("user", entry.message.content),
+              content: project("user", entry.message.content),
             },
           }
         : entry;
     default:
       return entry;
   }
+}
+
+function measuredPictureBytes(rows: readonly MeasuredRow[]): number {
+  return rows.reduce(
+    (sum, row) => sum + (row.picture === 1 ? row.bytes : 0),
+    0,
+  );
+}
+
+function pictureExcess(owner: SqliteOwner, total: number): number {
+  return isolateOwners.has(owner)
+    ? Math.ceil(Math.max(0, total - loadedPictureBytes) / pictureStepBytes) *
+        pictureStepBytes
+    : 0;
 }
 
 /**
@@ -4086,18 +4112,12 @@ function entryWithoutPictures(entry: StoredSessionEntry): StoredSessionEntry {
 function loadContextRows(
   owner: SqliteOwner,
   measured: readonly MeasuredRow[],
+  total = measuredPictureBytes(measured),
 ): readonly StoredSessionRow[] {
   const ordered = [...measured].sort(
     (left, right) => left.sequence - right.sequence,
   );
-  const total = ordered.reduce(
-    (sum, row) => sum + (row.picture === 1 ? row.bytes : 0),
-    0,
-  );
-  let excess = isolateOwners.has(owner)
-    ? Math.ceil(Math.max(0, total - loadedPictureBytes) / pictureStepBytes) *
-      pictureStepBytes
-    : 0;
+  let excess = pictureExcess(owner, total);
   const left = new Set<string>();
   for (const row of ordered) {
     if (excess <= 0) break;
@@ -4116,7 +4136,9 @@ function loadContextRows(
       )
       .toArray()
       .map((raw) => parseEntryRow(owner, raw));
-  const smaller = [...left].flatMap((id) => load([id]).map(withoutPictures));
+  const smaller = [...left].flatMap((id) =>
+    load([id]).map((row) => projectPictures(row, leaveImages)),
+  );
   const whole = load(ordered.flatMap(({ id }) => (left.has(id) ? [] : [id])));
   return Object.freeze(
     [...smaller, ...whole].sort(
@@ -4138,12 +4160,25 @@ export function readSessionContextPath(
   owner: SqliteOwner,
   input: Readonly<{ sessionId: string; workId?: string }>,
 ): readonly StoredSessionRow[] {
+  return readContextPath(owner, input).rows;
+}
+
+type ContextPath = Readonly<{
+  rows: readonly StoredSessionRow[];
+  pictureBytes: number;
+}>;
+
+function readContextPath(
+  owner: SqliteOwner,
+  input: Readonly<{ sessionId: string; workId?: string }>,
+): ContextPath {
   const leaf = readSessionRow(owner, input.sessionId)?.leaf_id;
-  if (leaf === undefined || leaf === null) return Object.freeze([]);
+  if (leaf === undefined || leaf === null)
+    return { rows: Object.freeze([]), pictureBytes: 0 };
   const window = readContextWindow(owner, input.sessionId, leaf);
   const kept = window.rows[0];
-  if (!window.compacted || kept === undefined) return window.rows;
-  return Object.freeze([
+  if (!window.compacted || kept === undefined) return window;
+  const rows = Object.freeze([
     ...readDecidingFacts(
       owner,
       input.sessionId,
@@ -4153,23 +4188,33 @@ export function readSessionContextPath(
     ),
     ...window.rows,
   ]);
+  return { rows, pictureBytes: window.pictureBytes };
 }
 
 const contextCacheRowLimit = 4_096;
 const contextCacheCharacterLimit = 8 * 1024 * 1024;
 
+// Pi counts image blocks, not their data. Keep their place in the footer
+// only; neither the model's context nor the stored entry is changed.
+const imageMarkers: typeof leaveImages = (_, content) =>
+  content.map((part) => (part.type === "image" ? { ...part, data: "" } : part));
+
+function footerRow(row: StoredSessionRow): StoredSessionRow {
+  return projectPictures(row, imageMarkers);
+}
+
 function appendContextPath(
   owner: SqliteOwner,
   sessionId: string,
   lineage: SessionLineage,
-  previous: readonly StoredSessionRow[],
-): readonly StoredSessionRow[] | undefined {
-  const tip = previous.at(-1);
+  previous: ContextPath,
+): ContextPath | undefined {
+  const tip = previous.rows.at(-1);
   if (tip === undefined) return undefined;
   if (lineage.tipId === tip.id) return previous;
   if (
-    previous[0]?.parentId !== null ||
-    previous.some(({ entry }) => entry.kind === "compaction") ||
+    previous.rows[0]?.parentId !== null ||
+    previous.rows.some(({ entry }) => entry.kind === "compaction") ||
     lineage.newestSequence <= tip.sequence ||
     lineage.newestSequence - tip.sequence > lineageRowLimit ||
     !lineageHasSequence(owner, lineage, tip.sequence)
@@ -4190,7 +4235,16 @@ function appendContextPath(
     lineage.newestSequence,
     lineageRowLimit + 1,
   ).map(parseMeasuredRow);
-  const loaded = loadContextRows(owner, appended);
+  // The cache no longer carries the image data. Use the original SQL byte
+  // count to notice when an older image must turn into an omission line.
+  const added = measuredPictureBytes(appended);
+  const pictureBytes = previous.pictureBytes + added;
+  if (
+    pictureExcess(owner, pictureBytes) !==
+    pictureExcess(owner, previous.pictureBytes)
+  )
+    return undefined;
+  const loaded = loadContextRows(owner, appended, added);
   let parent = tip.id;
   for (const row of loaded) {
     if (row.parentId !== parent || row.entry.kind === "compaction")
@@ -4198,7 +4252,10 @@ function appendContextPath(
     parent = row.id;
   }
   return appended.length <= lineageRowLimit && parent === lineage.tipId
-    ? Object.freeze([...previous, ...loaded])
+    ? {
+        rows: Object.freeze([...previous.rows, ...loaded.map(footerRow)]),
+        pictureBytes,
+      }
     : undefined;
 }
 
@@ -4209,20 +4266,18 @@ function appendContextPath(
  * Session ever visited. Compaction and branch changes take a fresh window.
  */
 export function openSessionContextPathReader(owner: SqliteOwner) {
-  let cached:
-    | Readonly<{
-        sessionId: string;
-        rows: readonly StoredSessionRow[];
-      }>
-    | undefined;
+  let cached: (ContextPath & { sessionId: string }) | undefined;
   return (sessionId: string): readonly StoredSessionRow[] => {
     // This also refuses a Session whose lineage guard marked it damaged.
     const lineage = readSessionLineage(owner, { sessionId });
-    const previous = cached?.sessionId === sessionId ? cached.rows : undefined;
-    let rows: readonly StoredSessionRow[] | undefined;
-    if (lineage !== undefined && previous !== undefined)
-      rows = appendContextPath(owner, sessionId, lineage, previous);
-    rows ??= readSessionContextPath(owner, { sessionId });
+    let path: ContextPath | undefined;
+    if (lineage !== undefined && cached?.sessionId === sessionId)
+      path = appendContextPath(owner, sessionId, lineage, cached);
+    if (path === undefined) {
+      const { rows, pictureBytes } = readContextPath(owner, { sessionId });
+      path = { rows: Object.freeze(rows.map(footerRow)), pictureBytes };
+    }
+    const { rows, pictureBytes } = path;
     let characters = 0;
     for (const row of rows) {
       const size = contextRowCharacters.get(row);
@@ -4235,7 +4290,7 @@ export function openSessionContextPathReader(owner: SqliteOwner) {
     cached =
       rows.length <= contextCacheRowLimit &&
       characters <= contextCacheCharacterLimit
-        ? { sessionId, rows }
+        ? { sessionId, rows, pictureBytes }
         : undefined;
     return rows;
   };
