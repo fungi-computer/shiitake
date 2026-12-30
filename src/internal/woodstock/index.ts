@@ -1663,4 +1663,10 @@ export {
   type TurnLease,
 } from "./turn-lease.js";
 
-export { readWorkMetadata, resolveWorkMetadata } from "./work-metadata.js";
+export {
+  continuedWorkMetadata,
+  readWorkCause,
+  readWorkMetadata,
+  recordWorkResumption,
+  resolveWorkMetadata,
+} from "./work-metadata.js";

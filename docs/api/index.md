@@ -259,6 +259,7 @@ type ToolSource = Readonly<{
   sources?: readonly CapabilitySource[];
   sandbox: Sandbox;
   access?: ToolAccess;
+  hold?: HoldToolCall;
   recoverInterruptedTool?: (input) => Promise<string | undefined>;
   onSandboxFailure?: (event) => Promise<void>;
   onToolSettled?: (input) => void;
@@ -369,6 +370,7 @@ One native host lane sharing the Agent's existing Watchdog and wake owner.
 type ShiitakeOptions = Readonly<{
   hostJobs?: ShiitakeHostJobs;
   meta?: HostMetaOptions;
+  holdRepeat?: HoldRepeat;
   store: SqliteOwner;
   storagePressure?: StoragePressureCheck;
   deleteSessionReceipts?: (sessionId, requestIds) => undefined;
@@ -438,6 +440,50 @@ type ToolAccess = Pick<
 A host's access data for its Agent's tools. Grants are keyed by module id; a
 module an extension built is granted by that extension's id. A missing id keeps
 full access unless the host explicitly chooses a different default.
+
+---
+
+### HoldToolCall
+
+```ts
+type HoldToolCall = (session, call) => Promise<string | undefined>;
+```
+
+The host's last word on one tool call of one accepted work, asked at every call
+with that work's current metadata. A sentence refuses the call.
+
+#### Parameters
+
+| Parameter | Type                                                           |
+| --------- | -------------------------------------------------------------- |
+| `session` | `CapabilitySession`                                            |
+| `call`    | `Readonly`\<\{ `module`: `string`; `operation`: `string`; \}\> |
+
+#### Returns
+
+`Promise`\<`string` \| `undefined`\>
+
+---
+
+### HoldRepeat
+
+```ts
+type HoldRepeat = (meta, sessionId) => Promise<string | undefined>;
+```
+
+The host's answer before a repeating prompt is sent again for the works it
+continues. A sentence holds it, and the extension pauses with that reason.
+
+#### Parameters
+
+| Parameter   | Type                  |
+| ----------- | --------------------- |
+| `meta`      | `Json` \| `undefined` |
+| `sessionId` | `string`              |
+
+#### Returns
+
+`Promise`\<`string` \| `undefined`\>
 
 ---
 

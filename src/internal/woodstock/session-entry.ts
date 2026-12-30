@@ -16,7 +16,11 @@ import {
   type HostMetaOptions,
 } from "@fungi.computer/session-wire/host-meta";
 import type { ModelMessage } from "@fungi.computer/session-wire";
-import { userContextMessage, VerifiedAgentReplySchema } from "./agent-reply.js";
+import {
+  OPERATOR_LINE_MARKER,
+  userContextMessage,
+  VerifiedAgentReplySchema,
+} from "./agent-reply.js";
 import { SandboxFailureEventSchema } from "@fungi.computer/mycelium/sandbox-failure-event";
 
 import {
@@ -589,15 +593,19 @@ export function operatorContextMessage(
 ): UserMessage | AssistantMessage {
   if (entry.author === "operator" && agentLine?.(entry.meta) === true)
     return operatorAssistantMessage(entry);
-  return userContextMessage(
-    entry.author === "party"
-      ? entry.message
-      : {
-          role: "user",
-          content: `[A human operator replied to the user on your behalf]\n${entry.message.content}`,
-          timestamp: entry.message.timestamp,
-        },
-  );
+  if (entry.author === "party") return userContextMessage(entry.message);
+  // Neutralized before the mark is added, so only this line carries it.
+  const said = userContextMessage({
+    role: "user",
+    content: entry.message.content,
+    timestamp: entry.message.timestamp,
+  });
+  return {
+    ...said,
+    content: Array.isArray(said.content)
+      ? [{ type: "text", text: OPERATOR_LINE_MARKER }, ...said.content]
+      : `${OPERATOR_LINE_MARKER}\n${said.content}`,
+  };
 }
 
 /**

@@ -145,6 +145,56 @@ function testSession(
   return session;
 }
 
+it("keeps every Agent tool operation description within Forage's limit", async () => {
+  const unused = () =>
+    Promise.reject(new Error("description check must not execute tools"));
+  const runtime = await Mycelium.make({
+    session: { sessionId: "description-check" },
+    sources: [
+      createAgentControlSource({
+        list: unused,
+        open: unused,
+        send: unused,
+        recall: unused,
+        answer: unused,
+        escalate: unused,
+        goal: unused,
+        create: unused,
+        setModel: unused,
+        archive: unused,
+        unarchive: unused,
+        models: unused,
+      }),
+    ],
+    sandbox: directSandbox(() => Promise.resolve(null)),
+  });
+  onTestFinished(() => runtime.close());
+  const lease = await runtime.acquire();
+  onTestFinished(() => lease.release());
+  const paths: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const input: Parameters<typeof lease.catalog.list>[0] = {
+      namespace: "agents",
+      limit: 50,
+    };
+    if (cursor !== undefined) input.cursor = cursor;
+    const page = lease.catalog.list(input);
+    for (const operation of page.results) {
+      paths.push(operation.path);
+      expect(
+        operation.description?.length ?? 0,
+        operation.path,
+      ).toBeLessThanOrEqual(1_000);
+    }
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor !== undefined);
+  expect(paths).toContain("agents.send");
+  expect(paths).toContain("agents.goal");
+  expect(paths).toContain("agents.create");
+  expect(paths).toContain("agents.models");
+});
+
 it("executes Agent list, read, wait and send through the public Mycelium door", async () => {
   const sends: { text: string; options: SendOptions | undefined }[] = [];
   const createdSessions: string[] = [];

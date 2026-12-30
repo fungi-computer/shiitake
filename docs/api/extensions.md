@@ -983,6 +983,18 @@ Door outcome for one extension admission.
 
 ---
 
+### WorkCauseV0
+
+```ts
+type WorkCauseV0 = "unrecorded" | "unknown" | "outside" | "member";
+```
+
+Whose work a send continuing earlier works would carry, as the host recorded
+them. `unrecorded` means an earlier work has no record, so the send is of
+unknown cause.
+
+---
+
 ### TimersV0
 
 ```ts
@@ -1175,6 +1187,15 @@ type ExtensionContextV0<S, Config, D> = Readonly<{
   workUnsettled: (
     run,
   ) => Effect.Effect<boolean, ExtensionStateError, ExtensionRead>;
+  repeatHeld: (
+    run,
+  ) => Effect.Effect<string | null, ExtensionStateError, ExtensionRead>;
+  workCause: (
+    run,
+  ) => Effect.Effect<WorkCauseV0, ExtensionStateError, ExtensionRead>;
+  claimUnknownWork: (
+    run,
+  ) => Effect.Effect<string | null, ExtensionStateError, ExtensionTx>;
   withdrawWork: (
     run,
   ) => Effect.Effect<boolean, ExtensionStateError, ExtensionTx>;
@@ -1577,6 +1598,7 @@ Existential definition stored by core.
 type ExtensionRosterV0 = Readonly<{
   roster: readonly RosteredExtensionV0[];
   grants: readonly ExtensionGrantV0[];
+  promptForRun?: (extensionId, run) => boolean;
 }>;
 ```
 

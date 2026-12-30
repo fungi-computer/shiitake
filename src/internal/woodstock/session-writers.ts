@@ -142,9 +142,11 @@ export function createWorkMembers(owner: Pick<WatchdogSqliteOwner, "sql">) {
       sessionId: string,
       agentId: string,
       members: readonly string[] | null | undefined,
+      firstAdmission = false,
     ): void {
       // Earlier mail from this Agent that left no statement stays unknown.
       if (
+        !firstAdmission &&
         stated(sessionId, agentId).length === 0 &&
         sessionWriters(owner, sessionId).includes(`${agentWriter}${agentId}`)
       )

@@ -90,6 +90,68 @@ const task: AgentDelegationTask = {
   text: "Work once",
 };
 
+it.each([
+  {
+    status: "accepted",
+    sessionId: "child-session",
+    commandId: "child-command",
+  },
+  {
+    status: "held",
+    reason: "recipient_offline",
+    message: "waiting: recipient offline",
+  },
+] as const)(
+  "replays $status custody after a reply changes the invoking turn's metadata",
+  async (receipt) => {
+    const fixture = createNativeSqliteOwnerFixture();
+    const sent: BirdDogMail[] = [];
+    try {
+      const sender = createFleetCorrespondence({
+        storage: fixture.owner,
+        open: () => Promise.reject(new Error("No recipient read is needed")),
+        deliver: (mail) => {
+          sent.push(structuredClone(mail));
+          return Promise.resolve(receipt);
+        },
+      });
+      const authority = {
+        ...grant(),
+        meta: { author: { kind: "agent", id: "parent", name: "Parent" } },
+      };
+      expect(await sender.start(authority, task)).toEqual(receipt);
+      expect(
+        await sender.start(
+          {
+            ...authority,
+            meta: {
+              ...authority.meta,
+              delegation: { ancestors: [], maxDepth: 8 },
+            },
+          },
+          task,
+        ),
+      ).toEqual(receipt);
+      expect(sent).toHaveLength(1);
+      await expect(
+        sender.start(authority, { ...task, text: "Different work" }),
+      ).rejects.toThrow("request_conflict");
+      await expect(
+        sender.start(
+          {
+            ...authority,
+            provenance: { ...authority.provenance, actor: "another" },
+          },
+          task,
+        ),
+      ).rejects.toThrow("request_conflict");
+      expect(sent).toHaveLength(1);
+    } finally {
+      fixture.close();
+    }
+  },
+);
+
 it("records relay custody without claiming acceptance, and authenticates later replies without redelivery", async () => {
   const fixture = createNativeSqliteOwnerFixture();
   const sent: BirdDogMail[] = [];

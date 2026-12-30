@@ -36,9 +36,16 @@ export const AGENT_REPLY_TAG = "fungi_agent_reply";
 // `<` before the tag name, allowing the spacing and case a model would still read as the tag.
 const tagOpening = new RegExp(`<(?=\\s*/?\\s*${AGENT_REPLY_TAG})`, "giu");
 
-/** Make untrusted text unable to open or close the verified-reply tag. */
+/** The line that marks a human operator's words in model context. */
+export const OPERATOR_LINE_MARKER =
+  "[A human operator replied to the user on your behalf]";
+
+// The bracket before those words, however a model would still read them.
+const markerOpening = /\[(?=\s*a\s+human\s+operator\s+replied)/giu;
+
+/** Make untrusted text unable to pass for either host mark. */
 function neutralize(text: string): string {
-  return text.replace(tagOpening, "&lt;");
+  return text.replace(tagOpening, "&lt;").replace(markerOpening, "(");
 }
 
 function attribute(value: string): string {

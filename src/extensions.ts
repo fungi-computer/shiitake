@@ -380,6 +380,13 @@ export type SendResultV0 =
     }>
   | Readonly<{ _tag: "NotReady" }>;
 
+/**
+ * Whose work a send continuing earlier works would carry, as the host recorded
+ * them. `unrecorded` means an earlier work has no record, so the send is of
+ * unknown cause.
+ */
+export type WorkCauseV0 = "unrecorded" | "unknown" | "outside" | "member";
+
 /** Durable per-extension wake timers (the scheduling substrate). */
 export type TimersV0 = Readonly<{
   /** Upsert one timer; `dueAt` is epoch milliseconds. */
@@ -541,6 +548,37 @@ export type ExtensionContextV0<
   workUnsettled: (
     run: Pick<RunIdentityV0, "sessionId" | "workId">,
   ) => Effect.Effect<boolean, ExtensionStateError, ExtensionRead>;
+  /**
+   * Why the host holds a repeat of these Session works, in words for a person,
+   * or null when it may be sent. Ask before consuming a timer. Requires send.
+   */
+  repeatHeld: (
+    run: Readonly<{
+      sessionId: string;
+      continuesWorkIds: readonly (string | null)[];
+    }>,
+  ) => Effect.Effect<string | null, ExtensionStateError, ExtensionRead>;
+  /**
+   * The recorded cause a send continuing these Session works would carry; a
+   * null or unrecorded one is `unrecorded`. Requires send.
+   */
+  workCause: (
+    run: Readonly<{
+      sessionId: string;
+      workIds: readonly (string | null)[];
+    }>,
+  ) => Effect.Effect<WorkCauseV0, ExtensionStateError, ExtensionRead>;
+  /**
+   * On an explicit person command only, ask the host to take over unknown
+   * causes. Returns a durable causal receipt, or null when no takeover is
+   * authorized or needed. Never changes the earlier work's record. Requires send.
+   */
+  claimUnknownWork: (
+    run: Readonly<{
+      sessionId: string;
+      workIds: readonly (string | null)[];
+    }>,
+  ) => Effect.Effect<string | null, ExtensionStateError, ExtensionTx>;
   /**
    * Take back work this extension sent while it still waits. False once it
    * started, and for work another owner sent. Requires send.
@@ -1236,6 +1274,12 @@ export type ExtensionRosterV0 = Readonly<{
   /** At most 64 entries; unordered; activated in ASCII id order. */
   roster: readonly RosteredExtensionV0[];
   grants: readonly ExtensionGrantV0[];
+  /**
+   * Host visibility policy, read before each model request. This only omits
+   * prompt sections; tool authority still belongs to the per-call grants.
+   * Omission keeps every captured extension's prompt.
+   */
+  promptForRun?: (extensionId: ExtensionId, run: RunIdentityV0) => boolean;
 }>;
 
 /** Visible lifecycle of one rostered extension (wire representation). */

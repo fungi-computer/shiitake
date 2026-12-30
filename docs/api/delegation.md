@@ -193,7 +193,7 @@ Admit one addressed Agent mail for this Agent, or refuse it.
 ##### localUndeliverable()
 
 ```ts
-localUndeliverable(original): Promise<PostDeliveryResult>;
+localUndeliverable(original, notice?): Promise<PostDeliveryResult>;
 ```
 
 Admit local outbox exhaustion through the same Fleet/system reply gate.
@@ -203,6 +203,7 @@ Admit local outbox exhaustion through the same Fleet/system reply gate.
 | Parameter  | Type          |
 | ---------- | ------------- |
 | `original` | `BirdDogMail` |
+| `notice?`  | `BirdDogMail` |
 
 ###### Returns
 
@@ -269,7 +270,7 @@ new AgentMail(deps): AgentMail;
 send(mail): Promise<DelegationReceipt>;
 ```
 
-Submit one mail and return recipient acceptance or relay-held custody.
+Submit one mail and return recipient acceptance or durable queued custody.
 
 ###### Parameters
 
@@ -287,7 +288,7 @@ Submit one mail and return recipient acceptance or relay-held custody.
 stageUndeliverableReplies(): Promise<void>;
 ```
 
-Reconcile exhausted original outbox mail into one local system reply.
+Reconcile exhausted or later-refused held mail into one local system reply.
 
 ###### Returns
 

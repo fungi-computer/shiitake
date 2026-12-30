@@ -1876,6 +1876,7 @@ export function deleteStoredSession(
       "DELETE FROM session_run_restarts WHERE session_id = ?",
       "DELETE FROM session_model_calls WHERE session_id = ?",
       "DELETE FROM session_work_metadata WHERE session_id = ?",
+      "DELETE FROM session_work_resumptions WHERE session_id = ?",
       "DELETE FROM session_tool_grants WHERE session_id = ?",
       "DELETE FROM session_writers WHERE session_id = ?",
       "DELETE FROM session_inbox WHERE session_id = ?",

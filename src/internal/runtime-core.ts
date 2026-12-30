@@ -89,12 +89,18 @@ export function openRuntimeCore(
       ...agent,
       prepareConfiguration: runtime.prepareConfiguration,
       grants: coordinator.grants,
-      withMeta: (meta, inputSource, continuesWorkRefs) =>
-        Object.freeze({
+      withMeta: (meta, inputSource, continuesWorkRefs) => {
+        const bound = coordinator.withMeta(
+          meta,
+          inputSource,
+          continuesWorkRefs,
+        );
+        return Object.freeze({
           ...agent,
-          session: coordinator.withMeta(meta, inputSource, continuesWorkRefs)
-            .session,
-        }),
+          session: bound.session,
+          extensions: bound.extensions,
+        });
+      },
     });
     return Object.freeze({
       agent: owner,

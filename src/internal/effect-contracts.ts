@@ -21,6 +21,7 @@ import type {
   GrantsDelivery,
   GrantsDeliveryResult,
   RunModelCalls,
+  HoldToolCall,
   ToolAccess,
 } from "./contracts.js";
 import type { Sandbox } from "@fungi.computer/mycelium/effect";
@@ -140,6 +141,8 @@ export type ToolSourceEffect = Readonly<{
    * interprets them. Absent is full access.
    */
   access?: ToolAccess;
+  /** The host's last word on each tool call, for the work making it. */
+  hold?: HoldToolCall;
   /**
    * After a restart, say what became of a tool call that had started and is not
    * safe to replay, in plain words for the model, or `undefined` to keep the
@@ -194,6 +197,7 @@ export type ShiitakeEffectOptions = Readonly<{
    * operator lines. Shiitake checks, stores and returns it; it never reads it.
    */
   meta?: HostMetaOptions;
+  holdRepeat?: ShiitakeOptions["holdRepeat"];
   /** Native owner storage and synchronous transaction capability. */
   store: SqliteOwner;
   /** Host storage-pressure check; absent never refuses for storage pressure. */

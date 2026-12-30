@@ -32,6 +32,71 @@ const decodePromptFact = Schema.decodeUnknownSync(
   ),
 );
 
+it.each([false, true])(
+  "uses the host's per-run prompt visibility (%s) without changing instructions",
+  async (visible) => {
+    const fixture = createNativeSqliteOwnerFixture();
+    const runtime = createCompatibilityRuntimeHost();
+    const faux = fauxModel([]);
+    faux.setResponses([fauxAssistantMessage("Done")]);
+    const submitted: string[] = [];
+    let rendered = 0;
+    const extension = defineExtension({ id, version: "1.0.0" }).define({
+      prompt: () => {
+        rendered += 1;
+        return Promise.resolve([{ name: "tools", text: "Advertised tools" }]);
+      },
+    });
+    const agent = await Shiitake.make({
+      store: fixture.owner,
+      runtime: runtime.runtime,
+      extensions: {
+        roster: [extension],
+        grants: [{ id, capabilities: ["prompt"] }],
+        promptForRun: (extensionId, run) => {
+          expect(extensionId).toBe(id);
+          expect(run.sessionId).toBe("visibility-session");
+          return visible;
+        },
+      },
+      instructions: {
+        load: () =>
+          Promise.resolve({ revision: "v1", text: "Owner instructions" }),
+      },
+      model: {
+        acquire: () =>
+          Promise.resolve({
+            model: faux.model,
+            retryable: () => false,
+            stream: (model, context, options) => {
+              submitted.push(z.string().parse(context.messages[0]?.content));
+              return faux.stream(model, context, options);
+            },
+            release: () => Promise.resolve(),
+          }),
+      },
+    });
+    try {
+      await agent.session("visibility-session").command({
+        delivery: "followUp",
+        type: "prompt",
+        requestId: "visibility",
+        text: "Hello",
+      });
+      await runtime.runNext();
+      expect(rendered).toBe(visible ? 1 : 0);
+      expect(submitted).toEqual([
+        visible
+          ? "Owner instructions\n\n[extension:test-prompt-builder.tools]\nAdvertised tools"
+          : "Owner instructions",
+      ]);
+    } finally {
+      await agent.close();
+      fixture.close();
+    }
+  },
+);
+
 it("rebuilds named prompt sections for each model request and retains the exact submitted prompt", async () => {
   const fixture = createNativeSqliteOwnerFixture();
   const runtime = createCompatibilityRuntimeHost();

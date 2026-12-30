@@ -100,6 +100,7 @@ type ToolSourceEffect = Readonly<{
   sources: readonly CapabilitySource[];
   sandbox: Sandbox;
   access?: ToolAccess;
+  hold?: HoldToolCall;
   recoverInterruptedTool?: (
     input,
   ) => Effect.Effect<string | undefined, ShiitakeError>;
@@ -136,6 +137,7 @@ Effect-native owner for scheduling the opaque durable reconciler.
 ```ts
 type ShiitakeEffectOptions = Readonly<{
   meta?: HostMetaOptions;
+  holdRepeat?: ShiitakeOptions["holdRepeat"];
   store: SqliteOwner;
   storagePressure?: StoragePressureCheck;
   deleteSessionReceipts?: ShiitakeOptions["deleteSessionReceipts"];
@@ -586,6 +588,18 @@ Re-exports [GrantsDeliveryResult](index.md#grantsdeliveryresult)
 ### ShiitakeOptions
 
 Re-exports [ShiitakeOptions](index.md#shiitakeoptions)
+
+---
+
+### HoldRepeat
+
+Re-exports [HoldRepeat](index.md#holdrepeat)
+
+---
+
+### HoldToolCall
+
+Re-exports [HoldToolCall](index.md#holdtoolcall)
 
 ---
 

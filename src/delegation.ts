@@ -17,6 +17,7 @@ import {
   delegationWorkMembers,
   receivedReplyContent,
   receivedWorkMeta,
+  heldRecipientOffline,
   settlementReadableBy,
   type AgentAction,
   type AgentDelegationTask,
@@ -31,6 +32,7 @@ import {
 } from "./internal/run-failure-reason.js";
 import {
   createWorkMembers,
+  createFleetDelegationStore,
   settlementRecordGone,
 } from "./internal/woodstock/index.js";
 import * as Schema from "effect/Schema";
@@ -67,6 +69,7 @@ import {
 import { visitorFailureLine } from "@fungi.computer/session-wire/client-visitor";
 import { decodeClientSessionCreationRequest } from "@fungi.computer/session-wire/client-boundary";
 import type { ShiitakeHost, VerifiedAgentReply } from "./index.js";
+import { reportCatchFailure } from "@fungi.computer/session-wire/failure";
 import { type CommandSettlement } from "@fungi.computer/session-wire";
 import type {
   AgentControlDirectory,
@@ -465,18 +468,20 @@ export class AgentDelegation {
     if (!(await valid())) return "refused";
     const { mail, workMembers } = admitted;
     // Kept before the words can start a turn: a send from that turn reads it.
-    const recordMembers = (sessionId: string) => {
+    const recordMembers = (sessionId: string, firstAdmission = false) => {
       if (workMembers !== undefined && mail.from.kind === "agent")
         this.workMembers().recordMail(
           sessionId,
           mail.from.agentId,
           workMembers,
+          firstAdmission,
         );
     };
     if (mail.to.sessionId !== undefined) recordMembers(mail.to.sessionId);
     const stageAcceptedNotice = (notice: BirdDogMail) => {
       // The transaction that creates the recipient Session names it here.
-      if (notice.from.kind === "agent") recordMembers(notice.from.sessionId);
+      if (notice.from.kind === "agent")
+        recordMembers(notice.from.sessionId, true);
       this.deps.stageAcceptedNotice(notice, scopeId);
     };
     const receipt = await this.deps.accept(
@@ -500,12 +505,15 @@ export class AgentDelegation {
   }
 
   /** Admit local outbox exhaustion through the same Fleet/system reply gate. */
-  async localUndeliverable(original: BirdDogMail): Promise<PostDeliveryResult> {
+  async localUndeliverable(
+    original: BirdDogMail,
+    notice?: BirdDogMail,
+  ): Promise<PostDeliveryResult> {
     const identity = await this.deps.identity();
     if (identity === null) return "refused";
     let reply: BirdDogMail;
     try {
-      reply = undeliverableReply(original, Date.now());
+      reply = notice ?? undeliverableReply(original, Date.now());
     } catch {
       return "refused";
     }
@@ -666,14 +674,23 @@ export class AgentMail {
     };
   }
 
-  /** Submit one mail and return recipient acceptance or relay-held custody. */
+  /** Submit one mail and return recipient acceptance or durable queued custody. */
   async send(mail: BirdDogMail): Promise<DelegationReceipt> {
     this.deps.post().send(await this.envelope(mail));
     // Borrow the existing Post lane once, not a new waiter, loop or supervisor.
-    await this.deps.drain();
+    try {
+      await this.deps.drain();
+    } catch (cause) {
+      // An interrupted drain cannot revoke mail already committed to Post.
+      if (this.deps.post().read(mail.key) === undefined) throw cause;
+      reportCatchFailure("agentMail.drain", cause);
+    }
     const row = this.deps.post().read(mail.key);
     if (row?.state === "delivered" && row.receipt !== undefined)
       return parseDelegationReceipt(JSON.stringify(row.receipt));
+    // Post owns the retry. This row can still arrive, so telling the caller
+    // that sending failed would invite a second letter with a new requestId.
+    if (row?.state === "pending") return heldRecipientOffline;
     if (row?.state === "dead") {
       const refusal = machineWorkRefusalText(row.receipt);
       if (refusal !== undefined) throw new OperationRefused(refusal);
@@ -682,17 +699,18 @@ export class AgentMail {
     throw new Error("Agent did not return a delegated work receipt");
   }
 
-  /** Reconcile exhausted original outbox mail into one local system reply. */
+  /** Reconcile exhausted or later-refused held mail into one local system reply. */
   async stageUndeliverableReplies(): Promise<void> {
     const identity = await this.deps.identity();
     if (identity === null) return;
     const post = this.deps.post();
+    const correspondence = createFleetDelegationStore(this.deps.storage);
     let cursor: string | undefined;
     do {
       const page = post.deadLetters(64, cursor);
       for (const letter of page.letters) {
         if (
-          letter.reason !== "exhausted" ||
+          (letter.reason !== "exhausted" && letter.reason !== "refused") ||
           letter.envelope.kind !== "agentMail"
         )
           continue;
@@ -700,6 +718,13 @@ export class AgentMail {
           letter.envelope,
         );
         if (envelope._tag === "None" || envelope.value.kind !== "agentMail")
+          continue;
+        // A first-attempt refusal is returned by send itself. Only a caller
+        // already told "held" needs a later, exactly-once disposition.
+        if (
+          letter.reason === "refused" &&
+          correspondence.read(envelope.value.key)?.state !== "held"
+        )
           continue;
         const original = Schema.decodeUnknownOption(BirdDogMailSchema)(
           envelope.value.event,
@@ -718,7 +743,18 @@ export class AgentMail {
           address.value.agentId !== original.value.to.agentId
         )
           continue;
-        const reply = undeliverableReply(original.value, Date.now());
+        let reply = undeliverableReply(original.value, Date.now());
+        if (letter.reason === "refused") {
+          const stopped = post.read(envelope.value.key);
+          if (stopped?.state !== "dead" || stopped.reason !== "refused")
+            continue;
+          reply = {
+            ...reply,
+            content:
+              machineWorkRefusalText(stopped.receipt) ??
+              "The letter was refused and will not be delivered.",
+          };
+        }
         await this.deps.onUndeliverable(original.value, reply);
       }
       cursor = page.nextCursor;

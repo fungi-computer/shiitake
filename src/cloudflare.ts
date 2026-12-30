@@ -61,6 +61,7 @@ import type {
   SqliteOwner,
   StoragePressureCheck,
   CompactionOptions,
+  HoldToolCall,
   ToolAccess,
   ToolSource,
 } from "./internal/contracts.js";
@@ -104,6 +105,8 @@ export type {
   GrantsDelivery,
   GrantsDeliveryResult,
   ShiitakeOwnerAgent,
+  HoldRepeat,
+  HoldToolCall,
   ToolAccess,
 } from "./internal/contracts.js";
 
@@ -145,6 +148,8 @@ export type CloudflareShiitakeTools = Readonly<{
    * interprets them. Absent is full access.
    */
   access?: ToolAccess;
+  /** The host's last word on each tool call, for the work making it. */
+  hold?: HoldToolCall;
   recoverInterruptedTool?: ToolSource["recoverInterruptedTool"];
   onToolSettled?: ToolSource["onToolSettled"];
 }>;
@@ -182,6 +187,8 @@ export type CloudflareShiitakeOptions = Readonly<{
    * operator lines. Shiitake checks, stores and returns it; it never reads it.
    */
   meta?: HostMetaOptions;
+  /** Ask the host before an extension sends a repeating prompt again. */
+  holdRepeat?: ShiitakeEffectOptions["holdRepeat"];
   model: ModelSource;
   instructions: InstructionSource;
   tools?: readonly [] | CloudflareShiitakeTools;
@@ -807,12 +814,14 @@ function configuredTools(
   tools: CloudflareShiitakeOptions["tools"],
 ): ToolSourceEffect | undefined {
   if (tools === undefined || !("sandbox" in tools)) return undefined;
-  const configured = {
+  const base = {
     modules: tools.modules ?? [],
     sources: tools.sources ?? [],
     sandbox: fromTypedSandbox(tools.sandbox),
     access: tools.access ?? {},
   };
+  const configured =
+    tools.hold === undefined ? base : { ...base, hold: tools.hold };
   const withSettlement =
     tools.onToolSettled === undefined
       ? configured
@@ -854,6 +863,8 @@ function effectOptions(
   if (options.hostJobs !== undefined)
     Object.assign(base, { hostJobs: liftHostJobs(options.hostJobs) });
   if (options.meta !== undefined) Object.assign(base, { meta: options.meta });
+  if (options.holdRepeat !== undefined)
+    Object.assign(base, { holdRepeat: options.holdRepeat });
   if (options.storagePressure !== undefined)
     Object.assign(base, { storagePressure: options.storagePressure });
   if (options.deleteSessionReceipts !== undefined)
@@ -1061,7 +1072,11 @@ export abstract class ShiitakeOwner<
     async (after) => (await this.shiitake()).listSessions(after),
     async (requestId) => (await this.shiitake()).createSession(requestId),
     async (sessionId) => (await this.shiitake()).deleteSession(sessionId),
-    async () => (await this.shiitake()).extensions,
+    async (meta, request) =>
+      (await this.shiitake()).withMeta(
+        meta,
+        this.inputSourceForRequest(request),
+      ).extensions,
     async () => (await this.shiitake()).capabilities(),
   );
 

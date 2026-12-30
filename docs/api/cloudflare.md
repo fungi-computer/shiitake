@@ -497,6 +497,7 @@ type CloudflareShiitakeTools = Readonly<{
   sandbox: Sandbox;
   execution?: ExecutionOptions;
   access?: ToolAccess;
+  hold?: HoldToolCall;
   recoverInterruptedTool?: ToolSource["recoverInterruptedTool"];
   onToolSettled?: ToolSource["onToolSettled"];
 }>;
@@ -550,6 +551,7 @@ ACP's maintained transport, supplied by the host without a package cycle.
 ```ts
 type CloudflareShiitakeOptions = Readonly<{
   meta?: HostMetaOptions;
+  holdRepeat?: ShiitakeEffectOptions["holdRepeat"];
   model: ModelSource;
   instructions: InstructionSource;
   tools?: readonly [] | CloudflareShiitakeTools;
@@ -752,6 +754,18 @@ Re-exports [GrantsDeliveryResult](index.md#grantsdeliveryresult)
 ### ShiitakeOwnerAgent
 
 Re-exports [ShiitakeOwnerAgent](index.md#shiitakeowneragent)
+
+---
+
+### HoldRepeat
+
+Re-exports [HoldRepeat](index.md#holdrepeat)
+
+---
+
+### HoldToolCall
+
+Re-exports [HoldToolCall](index.md#holdtoolcall)
 
 ---
 

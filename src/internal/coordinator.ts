@@ -81,7 +81,11 @@ import {
 } from "./woodstock/index.js";
 
 /** Generic Agent-scope extension controls over the runtime's one call door. */
-function agentExtensions(runtime: RuntimeCoordinator) {
+function agentExtensions(
+  runtime: RuntimeCoordinator,
+  meta?: Json,
+  inputSource?: InputSource,
+) {
   return Object.freeze({
     list: runtime.assertOpen.pipe(Effect.map(() => runtime.extensions.list())),
     resume: (extensionId: string) =>
@@ -96,6 +100,9 @@ function agentExtensions(runtime: RuntimeCoordinator) {
             extensionId,
             command,
             input,
+            undefined,
+            inputSource,
+            meta,
           ),
         ),
       ),
@@ -728,6 +735,7 @@ export function openCoordinator(
                   input,
                   caller,
                   inputSource,
+                  meta,
                 ),
               ),
             ),
@@ -862,6 +870,7 @@ export function openCoordinator(
     ): SessionAgentEffect =>
       Object.freeze({
         ...agent,
+        extensions: agentExtensions(runtime, meta, inputSource),
         session: (sessionId: string) =>
           sessionFor(sessionId, meta, inputSource, continuesWorkRefs),
       }),

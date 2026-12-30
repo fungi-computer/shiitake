@@ -25,6 +25,7 @@ import type { SqliteOwner } from "./contracts.js";
 import { publishOwnerObservation } from "./observation-kernel.js";
 import type { AttentionRecipient } from "@fungi.computer/session-wire/session-attention";
 import {
+  continuedWorkMetadata,
   readWorkMetadata,
   AdmissionOriginSchema,
   acceptSessionCommandOwned,
@@ -383,18 +384,13 @@ export function openAdmissionDoor(
         previous === undefined ? "unknown" : "continuation",
       );
     }
-    for (const workId of request.continuesWorkIds ?? []) {
-      const previous =
-        workId === null
-          ? undefined
-          : readWorkMetadata(input.owner, sessionId, workId);
-      meta = mergeHostWorkMeta(
-        input.hostMeta,
-        meta,
-        previous?.meta,
-        previous === undefined ? "unknown" : "continuation",
-      );
-    }
+    meta = continuedWorkMetadata(
+      input.owner,
+      sessionId,
+      request.continuesWorkIds ?? [],
+      meta,
+      input.hostMeta,
+    );
     const accepted = acceptSessionCommandOwned(
       input.owner,
       sessionId,

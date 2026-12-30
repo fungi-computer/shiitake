@@ -279,7 +279,12 @@ export function executeAcceptedRun(
       extensions === undefined
         ? undefined
         : (isInterrupted) =>
-            extensions.promptSections(runIdentity, participants, isInterrupted),
+            extensions.promptSections(
+              runIdentity,
+              participants,
+              isInterrupted,
+              options.extensions.promptForRun,
+            ),
     );
     switch (run.status) {
       case "completed":

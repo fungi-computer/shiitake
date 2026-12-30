@@ -510,6 +510,8 @@ export function openRuntimeCoordinator(
       recipientStatus: options.recipientStatus,
       recipientParent: options.recipientParent,
       createdBy: options.createdBy,
+      hostMeta: options.meta,
+      holdRepeat: options.holdRepeat,
     });
     extensionsRef.current = extensions;
     const reconcile = reconcileRuntime({

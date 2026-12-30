@@ -48,6 +48,8 @@ export type {
   ShiitakeOwnerAgent,
   TurnPhase,
   TurnObserver,
+  HoldRepeat,
+  HoldToolCall,
   ToolAccess,
   ToolSource,
 } from "./internal/contracts.js";

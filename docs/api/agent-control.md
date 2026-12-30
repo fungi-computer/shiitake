@@ -248,10 +248,10 @@ const answerOutput: ZodDiscriminatedUnion<
         reason: ZodEnum<{
           cancelled: "cancelled";
           undeliverable: "undeliverable";
+          expired: "expired";
           answered: "answered";
           declined: "declined";
           withdrawn: "withdrawn";
-          expired: "expired";
         }>;
       },
       $strict
@@ -319,10 +319,10 @@ const escalateOutput: ZodDiscriminatedUnion<
         reason: ZodEnum<{
           cancelled: "cancelled";
           undeliverable: "undeliverable";
+          expired: "expired";
           answered: "answered";
           declined: "declined";
           withdrawn: "withdrawn";
-          expired: "expired";
         }>;
       },
       $strict

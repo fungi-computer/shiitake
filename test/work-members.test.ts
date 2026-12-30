@@ -79,3 +79,15 @@ it("does not let later mail vouch for mail that stated nothing", () => {
     close();
   }
 });
+
+it("keeps the first mail's members when its acceptance callback runs after the first writer is stored", () => {
+  const { close, members } = session("agent:first");
+  try {
+    members.recordMail("s", "first", ["levi"], true);
+    expect(members.ofSession("s")).toEqual(["levi"]);
+    members.recordMail("s", "first", null);
+    expect(members.ofSession("s")).toBeNull();
+  } finally {
+    close();
+  }
+});

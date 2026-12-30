@@ -35,6 +35,8 @@ export type {
   GrantsDelivery,
   GrantsDeliveryResult,
   ShiitakeOptions,
+  HoldRepeat,
+  HoldToolCall,
   ToolAccess,
   ToolSource,
 } from "./internal/contracts.js";

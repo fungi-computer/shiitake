@@ -30,7 +30,7 @@ new AgentGrantError(reason): AgentGrantError;
 
 | Parameter | Type                                                                                                              |
 | --------- | ----------------------------------------------------------------------------------------------------------------- |
-| `reason`  | \| `"agent"` \| `"expired"` \| `"action"` \| `"delegation_loop"` \| `"delegation_depth"` \| `"delegator_missing"` |
+| `reason`  | \| `"agent"` \| `"action"` \| `"expired"` \| `"delegation_loop"` \| `"delegation_depth"` \| `"delegator_missing"` |
 
 ###### Returns
 
@@ -49,8 +49,8 @@ Error.constructor;
 ```ts
 readonly reason:
   | "agent"
-  | "expired"
   | "action"
+  | "expired"
   | "delegation_loop"
   | "delegation_depth"
   | "delegator_missing";
@@ -569,6 +569,16 @@ const agentDelegationTaskSchema: ZodLazy<
 
 Replay identity and work, with the parent supplied exclusively by the grant.
 
+---
+
+### heldRecipientOffline
+
+```ts
+const heldRecipientOffline: Held;
+```
+
+Durable custody without confirmed recipient command acceptance.
+
 ## Functions
 
 ### agentDelegationRequestKey()
@@ -1063,8 +1073,8 @@ or a line from before writers were recorded.
 
 #### Returns
 
-| Name           | Type                                                          | Description                                                            |
-| -------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `recordMail()` | ( `sessionId`, `agentId`, `members` ) => `void`               | Keep what one Agent's mail stated, before its words enter the Session. |
-| `ofMail()`     | (`sessionId`) => readonly `string`[] \| `null` \| `undefined` | What mail stated for this Session: undefined when none arrived.        |
-| `ofSession()`  | (`sessionId`) => readonly `string`[] \| `null`                | The members behind every writer of a Session, or null.                 |
+| Name           | Type                                                               | Description                                                            |
+| -------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| `recordMail()` | ( `sessionId`, `agentId`, `members`, `firstAdmission?` ) => `void` | Keep what one Agent's mail stated, before its words enter the Session. |
+| `ofMail()`     | (`sessionId`) => readonly `string`[] \| `null` \| `undefined`      | What mail stated for this Session: undefined when none arrived.        |
+| `ofSession()`  | (`sessionId`) => readonly `string`[] \| `null`                     | The members behind every writer of a Session, or null.                 |

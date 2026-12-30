@@ -1,5 +1,34 @@
 # @fungi.computer/shiitake
 
+## 0.36.0
+
+### Minor Changes
+
+- Changes since 0.35.0:
+
+  - fix(agents): keep tool descriptions within the catalog limit
+  - fix(agents): settle queued mail after a later refusal
+  - fix(agents): restrict unknown-work takeover to private person controls
+  - fix(agents): retain queued custody and recipient-owned goals
+  - fix(agents): share the sandbox send input contract
+  - fix(shiitake): retain the cause of failed host hold checks
+  - fix(shiitake): let a member claim unknown work on Resume
+  - fix(oyster): hold outside work to its channel's choice at every call
+  - feat(oyster): count an Agent's automations by the cause of their work
+  - fix(channels): stop typed text passing as an operator line
+  - feat(channels): choose outside access without private prompt context
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.62.0
+  - @fungi.computer/mycelium@0.6.52
+  - @fungi.computer/session-wire@0.3.4
+  - @fungi.computer/knapsack@0.6.31
+  - @fungi.computer/veil@0.18.5
+
 ## 0.35.0
 
 ### Minor Changes

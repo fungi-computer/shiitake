@@ -2,12 +2,18 @@ import { directSandbox } from "@fungi.computer/mycelium/testing";
 import { fauxModel } from "@fungi.computer/mule/testing";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import * as Schema from "effect/Schema";
+import * as Effect from "effect/Effect";
 import { expect, it } from "vitest";
 import { z } from "zod";
 import { bindSessionExtension } from "@fungi.computer/session-wire";
 import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
 import { defineExtension } from "../src/extensions.js";
 import { Shiitake } from "../src/index.js";
+import { openRuntimeCore } from "../src/internal/runtime-core.js";
+import {
+  completingRunOptions,
+  manualExtensionRuntime,
+} from "./fixtures/extension-host.fixture.js";
 import {
   compatibilityRunDependencies,
   createCompatibilityRuntimeHost,
@@ -51,6 +57,61 @@ const extension = defineExtension({
         ctx.withdrawWork({ sessionId, workId: input.workId }),
     }),
   },
+});
+
+it("keeps a failed host hold check's cause without treating the work as released", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const host = manualExtensionRuntime();
+  const failure = new Error("Synthetic host hold check failed");
+  const causes: unknown[] = [];
+  const probe = defineExtension({
+    id: ExtensionId.make("hold-cause-witness"),
+    version: "1.0.0",
+  }).define({
+    commands: {
+      specs: {
+        check: {
+          scope: "session",
+          input: Schema.Struct({}),
+          output: Schema.NullOr(Schema.String),
+        },
+      },
+      handlers: (ctx) => ({
+        check: {
+          prepare: ({ sessionId }) =>
+            ctx.repeatHeld({ sessionId, continuesWorkIds: [] }).pipe(
+              Effect.catchTag("ExtensionStateError", (error) => {
+                causes.push(error.cause);
+                return Effect.succeed("held after a failed check");
+              }),
+              Effect.map((reason) => Effect.succeed(reason)),
+            ),
+        },
+      }),
+    },
+  });
+  const core = await Effect.runPromise(
+    openRuntimeCore({
+      ...completingRunOptions(fixture.owner, host.runtime, {
+        roster: [probe],
+        grants: [{ id: probe.manifest.id, capabilities: ["commands", "send"] }],
+      }),
+      holdRepeat: () => Promise.reject(failure),
+    }),
+  );
+  try {
+    const result = await Effect.runPromise(
+      core.agent
+        .session("held-work")
+        .extension(probe.manifest.id)
+        .call("check", {}),
+    );
+    expect(result).toBe("held after a failed check");
+    expect(causes).toEqual([failure]);
+  } finally {
+    await Effect.runPromise(core.agent.close);
+    fixture.close();
+  }
 });
 
 it("an extension takes back only its own waiting work, which then never runs", async () => {

@@ -321,6 +321,19 @@ function rejectedRun(error: MuleError): RunRejectedError {
   return new RunRejectedError(error.phase, error);
 }
 
+/** Ask the host at every call, with the work's metadata as it is then. */
+function heldBy(
+  hold: import("./contracts.js").HoldToolCall | undefined,
+  session: CapabilitySession,
+) {
+  return hold === undefined
+    ? {}
+    : {
+        hold: (call: Readonly<{ module: string; operation: string }>) =>
+          hold(session, call),
+      };
+}
+
 /** Acquire the run's tools for exactly one Session, so hosts can project per Session. */
 function acquiredTools(
   options: ShiitakeEffectOptions,
@@ -375,6 +388,7 @@ function acquiredTools(
         // host changes mid-run applies to the very next call.
         sessionGrants: () =>
           readSessionGrants(options.store, sessionId)?.grants ?? {},
+        ...heldBy(toolSource.hold, session),
       },
     };
     const toolScope = yield* Scope.make();

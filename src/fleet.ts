@@ -23,6 +23,7 @@ import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
 import { defineIdFamily, type CairnId } from "@fungi.computer/cairn/id";
 import { deterministicReplayKey } from "@fungi.computer/cairn";
 import { z } from "zod";
+import { OperationRefused } from "@fungi.computer/mycelium";
 import {
   agentNameSchema,
   authorMeta,
@@ -479,6 +480,12 @@ export const agentDelegationTaskSchema = z.lazy(() =>
 );
 /** A caller reuses this task unchanged while polling Pending. */
 export type AgentDelegationTask = z.infer<typeof agentDelegationTaskSchema>;
+// Caller-owned intent identifies a replay. The first reservation freezes its
+// authority metadata; later turns (including a reply) cannot rewrite that mail.
+const delegationReplayInput = z.object({
+  task: agentDelegationTaskSchema,
+  provenance: agentProvenanceSchema,
+});
 /** Exact settled Session facts, including Pi usage and tool-call records. */
 export type AgentDelegationOutcome = Readonly<{
   kind: "settled";
@@ -741,7 +748,8 @@ const delegationRowSchema = z.lazy(() =>
     receipt: z.string().nullable(),
   }),
 );
-const heldRecipientOffline: Held = {
+/** Durable custody without confirmed recipient command acceptance. */
+export const heldRecipientOffline: Held = {
   status: "held",
   reason: "recipient_offline",
   message: "waiting: recipient offline",
@@ -895,9 +903,18 @@ export function createFleetCorrespondence(
       row = read(task.requestId);
     }
     if (row === undefined) throw new DirectoryError(503, "partial_init");
-    if (row.input !== input) throw new DirectoryError(409, "request_conflict");
-    if (row.state === "held" || row.state === "undeliverable")
-      return heldRecipientOffline;
+    if (
+      JSON.stringify(delegationReplayInput.parse(JSON.parse(row.input))) !==
+      JSON.stringify(
+        delegationReplayInput.parse({ task, provenance: grant.provenance }),
+      )
+    )
+      throw new DirectoryError(409, "request_conflict");
+    if (row.state === "undeliverable")
+      throw new OperationRefused(
+        "That letter was not delivered and will not be retried. Read its undeliverable reply for the reason.",
+      );
+    if (row.state === "held") return heldRecipientOffline;
     if (row.state === "accepted") {
       if (row.receipt === null) throw new DirectoryError(503, "partial_init");
       return parseAccepted(row.receipt);

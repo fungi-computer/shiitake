@@ -18,6 +18,7 @@ import type {
 } from "@fungi.computer/mule/effect";
 import type {
   AccessOptions,
+  CapabilitySession,
   CapabilitySource,
   ExecutionOptions,
   ModuleRegistration,
@@ -205,6 +206,8 @@ export type ToolSource = Readonly<{
    * interprets them. Absent is full access.
    */
   access?: ToolAccess;
+  /** The host's last word on each tool call, for the work making it. */
+  hold?: HoldToolCall;
   /**
    * After a restart, say what became of a tool call that had started and is not
    * safe to replay, in plain words for the model, or `undefined` to keep the
@@ -326,6 +329,8 @@ export type ShiitakeOptions = Readonly<{
    * grammar and may select a principal identity path for recall authorization.
    */
   meta?: HostMetaOptions;
+  /** Ask the host before an extension sends a repeating prompt again. */
+  holdRepeat?: HoldRepeat;
   /** Native owner storage and synchronous transaction capability. */
   store: SqliteOwner;
   /** Host storage-pressure check; absent never refuses for storage pressure. */
@@ -440,6 +445,24 @@ export type ToolAccess = Pick<
   /** Operator-only observer of each refusal; never changes the decision. */
   | "onRefused"
 >;
+
+/**
+ * The host's last word on one tool call of one accepted work, asked at every
+ * call with that work's current metadata. A sentence refuses the call.
+ */
+export type HoldToolCall = (
+  session: CapabilitySession,
+  call: Readonly<{ module: string; operation: string }>,
+) => Promise<string | undefined>;
+
+/**
+ * The host's answer before a repeating prompt is sent again for the works it
+ * continues. A sentence holds it, and the extension pauses with that reason.
+ */
+export type HoldRepeat = (
+  meta: Json | undefined,
+  sessionId: string,
+) => Promise<string | undefined>;
 
 /**
  * The in-process owner of a durable harness. Only the host holds it, so only

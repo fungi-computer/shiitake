@@ -14,6 +14,7 @@ import { encodeDocument } from "./document-codec.js";
 import type { FileTool } from "@fungi.computer/knapsack";
 import type { ModuleRegistration } from "@fungi.computer/mycelium";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Result from "effect/Result";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -23,6 +24,10 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
 import { ShiitakeError } from "@fungi.computer/session-wire/errors";
+import {
+  mergeHostWorkMeta,
+  sameHostMeta,
+} from "@fungi.computer/session-wire/host-meta";
 import {
   AdmissionError,
   ExtensionCommandError,
@@ -37,6 +42,7 @@ import {
   type CollectionV0,
   type CompactionHandoffV0,
   type ExtensionFingerprint,
+  type ExtensionRosterV0,
   type ExtensionTransactionV0,
   type PromptSectionV0,
   type RunIdentityV0,
@@ -82,6 +88,10 @@ import {
   readPersonInput,
   sessionWorkUnsettled,
   withdrawExtensionWorkOwned,
+  continuedWorkMetadata,
+  readWorkMetadata,
+  recordWorkResumption,
+  readWorkCause,
   readWorkSender,
   readSessionParent,
   readSessionMaker,
@@ -154,7 +164,16 @@ type TransactionFrame = {
   readonly admit: AdmitWithin;
   readonly observed: Set<string>;
   needsWake: boolean;
+  commandAuthority?: CommandAuthority;
 };
+
+type CommandAuthority = Readonly<{
+  source: import("../input-source.js").InputSource | undefined;
+  meta: Json | undefined;
+  caller:
+    | import("@fungi.computer/session-wire/extensions").ExtensionCommandCallerV0
+    | undefined;
+}>;
 
 type Member = {
   readonly admitted: AdmittedExtensionV0;
@@ -201,6 +220,7 @@ export type ExtensionRuntime = Readonly<{
     run: RunIdentityV0,
     captured: ReadonlySet<string>,
     isInterrupted: () => boolean,
+    visible?: ExtensionRosterV0["promptForRun"],
   ) => Effect.Effect<readonly PromptSectionV0[], ShiitakeError>;
   /** The captured participant's exclusive compaction handoff. */
   compactionHandoff: (
@@ -227,6 +247,7 @@ export type ExtensionRuntime = Readonly<{
     input: Json,
     caller?: import("@fungi.computer/session-wire/extensions").ExtensionCommandCallerV0,
     inputSource?: import("../input-source.js").InputSource,
+    meta?: Json,
   ) => Effect.Effect<Json, ShiitakeError>;
   list: () => readonly ExtensionStatusV0[];
   resume: (id: string) => Effect.Effect<ExtensionStatusV0, ShiitakeError>;
@@ -341,6 +362,32 @@ function commandFailure(failure: CommandFailure): ShiitakeError {
     : new ShiitakeError("store", "unavailable", message);
 }
 
+type WorkCauseInput = Readonly<{
+  sessionId: string;
+  workIds: readonly (string | null)[];
+}>;
+
+/** A hold that cannot be read holds: a repeat never runs on a failed check. */
+function heldReason(
+  holdRepeat: import("./effect-contracts.js").ShiitakeEffectOptions["holdRepeat"],
+  meta: Json | undefined,
+  sessionId: string,
+): Effect.Effect<string | undefined, ExtensionStateError> {
+  return holdRepeat === undefined
+    ? Effect.succeed(undefined)
+    : Effect.tryPromise({
+        try: () => holdRepeat(meta, sessionId),
+        catch: (cause) => {
+          const error = stateError(
+            "bound",
+            "The host could not check this send",
+          );
+          error.cause = cause;
+          return error;
+        },
+      });
+}
+
 /** Activate the admitted roster and bind it to core's doors and tables. */
 export function openExtensionRuntime(
   input: Readonly<{
@@ -354,6 +401,9 @@ export function openExtensionRuntime(
     recipientParent?: import("./effect-contracts.js").ShiitakeEffectOptions["recipientParent"];
     /** The `createdBy` on this Agent's own record, when another Agent made it. */
     createdBy?: string | undefined;
+    /** The host's metadata schema, as the admission door applies it. */
+    hostMeta?: import("./effect-contracts.js").ShiitakeEffectOptions["meta"];
+    holdRepeat?: import("./effect-contracts.js").ShiitakeEffectOptions["holdRepeat"];
   }>,
 ): Effect.Effect<ExtensionRuntime, ShiitakeError> {
   const { owner } = input;
@@ -762,6 +812,7 @@ export function openExtensionRuntime(
     member: Member,
     body: Effect.Effect<A, E, ExtensionTx | ExtensionRead>,
     boundary: AdmissionBoundary,
+    commandAuthority?: CommandAuthority,
   ): Effect.Effect<Exit.Exit<A, E>, ShiitakeError> {
     return Effect.suspend(() => {
       let bodyExit: Exit.Exit<A, E> | undefined;
@@ -776,6 +827,8 @@ export function openExtensionRuntime(
             observed: new Set(),
             needsWake: false,
           };
+          if (commandAuthority !== undefined)
+            frame.commandAuthority = commandAuthority;
           frames.set(service, frame);
           transacting.add(member.admitted.id);
           const previousDocumentFrame = documentFrame;
@@ -825,8 +878,10 @@ export function openExtensionRuntime(
     member: Member,
     work: ExtensionTransactionV0<A, E>,
     boundary: AdmissionBoundary,
+    commandAuthority?: CommandAuthority,
   ): Effect.Effect<Exit.Exit<A, E>, ShiitakeError> {
-    if (Effect.isEffect(work)) return runTransaction(member, work, boundary);
+    if (Effect.isEffect(work))
+      return runTransaction(member, work, boundary, commandAuthority);
     return Effect.exit(
       work.prepare.pipe(
         Effect.provideService(
@@ -846,7 +901,12 @@ export function openExtensionRuntime(
               "Extension is stopped",
             ),
           );
-        return runTransaction(member, prepared.value, boundary);
+        return runTransaction(
+          member,
+          prepared.value,
+          boundary,
+          commandAuthority,
+        );
       }),
     );
   }
@@ -1179,6 +1239,102 @@ export function openExtensionRuntime(
               ),
             ),
           ),
+        repeatHeld: (
+          run: Readonly<{
+            sessionId: string;
+            continuesWorkIds: readonly (string | null)[];
+          }>,
+        ) =>
+          requireRead(member.admitted.id).pipe(
+            Effect.andThen(grantGuard(member, "send")),
+            Effect.andThen(
+              storeStep(() =>
+                continuedWorkMetadata(
+                  owner,
+                  decodeClientSessionId(run.sessionId),
+                  run.continuesWorkIds,
+                  undefined,
+                  input.hostMeta,
+                ),
+              ),
+            ),
+            Effect.flatMap((meta) =>
+              heldReason(input.holdRepeat, meta, run.sessionId).pipe(
+                Effect.map((reason) => reason ?? null),
+              ),
+            ),
+          ),
+        workCause: (run: WorkCauseInput) =>
+          requireRead(member.admitted.id).pipe(
+            Effect.andThen(grantGuard(member, "send")),
+            Effect.andThen(
+              storeStep(() =>
+                readWorkCause(
+                  owner,
+                  decodeClientSessionId(run.sessionId),
+                  run.workIds,
+                  input.hostMeta,
+                ),
+              ),
+            ),
+          ),
+        claimUnknownWork: (run: WorkCauseInput) =>
+          Effect.gen(function* () {
+            const frame = yield* requireFrame(member.admitted.id);
+            yield* grantGuard(member, "send");
+            const authority = frame.commandAuthority;
+            if (
+              authority?.source !== "person" ||
+              authority.caller !== undefined ||
+              authority.meta === undefined ||
+              input.hostMeta?.mergeWork === undefined
+            )
+              return null;
+            const meta = authority.meta;
+            const at = yield* Clock.currentTimeMillis;
+            return yield* storeStep(() => {
+              const sessionId = decodeClientSessionId(run.sessionId);
+              if (input.hostMeta?.canResumeWork?.(run.sessionId) === false)
+                return null;
+              const cause = readWorkCause(
+                owner,
+                sessionId,
+                run.workIds,
+                input.hostMeta,
+              );
+              if (cause !== "unknown" && cause !== "unrecorded") return null;
+              // Check every source, not a combined marker that could hide a
+              // known visitor behind a missing older record.
+              for (const workId of run.workIds) {
+                const prior =
+                  workId === null
+                    ? undefined
+                    : readWorkMetadata(owner, sessionId, workId);
+                const previous =
+                  prior === undefined
+                    ? mergeHostWorkMeta(
+                        input.hostMeta,
+                        undefined,
+                        undefined,
+                        "unknown",
+                      )
+                    : prior.meta;
+                const claimed = mergeHostWorkMeta(
+                  input.hostMeta,
+                  meta,
+                  previous,
+                  "resume",
+                );
+                if (!sameHostMeta(claimed, meta)) return null;
+              }
+              return recordWorkResumption(owner, {
+                ...run,
+                sessionId,
+                meta,
+                at,
+              });
+            });
+          }),
         withdrawWork: (run: Pick<RunIdentityV0, "sessionId" | "workId">) =>
           requireFrame(member.admitted.id).pipe(
             Effect.tap(() => grantGuard(member, "send")),
@@ -1872,12 +2028,13 @@ export function openExtensionRuntime(
             );
           return Object.freeze([...Option.getOrElse(result.value, () => [])]);
         }),
-      promptSections: (run, captured, isInterrupted) =>
+      promptSections: (run, captured, isInterrupted, visible) =>
         Effect.gen(function* () {
           const sections: PromptSectionV0[] = [];
           for (const member of running("prompt")) {
             if (isInterrupted()) return yield* Effect.interrupt;
             if (!captured.has(member.admitted.id)) continue;
+            if (visible?.(member.admitted.id, run) === false) continue;
             const hook = member.hooks?.prompt;
             if (hook === undefined) {
               yield* recordStop(
@@ -2132,7 +2289,7 @@ export function openExtensionRuntime(
         }
         return Object.freeze(slots);
       },
-      call: (target, extensionId, command, raw, caller, inputSource) =>
+      call: (target, extensionId, command, raw, caller, inputSource, meta) =>
         Effect.gen(function* () {
           const member = members.get(extensionId);
           if (member?.admitted.grants.has("commands") !== true)
@@ -2222,6 +2379,7 @@ export function openExtensionRuntime(
             member,
             { prepare: prepared.success },
             "request",
+            { source: inputSource, meta, caller },
           );
           if (Exit.isSuccess(exit)) return exit.value;
           const failure = Cause.findErrorOption(exit.cause);
