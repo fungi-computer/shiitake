@@ -128,7 +128,7 @@ it.each(
           outcome === "failed"
             ? { commandId: "remote-work", outcome, diagnostic: content }
             : { commandId: "remote-work", outcome },
-        meta: delegationReplyWorkMeta(meta),
+        meta: delegationReplyWorkMeta(meta, null),
       };
       expect(
         await receiver.receive({
@@ -264,7 +264,7 @@ it.each([
 it("reserves one directory identity per enrollment receipt, created by the enrolling member", () => {
   const fixture = createNativeSqliteOwnerFixture();
   try {
-    const reserve = machineAgentReservations(fixture.owner.sql);
+    const { reserve, release } = machineAgentReservations(fixture.owner.sql);
     const reservation = {
       memberId: "member-1",
       requestId: "device-1:0",
@@ -291,6 +291,12 @@ it("reserves one directory identity per enrollment receipt, created by the enrol
         directory.list(reader)[0]?.agentId ?? first.agentId,
       ),
     ).toBe("member-1");
+    release({ memberId: "member-1", agentId: first.agentId });
+    expect(directory.list(reader)).toEqual([]);
+    expect(directory.listErasureIds()).toEqual([first.agentId]);
+    // The name is free, for another Agent than the removed one.
+    const next = reserve({ ...reservation, requestId: "device-2:0" });
+    expect(next.agentId).not.toBe(first.agentId);
   } finally {
     fixture.close();
   }
@@ -338,6 +344,7 @@ it("accepts recipient_left from the frozen correspondent after directory removal
   if (sent === undefined) throw new Error("send was not recorded");
 
   let delivered = 0;
+  const shown: string[] = [];
   const roster = [parent];
   const directory: AgentControlDirectory = {
     list: () => Promise.resolve(roster),
@@ -353,7 +360,8 @@ it("accepts recipient_left from the frozen correspondent after directory removal
     deliver: () => Promise.resolve(original),
     prepare: () => Promise.resolve(),
     stageAcceptedNotice: () => undefined,
-    accept: () => {
+    accept: (mail) => {
+      shown.push(mail.content);
       delivered += 1;
       return Promise.resolve(original);
     },
@@ -370,7 +378,7 @@ it("accepts recipient_left from the frozen correspondent after directory removal
     to: sent.from,
     from: sent.to,
     replyTo: [],
-    content: "Not delivered: recipient left.",
+    content: "Your Team is out of credit. Sign in again.",
     createdAt: Date.now(),
     reply: { outcome: "undeliverable", reason: "recipient_left" },
   });
@@ -378,6 +386,7 @@ it("accepts recipient_left from the frozen correspondent after directory removal
     status: "accepted",
   });
   expect(delivered).toBe(1);
+  expect(shown).toEqual(["Not delivered: the recipient left."]);
 
   expect(
     await receiver.receive(
@@ -400,6 +409,19 @@ it("accepts recipient_left from the frozen correspondent after directory removal
     content: "Done",
     reply: { commandId: "accepted-command", outcome: "completed" as const },
   };
+  roster.push(child);
+  for (const commandId of ["x:reply", "x:report:y:reply"]) {
+    expect(
+      await receiver.receive(
+        envelope({
+          ...completed,
+          key: `${sent.key}:report:${commandId}:0`,
+          reply: { commandId, outcome: "completed" },
+        }),
+      ),
+    ).toBe("refused");
+  }
+  roster.pop();
   expect(await receiver.receive(envelope(completed))).toBe("refused");
   fixture.close();
 });

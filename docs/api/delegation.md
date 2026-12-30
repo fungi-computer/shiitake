@@ -738,12 +738,13 @@ retries.
 ### machineAgentReservations()
 
 ```ts
-function machineAgentReservations(sql): (reservation) => object;
+function machineAgentReservations(sql): object;
 ```
 
 Machine-homed Agent identities in the ordinary directory over the enrollment's
 own store: one Team identity per enrollment receipt, reserved without opening a
-hosted Agent. The enrolling member is the grant actor.
+hosted Agent, and released when the machine is removed. The enrolling member is
+the grant actor.
 
 #### Parameters
 
@@ -753,4 +754,7 @@ hosted Agent. The enrolling member is the grant actor.
 
 #### Returns
 
-(`reservation`) => `object`
+| Name        | Type                        | Description                                                           |
+| ----------- | --------------------------- | --------------------------------------------------------------------- |
+| `reserve()` | (`reservation`) => `object` | The same request yields the same Team Agent.                          |
+| `release()` | (`agent`) => `void`         | Team erasure still reaches the Agent; the list and its name are free. |

@@ -363,3 +363,18 @@ it("admits an idle-only prompt only once the Session queue is idle", () => {
     fixture.close();
   }
 });
+
+it("keeps what broke beneath an unavailable admission", () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const broke = new Error("a value that never fits");
+  const failure = Effect.runSync(
+    Effect.flip(
+      openTestAdmissionDoor(fixture.owner).transact(() => {
+        throw broke;
+      }),
+    ),
+  );
+  expect(failure.cause).toBe("unavailable");
+  expect(failure.underlying).toBe(broke);
+  fixture.close();
+});

@@ -457,6 +457,8 @@ export function openAdmissionDoor(
                 "store",
                 "unavailable",
                 "Session command admission is unavailable",
+                undefined,
+                error,
               ),
       });
       return (boundary === "request" ? input.commit(mutation) : mutation).pipe(

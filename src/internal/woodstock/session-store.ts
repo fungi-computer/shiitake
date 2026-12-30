@@ -1862,6 +1862,12 @@ export function deleteStoredSession(
       admittedRequestIds(owner, input.sessionId),
     );
     input.recordInboxDeletion(input.sessionId);
+    // Fleet creates this table lazily; stores without mail have none to erase.
+    if (tableExists(owner, "session_mail_members"))
+      owner.sql.exec(
+        "DELETE FROM session_mail_members WHERE session_id = ?",
+        input.sessionId,
+      );
     for (const statement of [
       "DELETE FROM session_command_admissions WHERE session_id = ?",
       // The inbox row references the Session; it goes in the same transaction.

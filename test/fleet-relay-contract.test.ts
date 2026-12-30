@@ -23,6 +23,7 @@ import {
   createFleetCorrespondence,
   delegationReplyMeta,
   delegationWorkMeta,
+  readHeldDelegationCount,
   type AgentDelegationTask,
   type AgentGrant,
 } from "../src/fleet.js";
@@ -279,6 +280,13 @@ it("admits only the frozen sender's typed undeliverable reply without a live chi
       outcome: "undeliverable",
       reason: "recipient_offline",
     });
+    // The sending Session is gone: the host delivers to the Agent's newest one.
+    expect(
+      sender.authenticateReply({
+        ...reply,
+        to: { ...original.from, sessionId: "newer-session" },
+      }),
+    ).toEqual(authenticated);
     const recipientLeft = {
       ...reply,
       from: {
@@ -321,6 +329,42 @@ it("admits only the frozen sender's typed undeliverable reply without a live chi
         to: { ...original.from, agentId: "other-sender" },
       }),
     ).toBeUndefined();
+  } finally {
+    fixture.close();
+  }
+});
+
+it("stops waiting for held mail once the Hub says it was never delivered", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const deliveries: BirdDogMail[] = [];
+  const sender = createFleetCorrespondence({
+    storage: fixture.owner,
+    open: () => Promise.reject(new Error("unused")),
+    deliver: (mail) => {
+      deliveries.push(structuredClone(mail));
+      return Promise.resolve({
+        status: "held",
+        reason: "recipient_offline",
+        message: "waiting: recipient offline",
+      });
+    },
+  });
+  try {
+    await sender.start(grant(), { ...task, sessionId: "late-session" });
+    const original = deliveries[0];
+    if (original?.from.kind !== "agent")
+      throw new Error("frozen mail did not retain its Agent sender");
+    expect(readHeldDelegationCount(fixture.owner)).toBe(1);
+    sender.recordAnswered({
+      key: `${original.key}:reply:0`,
+      from: { kind: "system", systemId: "hub" },
+      to: original.from,
+      replyTo: [],
+      content: "undeliverable",
+      createdAt: Date.now(),
+      reply: { outcome: "undeliverable", reason: "recipient_offline" },
+    });
+    expect(readHeldDelegationCount(fixture.owner)).toBe(0);
   } finally {
     fixture.close();
   }

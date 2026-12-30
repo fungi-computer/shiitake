@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import { createSessionClient } from "@fungi.computer/session-wire";
 import { createSessionHttpRoutes } from "@fungi.computer/session-wire/http-routes";
 import { Shiitake } from "../src/index.js";
+import { createWorkMembers } from "../src/fleet.js";
 import { readSessionInboxChanges } from "../src/internal/woodstock/session-inbox.js";
 import {
   compatibilityRunDependencies,
@@ -39,7 +40,12 @@ it("deletes an idle Session's history and lets its creation request reserve a fr
     await runtime.runNext();
     expect((await session.read()).activity.queue.state).toBe("idle");
 
+    const members = createWorkMembers(fixture.owner);
+    members.recordMail(sessionId, "sender", ["member"]);
+    members.recordMail("other-session", "sender", ["other-member"]);
     expect(await agent.deleteSession(sessionId)).toBe(true);
+    expect(members.ofMail(sessionId)).toBeUndefined();
+    expect(members.ofMail("other-session")).toEqual(["other-member"]);
     expect(
       readSessionInboxChanges(fixture.owner, inboxRevision, 64).rows,
     ).toEqual([{ sessionId, deleted: true }]);

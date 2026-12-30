@@ -202,6 +202,19 @@ export function createFleetDelegationStore(storage: WatchdogSqliteOwner) {
           ORDER BY delegation.rowid DESC`,
         )
         .toArray(),
+    /** Sends still held for an offline recipient. */
+    held: () =>
+      z.strictObject({ held: z.number().int().nonnegative() }).parse(
+        storage.sql
+          .exec(
+            `SELECT COUNT(*) AS held FROM shiitake_fleet_held_delegations AS held
+            WHERE NOT EXISTS (
+              SELECT 1 FROM shiitake_fleet_undeliverable_delegations AS terminal
+              WHERE terminal.request_id = held.request_id
+            )`,
+          )
+          .toArray()[0],
+      ).held,
     recordSettled(requestId: string) {
       storage.transactionSync(() => {
         const accepted = storage.sql

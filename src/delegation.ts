@@ -5,6 +5,7 @@
  */
 import { OperationRefused } from "@fungi.computer/mycelium";
 import {
+  agentIds,
   createAgentDirectory,
   createFleetCorrespondence,
   createFleetDelegation,
@@ -13,8 +14,11 @@ import {
   delegationReplyMeta,
   delegationReplyWorkMeta,
   delegationSendMeta,
-  delegationWorkMeta,
+  delegationWorkMembers,
+  receivedReplyContent,
+  receivedWorkMeta,
   settlementReadableBy,
+  type AgentAction,
   type AgentDelegationTask,
   type AgentGrant,
 } from "./fleet.js";
@@ -25,9 +29,15 @@ import {
   ReplyFanOutError,
   type ReplyFanOutReason,
 } from "./internal/run-failure-reason.js";
-import { settlementRecordGone } from "./internal/woodstock/index.js";
+import {
+  createWorkMembers,
+  settlementRecordGone,
+} from "./internal/woodstock/index.js";
 import * as Schema from "effect/Schema";
-import { agentMailAddressSchema } from "@fungi.computer/seam/machine-link-protocol";
+import {
+  agentMailAddressSchema,
+  machineWorkRefusalText,
+} from "@fungi.computer/seam/machine-link-protocol";
 import {
   BirdDogMailSchema,
   BirdDogError,
@@ -71,6 +81,8 @@ export type DelegationIdentity = Readonly<{ scopeId: string; agentId: string }>;
 type AdmittedAgentMail = Readonly<{
   mail: BirdDogMail;
   reply: VerifiedAgentReply | undefined;
+  /** Who asked for new work; an answer brings no new asker. */
+  workMembers?: readonly string[] | null;
 }>;
 
 type AddressedAgentMail = Readonly<{
@@ -140,6 +152,11 @@ export class AgentDelegation {
         this.deps.directory().open(agentId, new AbortController().signal),
       deliver: this.deps.deliver,
     }));
+  }
+
+  private workMembersOwner: ReturnType<typeof createWorkMembers> | undefined;
+  private workMembers() {
+    return (this.workMembersOwner ??= createWorkMembers(this.deps.storage));
   }
 
   /** Best-effort remote refresh before an owner-local archive transaction.
@@ -246,6 +263,8 @@ export class AgentDelegation {
         expiresAt: this.deps.expiresAt(),
         provenance,
         meta,
+        workMembers:
+          this.workMembers().ofSession(sourceSessionId)?.slice() ?? null,
       },
       task,
     );
@@ -331,7 +350,7 @@ export class AgentDelegation {
       delegation,
       replier?.name ?? delegation.reply.agentId,
     );
-    let content = mail.content;
+    let content = receivedReplyContent(delegation.reply, mail.content);
     if (reasonless) content = visitorFailureLine;
     // The sender's text names the member who cancelled.
     else if (outside && verified.reply.outcome === "cancelled")
@@ -404,14 +423,26 @@ export class AgentDelegation {
     if (mail.reply?.outcome === "accepted")
       return this.recordAcceptedNotice(mail, valid);
     const admitted =
-      mail.replyTo.length > 0
-        ? {
-            mail: { ...mail, meta: delegationWorkMeta(mail.meta) },
-            reply: undefined,
-          }
-        : authenticated;
+      mail.replyTo.length > 0 ? await this.receivedWork(mail) : authenticated;
     if (admitted === undefined) return "refused";
     return this.acceptAdmitted(admitted, address.scopeId, valid);
+  }
+
+  private async receivedWork(mail: BirdDogMail) {
+    const { agents } = await this.scope(new AbortController().signal);
+    const { from } = mail;
+    if (from.kind !== "agent") return undefined;
+    const sender = agents.find(({ agentId }) => agentId === from.agentId);
+    if (sender === undefined) return undefined;
+    const meta = receivedWorkMeta(mail.meta, {
+      id: sender.agentId,
+      name: sender.name,
+    });
+    return {
+      mail: { ...mail, meta },
+      reply: undefined,
+      workMembers: delegationWorkMembers(mail.meta),
+    };
   }
 
   private async recordAcceptedNotice(
@@ -432,7 +463,20 @@ export class AgentDelegation {
   ): Promise<PostDeliveryResult> {
     await this.deps.prepare(admitted.mail);
     if (!(await valid())) return "refused";
+    const { mail, workMembers } = admitted;
+    // Kept before the words can start a turn: a send from that turn reads it.
+    const recordMembers = (sessionId: string) => {
+      if (workMembers !== undefined && mail.from.kind === "agent")
+        this.workMembers().recordMail(
+          sessionId,
+          mail.from.agentId,
+          workMembers,
+        );
+    };
+    if (mail.to.sessionId !== undefined) recordMembers(mail.to.sessionId);
     const stageAcceptedNotice = (notice: BirdDogMail) => {
+      // The transaction that creates the recipient Session names it here.
+      if (notice.from.kind === "agent") recordMembers(notice.from.sessionId);
       this.deps.stageAcceptedNotice(notice, scopeId);
     };
     const receipt = await this.deps.accept(
@@ -630,7 +674,11 @@ export class AgentMail {
     const row = this.deps.post().read(mail.key);
     if (row?.state === "delivered" && row.receipt !== undefined)
       return parseDelegationReceipt(JSON.stringify(row.receipt));
-    if (row?.state === "dead") throw new Error(`Agent delivery ${row.reason}`);
+    if (row?.state === "dead") {
+      const refusal = machineWorkRefusalText(row.receipt);
+      if (refusal !== undefined) throw new OperationRefused(refusal);
+      throw new Error(`Agent delivery ${row.reason}`);
+    }
     throw new Error("Agent did not return a delegated work receipt");
   }
 
@@ -735,7 +783,12 @@ export class AgentMail {
                   );
                   return {
                     ...mail,
-                    meta: delegationReplyWorkMeta(workMeta),
+                    meta: delegationReplyWorkMeta(
+                      workMeta,
+                      createWorkMembers(this.deps.storage).ofSession(
+                        from.sessionId,
+                      ),
+                    ),
                     content:
                       facts.terminal.outcome === "cancelled"
                         ? mail.content
@@ -800,28 +853,41 @@ export const machineAgentCodecs = {
 /**
  * Machine-homed Agent identities in the ordinary directory over the
  * enrollment's own store: one Team identity per enrollment receipt, reserved
- * without opening a hosted Agent. The enrolling member is the grant actor.
+ * without opening a hosted Agent, and released when the machine is removed.
+ * The enrolling member is the grant actor.
  */
 export function machineAgentReservations(sql: WatchdogSqliteOwner["sql"]) {
   const directory = createAgentDirectory(sql);
-  return (
-    reservation: Readonly<{
-      memberId: string;
-      requestId: string;
-      name: string;
-    }>,
-  ) => {
-    const grant: AgentGrant = {
-      agents: "all",
-      actions: ["create", "read"],
-      expiresAt: Number.MAX_SAFE_INTEGER,
-      provenance: { actor: reservation.memberId },
-    };
-    const { agent } = directory.create(grant, {
-      requestId: reservation.requestId,
-      name: reservation.name,
-      configuration: "machine",
-    });
-    return { agentId: agent.agentId };
+  const grant = (actor: string, ...actions: AgentAction[]): AgentGrant => ({
+    agents: "all",
+    actions,
+    expiresAt: Number.MAX_SAFE_INTEGER,
+    provenance: { actor },
+  });
+  return {
+    /** The same request yields the same Team Agent. */
+    reserve: (
+      reservation: Readonly<{
+        memberId: string;
+        requestId: string;
+        name: string;
+      }>,
+    ) => {
+      const { agent } = directory.create(
+        grant(reservation.memberId, "create", "read"),
+        {
+          requestId: reservation.requestId,
+          name: reservation.name,
+          configuration: "machine",
+        },
+      );
+      return { agentId: agent.agentId };
+    },
+    /** Team erasure still reaches the Agent; the list and its name are free. */
+    release: (agent: Readonly<{ memberId: string; agentId: string }>): void => {
+      const parsed = agentIds.agent.parse(agent.agentId);
+      if (!parsed.ok) throw new Error("A machine Agent has no Team identity");
+      directory.remove(grant(agent.memberId, "manage"), parsed.value);
+    },
   };
 }

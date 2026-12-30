@@ -1,5 +1,30 @@
 # @fungi.computer/shiitake
 
+## 0.35.0
+
+### Minor Changes
+
+- Changes since 0.34.2:
+
+  - fix(link): refuse a letter the computer could only retry for seven days
+  - fix(link): refuse a letter a linked computer can never accept
+  - fix(link): name the author of received work from the sending Agent
+  - fix(link): tell the sender once when held work is refused
+  - feat(link): retain personal computer links with current authority
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.61.2
+  - @fungi.computer/bird-dog@0.3.33
+  - @fungi.computer/seam@0.3.0
+  - @fungi.computer/knapsack@0.6.30
+  - @fungi.computer/session-wire@0.3.3
+  - @fungi.computer/mycelium@0.6.51
+  - @fungi.computer/veil@0.18.4
+
 ## 0.34.2
 
 ### Patch Changes

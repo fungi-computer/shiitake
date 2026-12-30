@@ -34,6 +34,8 @@ import {
   mergeWorkMetadata,
 } from "@fungi.computer/agar/agents";
 
+export { createWorkMembers } from "./internal/woodstock/index.js";
+
 /** Inputs shared by Local and hosted delegation request identity. */
 export type AgentDelegationRequestKeyInput = Readonly<{
   owner:
@@ -99,6 +101,8 @@ export const agentGrantSchema = z.lazy(() =>
     expiresAt: z.number().int().nonnegative(),
     provenance: agentProvenanceSchema,
     meta: z.json().optional(),
+    /** The members who asked for this work; null when the host cannot say. */
+    workMembers: z.array(identity).nullable().optional(),
     /** Delegation abuse bound; inherited paths may only narrow it. */
     maxDepth: z.number().int().min(1).max(8).optional(),
   }),
@@ -587,25 +591,88 @@ const delegatedMailMetaSchema = z
   .object({
     // New senders attest known member work with null; old mail has no field.
     workOrigin: FungiWorkOriginSchema.nullish(),
+    /** The members who asked, for the recipient's store, never its lines. */
+    workMembers: z.array(identity).nullish(),
   })
   .catchall(z.json());
 
 /** Decode frozen Agent work mail; use this value on the admitted envelope and its metadata. */
 export function delegationWorkMeta(meta: Json | undefined): z.JSONType {
-  const { workOrigin, ...line } = delegatedMailMetaSchema.parse(meta ?? {});
+  const { workOrigin, ...sent } = delegatedMailMetaSchema.parse(meta ?? {});
+  const line = z.record(z.string(), z.json()).parse(sent);
+  delete line.workMembers;
   return workOrigin === null
     ? line
     : { ...line, workOrigin: workOrigin ?? { kind: "unknown" } };
 }
 
+/**
+ * The metadata a receiving host keeps for one piece of delegated work. The mail
+ * may come from software this host does not run, so only the work's origin and
+ * path are taken from it. The receiver names the author: the sending Agent, as
+ * its own directory knows it. No sender words a host line, names a saved file
+ * or an outside request, or states a reply.
+ */
+export function receivedWorkMeta(
+  meta: Json | undefined,
+  sender: Readonly<{ id: string; name: string }>,
+): Json {
+  const { workOrigin, delegation } = FungiMessageMetaSchema.parse(
+    delegationWorkMeta(meta),
+  );
+  const line: Record<string, Json> = authorMeta({ ...sender, kind: "agent" });
+  if (delegation !== undefined) {
+    const { ancestors, maxDepth, steer, goal } = delegation;
+    line.delegation = {
+      ancestors,
+      maxDepth,
+      ...(steer !== undefined && { steer }),
+      ...(goal !== undefined && { goal }),
+    };
+  }
+  // Last, as hosts have stored it: a repeat of accepted work compares as text.
+  if (workOrigin !== undefined) line.workOrigin = workOrigin;
+  return line;
+}
+
+/**
+ * The words of one authenticated reply. A recipient that left ran nothing and
+ * has nothing to say, so its line is always this one.
+ */
+export function receivedReplyContent(
+  reply: VerifiedAgentReply,
+  content: string,
+): string {
+  return reply.outcome === "undeliverable" && reply.reason === "recipient_left"
+    ? "Not delivered: the recipient left."
+    : content;
+}
+
+/** The members a sending host named for one delegated mail; null when none. */
+export function delegationWorkMembers(
+  meta: Json | undefined,
+): readonly string[] | null {
+  return delegatedMailMetaSchema.parse(meta ?? {}).workMembers ?? null;
+}
+
 const replyWorkMetaSchema = z.strictObject({
   // Null is a host-attested known member cause; a missing old envelope is unknown.
   workOrigin: FungiWorkOriginSchema.nullable(),
+  workMembers: z.array(identity).nullish(),
 });
 
-/** Only the settling host stamps this from the accepted work's durable metadata. */
-export function delegationReplyWorkMeta(workMeta: Json | undefined) {
-  return { workOrigin: messageWorkOrigin(workMeta) ?? null };
+/**
+ * Only the settling host stamps this, from the accepted work's durable metadata
+ * and the members who wrote in its Session.
+ */
+export function delegationReplyWorkMeta(
+  workMeta: Json | undefined,
+  workMembers: readonly string[] | null,
+) {
+  return {
+    workOrigin: messageWorkOrigin(workMeta) ?? null,
+    workMembers: workMembers === null ? null : [...workMembers],
+  };
 }
 
 /**
@@ -702,6 +769,11 @@ export type OutstandingDelegation = Readonly<{
   unreadable?: string;
 }>;
 
+/** How many of this owner's sends still wait for a recipient that is offline. */
+export function readHeldDelegationCount(storage: WatchdogSqliteOwner): number {
+  return createFleetDelegationStore(storage).held();
+}
+
 /** Read confirmed sender receipts that have no locally observed settlement.
  * Call inside the Agent owner's transaction that also changes archived state.
  * Remote reads happen separately; an unobserved settlement remains busy.
@@ -774,6 +846,7 @@ export function createFleetCorrespondence(
           : { hostMeta: meta }),
       delegation,
       workOrigin: messageWorkOrigin(meta) ?? null,
+      workMembers: grant.workMembers ?? null,
     };
     checkHostMeta(undefined, outgoingMeta);
     const input = JSON.stringify({
@@ -873,6 +946,7 @@ export function createFleetCorrespondence(
     const reportAt = mail.key.lastIndexOf(":report:");
     // A report's key names the command it settles.
     const isReport =
+      !mail.key.endsWith(":reply:0") &&
       reportAt >= 0 &&
       "commandId" in mail.reply &&
       mail.key.slice(reportAt) === `:report:${mail.reply.commandId}:0`;
@@ -886,6 +960,8 @@ export function createFleetCorrespondence(
     if (row === undefined || row.state === "undeliverable") return undefined;
     const sent = decodeMail(row.mail);
     if (sent.key !== mailKey) return undefined;
+    // Custody is the sending Agent's: its host may deliver a reply or a notice
+    // to the Agent's newest Session once the sending Session is gone.
     const systemUndeliverable =
       mail.reply.outcome === "undeliverable" &&
       mail.reply.reason === "recipient_offline" &&
@@ -895,13 +971,10 @@ export function createFleetCorrespondence(
         row.state !== "held" ||
         sent.from.kind !== "agent" ||
         mail.key !== `${sent.key}:reply:0` ||
-        mail.to.agentId !== sent.from.agentId ||
-        mail.to.sessionId !== sent.from.sessionId
+        mail.to.agentId !== sent.from.agentId
       )
         return undefined;
     } else {
-      // Custody is the sending Agent's: its host may deliver a reply to the
-      // Agent's newest Session once the sending Session is gone.
       if (
         sent.from.kind !== "agent" ||
         mail.from.kind !== "agent" ||
@@ -1001,6 +1074,18 @@ export function createFleetCorrespondence(
   function recordUndeliverableReply(mailKey: string): boolean {
     return store.recordUndeliverable(mailKey);
   }
+  /**
+   * The answer to a send proves its work settled, and the Hub's notice that it
+   * was never delivered ends the wait for it. A recipient on another host
+   * cannot be asked, so without this the owner would wait for it forever.
+   */
+  function recordAnswered(mail: BirdDogMail): void {
+    if (authenticateReply(mail) === undefined || !mail.key.endsWith(":reply:0"))
+      return;
+    const requestId = mail.key.slice(0, -":reply:0".length);
+    if (mail.from.kind === "system") recordUndeliverableReply(requestId);
+    else if (receipt(requestId) !== undefined) store.recordSettled(requestId);
+  }
   /** Read only the existing acceptance receipt; do not reserve or deliver mail. */
   function receipt(requestId: string): Accepted | undefined {
     const row = read(requestId);
@@ -1067,6 +1152,8 @@ export function createFleetCorrespondence(
     recordLocalUndeliverable,
     /** Prevent replay after a system undeliverable reply is admitted. */
     recordUndeliverableReply,
+    /** Record that an authenticated answer settled the work it answers. */
+    recordAnswered,
     /** Read an existing acceptance receipt without reserving or delivering mail. */
     receipt,
     /** Consume a recipient's stable `<mailKey>:accepted` notice. */
