@@ -324,7 +324,7 @@ it("never records a reclaimed run as cancelled while its answer goes on", async 
   }
 });
 
-it("keeps a replacement slot and its alarm when an expired host pass finishes late", async () => {
+it("starts later host modules while one is pending and fences an expired pass", async () => {
   const fixture = createNativeSqliteOwnerFixture();
   const storage = cloudflareStorageFixture(fixture.owner);
   const first = promiseGate();
@@ -384,6 +384,8 @@ it("keeps a replacement slot and its alarm when an expired host pass finishes la
     // Model the abandoned event: its promise need not ever settle.
     void agent.alarm();
     await entered.promise;
+    await vi.advanceTimersByTimeAsync(1);
+    expect(laterModules).toBe(1);
     const deadline = await storage.getAlarm();
     expect(deadline).not.toBeNull();
     await agent.wake();
@@ -402,7 +404,7 @@ it("keeps a replacement slot and its alarm when an expired host pass finishes la
     await vi.advanceTimersByTimeAsync(1);
     expect(lateCommit).toBeInstanceOf(TurnLeaseLost);
     expect(runs).toBe(2);
-    expect(laterModules).toBe(0);
+    expect(laterModules).toBe(2);
     expect(
       storage.sql.exec("SELECT * FROM shiitake_extension_timers").toArray(),
     ).toEqual([]);
@@ -410,7 +412,7 @@ it("keeps a replacement slot and its alarm when an expired host pass finishes la
     expect(nextDeadline).toBeGreaterThan(deadline ?? 0);
     second.resolve();
     await replacement;
-    expect(laterModules).toBe(1);
+    expect(laterModules).toBe(2);
     expect(await storage.getAlarm()).toBeNull();
     await expect(
       agent.extensions.call("test-wake", "arm", { dueAt: Date.now() + 60_000 }),

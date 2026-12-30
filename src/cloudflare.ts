@@ -156,7 +156,7 @@ export type CloudflareShiitakeTools = Readonly<{
 export type CloudflareHostWork = Readonly<{
   /** Read synchronously inside the alarm transaction. */
   pending: () => Readonly<{ due: boolean; nextWakeAt: number | null }>;
-  /** One bounded pass, requested independently on every durable wake. */
+  /** One bounded pass per durable wake; modules start without waiting for each other. */
   run: () => Promise<void>;
 }>;
 
@@ -423,22 +423,24 @@ function runtimeHost(
 
         const hostPass = async (signal: AbortSignal) => {
           const failures: unknown[] = [];
-          for (const [moduleIndex, work] of hostWork.entries()) {
-            signal.throwIfAborted();
-            try {
-              await work.run();
-            } catch (error) {
-              if (signal.aborted) throw error;
-              await runSessionPromise(
-                reportFailure({
-                  cause: error,
-                  operation: "host-work.run",
-                  moduleIndex,
-                }),
-              );
-              failures.push(error);
-            }
-          }
+          await Promise.all(
+            hostWork.map(async (work, moduleIndex) => {
+              signal.throwIfAborted();
+              try {
+                await work.run();
+              } catch (error) {
+                if (signal.aborted) throw error;
+                await runSessionPromise(
+                  reportFailure({
+                    cause: error,
+                    operation: "host-work.run",
+                    moduleIndex,
+                  }),
+                );
+                failures.push(error);
+              }
+            }),
+          );
           if (failures.length > 0)
             throw new AggregateError(failures, "Host work failed");
         };

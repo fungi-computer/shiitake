@@ -1,5 +1,20 @@
 # @fungi.computer/shiitake
 
+## 0.34.2
+
+### Patch Changes
+
+- Changes since 0.34.1:
+
+  - fix(shiitake): start host modules without waiting for earlier I/O
+
+- Updated dependencies
+  - @fungi.computer/agar@0.61.1
+  - @fungi.computer/knapsack@0.6.29
+  - @fungi.computer/session-wire@0.3.2
+  - @fungi.computer/mycelium@0.6.50
+  - @fungi.computer/veil@0.18.3
+
 ## 0.34.1
 
 ### Patch Changes
