@@ -1,5 +1,9 @@
 import type { HostMetaOptions } from "@fungi.computer/session-wire/host-meta";
-import type { SettleReason, TurnObserver } from "./turn-observation.js";
+import {
+  type SettleReason,
+  TurnObservation,
+  type TurnObserver,
+} from "./turn-observation.js";
 import {
   agentJobFromInput,
   decodeAgentJob,
@@ -633,6 +637,7 @@ function settleCore(
   mailRoom: BirdDogEffect | undefined,
   records: readonly WatchdogSettledRecord[],
   observeTurn: TurnObserver | undefined,
+  observations: Map<string, TurnObservation>,
   hostMeta: HostMetaOptions | undefined,
 ): Effect.Effect<void, ShiitakeError> {
   return Effect.forEach(
@@ -644,9 +649,25 @@ function settleCore(
         // leave live watchers reporting the finished run as active. A replay
         // after a crash repeats the same announcement.
         publishOwnerObservation(store, record.job.queue);
+        const userStop =
+          observeTurn !== undefined && record.job.outcome === "cancelled"
+            ? yield* watchdog.read(record.job.jobId).pipe(
+                Effect.map(
+                  (read) =>
+                    read.status === "found" &&
+                    read.cancellation.status === "present",
+                ),
+                Effect.orElseSucceed(() => false),
+              )
+            : false;
         const observe = (reason: SettleReason) =>
           Effect.sync(() => {
-            observeTurn?.({
+            if (!observeTurn) return;
+            const facts =
+              observations.get(record.job.jobId) ?? new TurnObservation(true);
+            observations.set(record.job.jobId, facts);
+            observeTurn({
+              ...facts.settlement(record.job, reason, userStop),
               sessionId: record.job.queue,
               workId: record.job.jobId,
               phase: "settle",
@@ -665,6 +686,7 @@ function settleCore(
         yield* Effect.try({
           try: () => {
             advanceCursor(store, coreConsumer, record.sequence);
+            observations.delete(record.job.jobId);
           },
           catch: () => runtimeFailure("Settled cursor is unavailable"),
         });
@@ -688,6 +710,7 @@ export function reconcileRuntime(
     watchdog: WatchdogRuntimeEffect;
     store: SqliteOwner;
     observeTurn?: TurnObserver | undefined;
+    observations?: Map<string, TurnObservation> | undefined;
     hostMeta?: HostMetaOptions | undefined;
     /** The `createdBy` on this Agent's own record, when another Agent made it. */
     createdBy?: string | undefined;
@@ -696,6 +719,7 @@ export function reconcileRuntime(
     requestWake: Effect.Effect<void, ShiitakeError>;
   }>,
 ): Effect.Effect<void, ShiitakeError> {
+  const observations = input.observations ?? new Map<string, TurnObservation>();
   return Effect.gen(function* () {
     const result = yield* input.watchdog.tick();
     if (result.status === "stopped") return;
@@ -769,6 +793,7 @@ export function reconcileRuntime(
         input.mailRoom,
         page.filter(({ sequence }) => sequence > coreCursor),
         input.observeTurn,
+        observations,
         input.hostMeta,
       ),
     );

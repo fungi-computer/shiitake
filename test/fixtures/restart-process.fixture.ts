@@ -415,6 +415,10 @@ const makeAgent: typeof Shiitake.make =
     : Shiitake.make;
 const agent = await makeAgent({
   ...dependencies,
+  observeTurn: (event) => {
+    if (event.phase === "settle")
+      writeFileSync(databasePath + ".settle", JSON.stringify(event));
+  },
   store,
   runtime: runtime.runtime,
   compaction: mode === "finish-summary" ? { keepRecentTokens: 1_000_000 } : {},

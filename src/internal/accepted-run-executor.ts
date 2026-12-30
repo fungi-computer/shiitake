@@ -49,8 +49,17 @@ import {
  */
 export const agentTurnRecovery = Object.freeze({ maxRecoveries: 10 });
 
-function runtimeFailure(message: string): ShiitakeError {
-  return new ShiitakeError("runtime", "rejected", message);
+class AcceptedRunError extends ShiitakeError {
+  constructor(
+    readonly failure:
+      | "work_payload_invalid"
+      | "contract_changed"
+      | "store_unavailable"
+      | "extensions",
+    message: string,
+  ) {
+    super("runtime", "rejected", message);
+  }
 }
 
 /**
@@ -110,19 +119,38 @@ export function executeAcceptedRun(
     publishOwnerObservation(options.store, job.queue);
     const payload = yield* Effect.try({
       try: () => decodeAgentJob(job),
-      catch: () => runtimeFailure("Agent work payload is invalid"),
+      catch: () =>
+        new AcceptedRunError(
+          "work_payload_invalid",
+          "Agent work payload is invalid",
+        ),
     });
     // Counted before the chat is loaded, so a host that dies loading it counts.
-    const start = recordRunStart(
-      options.store,
-      payload.work.sessionId,
-      job.jobId,
-    );
+    const start = yield* Effect.try({
+      try: () =>
+        recordRunStart(options.store, payload.work.sessionId, job.jobId),
+      catch: (cause) =>
+        new ShiitakeError(
+          "store",
+          "unavailable",
+          "Run start is unavailable",
+          undefined,
+          cause,
+        ),
+    });
     counted = payload.work.sessionId;
     const prepared = yield* loadAcceptedRun(options.store, {
       ...payload.work,
       agentLine: options.meta?.agentLine,
     });
+    const observation = custody.observation;
+    if (observation !== undefined) {
+      for (const message of prepared.messages) observation.include(message);
+      if (start === "resume")
+        observation.turnRecovery = "resumed_after_restart";
+      if (start === "stop" && !prepared.ending)
+        observation.failure = "runtime_restarted";
+    }
     if (prepared.ending !== undefined) return prepared.ending;
     if (start === "stop")
       return { kind: "failed" as const, reason: restartedTooOften };
@@ -135,7 +163,10 @@ export function executeAcceptedRun(
         }),
       );
       return yield* Effect.fail(
-        runtimeFailure(`contract_changed: ${incompatible}`),
+        new AcceptedRunError(
+          "contract_changed",
+          `contract_changed: ${incompatible}`,
+        ),
       );
     }
     // A cold reopen selects its current admitted code at the next execution
@@ -176,7 +207,11 @@ export function executeAcceptedRun(
           payload.work.commandFactId,
           prepared.command.entry.workId,
         ),
-      catch: () => runtimeFailure("Accepted run origin is unavailable"),
+      catch: () =>
+        new AcceptedRunError(
+          "store_unavailable",
+          "Accepted run origin is unavailable",
+        ),
     });
     const runIdentity: RunIdentityV0 = {
       sessionId: prepared.command.sessionId,
@@ -213,7 +248,11 @@ export function executeAcceptedRun(
                       Mycelium.grantAs(module, grantKey),
                     );
                   },
-                  catch: () => runtimeFailure("Extension tools are invalid"),
+                  catch: () =>
+                    new AcceptedRunError(
+                      "extensions",
+                      "Extension tools are invalid",
+                    ),
                 }),
               ),
             ),
@@ -267,6 +306,31 @@ export function executeAcceptedRun(
       }
     }
   }).pipe(
+    Effect.tapError((error) =>
+      Effect.sync(() => {
+        const observation = custody.observation;
+        if (observation === undefined) return;
+        if (error.message === retriesSpentByRestarts)
+          observation.failure = "runtime_restarted";
+        else if (error instanceof ToolSetupError)
+          observation.failure = "tool_setup";
+        else if (error instanceof RunRejectedError)
+          observation.failure = error.reason;
+        else if (error instanceof InstructionAcquisitionError)
+          observation.failure = "instructions";
+        else if (error instanceof CompactionCommitError)
+          observation.failure = "compaction";
+        else if (error instanceof BrokenSessionError)
+          observation.failure = "session_broken";
+        else if (error instanceof RedactionUnavailableError)
+          observation.failure = "redaction";
+        else if (error instanceof AcceptedRunError)
+          observation.failure = error.failure;
+        else if (error.boundary === "store" && error.cause === "unavailable")
+          observation.failure = "store_unavailable";
+        else observation.failure = error.boundary;
+      }),
+    ),
     Effect.catch((error) =>
       logRunFailed(job.jobId, error).pipe(Effect.as(failedDecision(error))),
     ),

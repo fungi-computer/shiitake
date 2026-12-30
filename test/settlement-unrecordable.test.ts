@@ -124,6 +124,9 @@ it("drains a deleted Session's stuck ending in one pass and settles later turns"
     await second.host.drain();
 
     expect(reasons(second.settled, stuck)).toEqual(["session_missing"]);
+    expect(
+      second.settled.find((event) => event.sessionId === stuck)?.failure,
+    ).toBe("session_missing");
     expect(reasons(second.settled, other)).toEqual(["recorded"]);
   } finally {
     fixture.close();
@@ -176,6 +179,9 @@ it.each([
     expect(Exit.isSuccess(await second.host.reconcileExit())).toBe(true);
 
     expect(reasons(second.settled, stuck)).toEqual([reason]);
+    expect(
+      second.settled.find((event) => event.sessionId === stuck)?.failure,
+    ).toBe(reason);
     expect(reasons(second.settled, other)).toEqual(["recorded"]);
   } finally {
     fixture.close();
@@ -198,6 +204,12 @@ it("keeps a transient failure for a later pass, then answers once", async () => 
     expect(reasons(second.settled, "child-session")).toEqual([
       "retrying",
       "recorded",
+    ]);
+    expect(
+      second.settled.map(({ attempt, failure }) => ({ attempt, failure })),
+    ).toEqual([
+      { attempt: 1, failure: "runtime_restarted" },
+      { attempt: 2, failure: "runtime_restarted" },
     ]);
     expect(posted.map(({ key }) => key)).toEqual(["delegation-1:reply:0"]);
   } finally {

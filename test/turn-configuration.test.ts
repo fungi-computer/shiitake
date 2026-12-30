@@ -15,7 +15,7 @@ import {
   type RosteredExtensionV0,
 } from "../src/extensions.js";
 import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
-import { Shiitake, type DocumentSpecV0 } from "../src/index.js";
+import { Shiitake, type TurnPhase, type DocumentSpecV0 } from "../src/index.js";
 import {
   createCompatibilityRuntimeHost,
   createNativeSqliteOwnerFixture,
@@ -457,7 +457,9 @@ it("keeps the old live roster and timers when publication storage fails", async 
       }),
     },
   });
+  const phases: TurnPhase[] = [];
   const agent = await Shiitake.make({
+    observeTurn: (event) => phases.push(event),
     ...compatibilityRunDependencies(),
     runtime: runtime.runtime,
     store: {
@@ -500,6 +502,10 @@ it("keeps the old live roster and timers when publication storage fails", async 
     expect(
       (await session.read()).terminals.map(({ outcome }) => outcome),
     ).toEqual(["failed"]);
+    expect(phases.at(-1)).toMatchObject({
+      outcome: "failed",
+      failure: "configuration",
+    });
     expect(closed).toEqual([]);
     expect(timers()).toEqual(before);
     expect((await agent.extensions.list()).map(({ id }) => id)).toEqual([

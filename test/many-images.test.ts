@@ -9,7 +9,7 @@ import { expect, it } from "vitest";
 
 import { defineExtension } from "../src/extensions.js";
 import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
-import { Shiitake } from "../src/index.js";
+import { Shiitake, type TurnPhase } from "../src/index.js";
 import { requestMessages } from "./fixtures/model-context.js";
 import {
   createCompatibilityRuntimeHost,
@@ -54,7 +54,9 @@ it("looks at 150 images in one Session without a refusal", async () => {
   }).define({ files: () => Knapsack.files({ port: pictures }).tools });
   let looked = 0;
   let refused = 0;
+  const phases: TurnPhase[] = [];
   const agent = await Shiitake.make({
+    observeTurn: (event) => phases.push(event),
     store: fixture.owner,
     runtime: runtime.runtime,
     extensions: {
@@ -117,6 +119,19 @@ it("looks at 150 images in one Session without a refusal", async () => {
     )
       await runtime.runNext();
     const { terminals } = await session.read();
+    expect(phases[0]).toMatchObject({
+      phase: "start",
+      hasImage: false,
+      imageCount: "0",
+    });
+    expect(phases.at(-1)).toMatchObject({
+      phase: "settle",
+      hasImage: true,
+      imageCount: "5+",
+    });
+    expect(JSON.stringify(phases)).not.toMatch(
+      /shot-|Review every picture|All reviewed/u,
+    );
     expect(looked).toBe(total);
     expect(refused).toBe(0);
     expect(terminals).toMatchObject([{ outcome: "completed" }]);

@@ -1,5 +1,32 @@
 # @fungi.computer/shiitake
 
+## 0.34.0
+
+### Minor Changes
+
+- Changes since 0.33.15:
+
+  - fix(agents): retain refused-picture recovery across runtime and chat
+    boundaries
+  - fix(shiitake): import restart messages through the woodstock index
+  - fix(agents): let a chat go on after a provider refuses a picture
+  - fix(shiitake): retain the run start error for redacted diagnosis
+  - fix(shiitake): preserve bounded turn failure and recovery facts
+  - feat(shiitake): report image counts, failure causes and recovery on agent
+    turns
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.61.0
+  - @fungi.computer/mule@0.7.1
+  - @fungi.computer/session-wire@0.3.0
+  - @fungi.computer/knapsack@0.6.27
+  - @fungi.computer/mycelium@0.6.48
+  - @fungi.computer/veil@0.18.1
+
 ## 0.33.15
 
 ### Patch Changes

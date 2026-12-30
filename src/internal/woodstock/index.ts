@@ -114,6 +114,7 @@ export { boundLoadedPictures, boundsPictures } from "./session-store.js";
 export {
   forgetRunStarts,
   recordRunStart,
+  restartedMidTask,
   restartedTooOften,
   uncountRunStart,
 } from "./run-restarts.js";

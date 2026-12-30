@@ -1,8 +1,9 @@
-import { muleTurnPhase } from "./turn-observation.js";
+import { muleTurnPhase, type TurnObservation } from "./turn-observation.js";
 import type { FileTool } from "@fungi.computer/knapsack";
 import {
   type AssistantMessage,
   muleEffect,
+  isContextOverflow,
   piCodingAgentRetryDefaults,
   type MuleEvent,
   type MuleError,
@@ -85,6 +86,7 @@ export const PassEnded = Context.Reference<() => boolean>(
 
 /** One execution's cleanup evidence, observed only after its fiber has ended. */
 export type RunCustody = {
+  observation?: TurnObservation;
   readonly isStopping: () => boolean;
   /** Foreign Promises an interruption left pending; drain waits for them. */
   readonly pending: Promise<void>[];
@@ -297,7 +299,7 @@ const runRejectedDiagnostics = {
 /** A run Mule ended with a non-model error; it names a closed reason. */
 export class RunRejectedError extends ShiitakeError {
   constructor(
-    private readonly reason: keyof typeof runRejectedDiagnostics,
+    readonly reason: keyof typeof runRejectedDiagnostics,
     underlying: MuleError,
   ) {
     super(
@@ -532,6 +534,8 @@ export function runAcceptedCommand(
           // no observer can win a race against a later diagnostic settlement.
           let failedEnd: Extract<MuleEvent, { type: "run_end" }> | undefined;
           const listener: MuleListener = (event: MuleEvent) => {
+            if (event.type === "message_end")
+              custody.observation?.include(event.value);
             const phase = muleTurnPhase(event);
             if (phase !== undefined)
               options.observeTurn?.({
@@ -568,17 +572,20 @@ export function runAcceptedCommand(
                 });
               const providerError = acquired.providerError?.(event.value);
               const rejection = acquired.rejection?.(event.value);
+              const modelFailure =
+                rejection === undefined
+                  ? event.value.modelFailure
+                  : { provider: event.value.provider, cause: rejection };
+              custody.observation?.modelFailure(
+                modelFailure,
+                isContextOverflow(event.value),
+              );
               return recorder({
                 ...event,
                 value: {
                   ...event.value,
                   ...(providerError !== undefined && { providerError }),
-                  ...(rejection !== undefined && {
-                    modelFailure: {
-                      provider: event.value.provider,
-                      cause: rejection,
-                    },
-                  }),
+                  ...(modelFailure !== undefined && { modelFailure }),
                 },
               });
             }

@@ -512,8 +512,37 @@ type TurnPhase = Readonly<{
     | "compaction_end"
     | "tool_call"
     | "settle";
+  hasImage?: boolean;
+  imageCount?: "0" | "1" | "2-4" | "5+";
+  supplierCode?: ModelFailure["cause"]["code"];
+  statusClass?: "4xx" | "5xx";
+  imageInContext?: true;
+  cancelCause?: "user_stop" | "release_move" | "client_gone" | "unknown";
+  failure?:
+    | ModelFailure["cause"]["code"]
+    | ShiitakeErrorBoundary
+    | Exclude<SettleReason, "recorded" | "retrying">
+    | "store_unavailable"
+    | "contract_changed"
+    | "configuration"
+    | "crash_replay"
+    | "execution_failed"
+    | "execution_defect"
+    | "execution_interrupted"
+    | SupplierCauseKind
+    | "context_too_large"
+    | "runtime_restarted"
+    | "tool_setup"
+    | "compaction"
+    | "redaction"
+    | "session_broken"
+    | "tool"
+    | "control"
+    | "listener";
+  failedPhase?: Exclude<TurnPhase["phase"], "settle"> | "unknown";
+  turnRecovery?: "none" | "system_retry" | "resumed_after_restart";
   attempt?: number;
-  outcome?: string;
+  outcome?: WatchdogSettledJob["outcome"];
   reason?: SettleReason;
   toolCallId?: string;
   tool?: string;

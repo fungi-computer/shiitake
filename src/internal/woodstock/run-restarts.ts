@@ -5,6 +5,9 @@ import type { SqliteOwner } from "../contracts.js";
 export const restartedTooOften =
   "This run stopped because it kept restarting. Send your message again.";
 
+export const restartedMidTask =
+  "The Agent restarted mid-task. Ask it to continue.";
+
 /** Restarts of one run that may follow each other without stored progress. */
 const restartsWithoutProgress = 2;
 
@@ -12,7 +15,7 @@ const decodeStart = Schema.decodeUnknownSync(
   Schema.Struct({ starts: Schema.Int }),
 );
 const decodeProgress = Schema.decodeUnknownSync(
-  Schema.Struct({ progress: Schema.Int }),
+  Schema.Struct({ progress: Schema.Int, previous: Schema.Int }),
 );
 
 export function prepareRunRestartStore(owner: SqliteOwner): void {
@@ -33,16 +36,20 @@ export function recordRunStart(
   owner: SqliteOwner,
   sessionId: string,
   workId: string,
-): "run" | "stop" {
+): "run" | "resume" | "stop" {
   return owner.transactionSync(() => {
-    const { progress } = decodeProgress(
+    const { progress, previous } = decodeProgress(
       owner.sql
         .exec(
-          `SELECT coalesce(max(sequence), 0) AS progress
+          `SELECT coalesce(max(sequence), 0) AS progress,
+                    EXISTS(SELECT 1 FROM session_run_restarts
+                              WHERE session_id = ? AND work_id = ?) AS previous
              FROM session_entries
             WHERE session_id = ? AND work_id = ?
               AND (type IN ('tool_outcome', 'compaction')
                    OR (type = 'message' AND role = 'assistant'))`,
+          sessionId,
+          workId,
           sessionId,
           workId,
         )
@@ -67,7 +74,11 @@ export function recordRunStart(
         )
         .one(),
     );
-    return starts > restartsWithoutProgress + 1 ? "stop" : "run";
+    return starts > restartsWithoutProgress + 1
+      ? "stop"
+      : previous > 0
+        ? "resume"
+        : "run";
   });
 }
 

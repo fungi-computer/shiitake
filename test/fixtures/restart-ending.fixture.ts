@@ -102,6 +102,10 @@ const agent = await Shiitake.make({
   ...dependencies,
   store,
   runtime: runtime.runtime,
+  observeTurn: (event) => {
+    if (event.phase === "settle")
+      appendFileSync(databasePath + ".settle", JSON.stringify(event));
+  },
   instructions: {
     load: () => {
       count("instructions");

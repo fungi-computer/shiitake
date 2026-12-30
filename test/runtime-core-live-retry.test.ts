@@ -152,6 +152,12 @@ it("keeps retained Pi retry inside one Watchdog execution and records it", async
       "first_event",
       "settle",
     ]);
+    expect(phases.at(-1)).toMatchObject({
+      turnRecovery: "system_retry",
+      hasImage: false,
+      imageCount: "0",
+    });
+    expect(phases.at(-1)).not.toHaveProperty("failure");
     expect(JSON.stringify(phases)).not.toContain(privateText);
     expect(result.retrySnapshot.activity).toMatchObject({
       queue: { state: "running" },
@@ -264,6 +270,7 @@ it("keeps retained Pi retry inside one Watchdog execution and records it", async
 it("settles exhausted provider retries as a typed stopped cause", async () => {
   const fixture = createNativeSqliteOwnerFixture();
   const faux = fauxModel([]);
+  const phases: TurnPhase[] = [];
   const privateText = "503 Service Unavailable; sk-live-private-exhausted";
   const logs = vi.spyOn(console, "log").mockImplementation(() => undefined);
   // Pi coding-agent's default policy (`piCodingAgentRetryDefaults`): 3
@@ -293,6 +300,7 @@ it("settles exhausted provider retries as a typed stopped cause", async () => {
       Effect.gen(function* () {
         const agent = yield* makeShiitake({
           store: fixture.owner,
+          observeTurn: (event) => phases.push(event),
           extensions: noExtensions,
           runtime,
           instructions: {
@@ -343,6 +351,12 @@ it("settles exhausted provider retries as a typed stopped cause", async () => {
       }),
     );
     expect(snapshot.activity.queue).toEqual({ state: "idle" });
+    expect(phases.at(-1)).toMatchObject({
+      failure: "model",
+      failedPhase: "first_event",
+      turnRecovery: "system_retry",
+    });
+    expect(JSON.stringify(phases)).not.toContain(privateText);
     // Pi reports provider prose verbatim. Retry progress is not authority to
     // copy that potentially private text into a durable failure diagnostic.
     expect(snapshot.terminals).toHaveLength(1);
@@ -385,6 +399,7 @@ it("settles exhausted provider retries as a typed stopped cause", async () => {
 });
 
 it("finishes the owned typed retry before the cancelled run settles", async () => {
+  const phases: TurnPhase[] = [];
   const fixture = createNativeSqliteOwnerFixture();
   const faux = fauxModel([]);
   faux.setResponses([
@@ -412,6 +427,7 @@ it("finishes the owned typed retry before the cancelled run settles", async () =
       Effect.gen(function* () {
         const agent = yield* makeShiitake({
           store: fixture.owner,
+          observeTurn: (event) => phases.push(event),
           extensions: noExtensions,
           runtime,
           instructions: {
@@ -506,6 +522,10 @@ it("finishes the owned typed retry before the cancelled run settles", async () =
         )
         .one(),
     ).toEqual({ state: "settled", outcome: "cancelled" });
+    expect(phases.at(-1)).toMatchObject({
+      outcome: "cancelled",
+      cancelCause: "user_stop",
+    });
   } finally {
     fixture.close();
   }

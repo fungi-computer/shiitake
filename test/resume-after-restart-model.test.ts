@@ -14,6 +14,9 @@ it("continues an accepted turn after the process is killed mid-model-call", () =
     await killed(path, "crash-model", "model-started");
     const snapshot = await finished(path);
     expectOutcome(snapshot, "completed");
+    expect(await readFile(path + ".settle", "utf8")).toContain(
+      '"turnRecovery":"resumed_after_restart"',
+    );
     expect(snapshot.messages.map(({ value }) => value.role)).toEqual([
       "user",
       "assistant",
@@ -41,6 +44,9 @@ it("counts a start that died while the chat was loading", () =>
       await killed(path, "crash-load", "loading");
     const snapshot = await finished(path);
     expectOutcome(snapshot, "failed");
+    expect(await readFile(path + ".settle", "utf8")).toContain(
+      '"failure":"runtime_restarted"',
+    );
     expect(snapshot.terminals[0]?.diagnostic).toContain("kept restarting");
   }));
 
@@ -50,6 +56,9 @@ it("does not count an orderly stop as a restart", () =>
       await killed(path, "stop-model", "stopped");
     const snapshot = await finished(path);
     expectOutcome(snapshot, "completed");
+    expect(await readFile(path + ".settle", "utf8")).toContain(
+      '"turnRecovery":"resumed_after_restart"',
+    );
   }));
 
 it("says the same when restarts used up the model's own retries", () =>

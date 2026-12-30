@@ -758,11 +758,18 @@ it("reserves contract_changed for a failed declared state migration", async () =
         .send("migration", { requestId: "migration" }),
     );
     await Effect.runPromise(previous.core.agent.close);
+    const observed = vi.fn();
     const blocked = await openCore(
       fixture.owner,
       grantAll([extension(2, false)]),
+      undefined,
+      undefined,
+      observed,
     );
     await blocked.host.drain();
+    expect(observed).toHaveBeenLastCalledWith(
+      expect.objectContaining({ phase: "settle", failure: "contract_changed" }),
+    );
     const snapshot = await Effect.runPromise(
       blocked.core.agent.session("contract").read(),
     );

@@ -9,7 +9,7 @@ import * as Redacted from "effect/Redacted";
 import { afterEach, expect, it, vi } from "vitest";
 import { make } from "../src/effect.js";
 import { ShiitakeError } from "@fungi.computer/session-wire/errors";
-import { Shiitake } from "../src/index.js";
+import { Shiitake, type TurnPhase } from "../src/index.js";
 import { waitForAgentSettlement } from "../src/agent-control.js";
 import { manualExtensionRuntime } from "./fixtures/extension-host.fixture.js";
 import {
@@ -20,24 +20,42 @@ import {
 
 afterEach(() => vi.restoreAllMocks());
 
-it.each(["lease", "message"] as const)(
+it.each([
+  "lease",
+  "message",
+  "insufficient_credit",
+  "setup_required",
+  "tools_unsupported",
+  "request_failed",
+  "4xx",
+  "5xx",
+] as const)(
   "keeps typed model failure facts from the %s through recording and reopen",
   async (source) => {
     const directory = mkdtempSync(join(tmpdir(), "typed-model-failure-"));
     const databasePath = join(directory, "agent.sqlite");
     const faux = fauxModel([]);
     const response = fauxAssistantMessage("", { stopReason: "error" });
-    const cause = { code: "usage-limit-reached", cause: "quota" } as const;
+    const cause =
+      source === "lease" || source === "message"
+        ? ({ code: "usage-limit-reached", cause: "quota" } as const)
+        : source === "4xx" || source === "5xx"
+          ? ({
+              code: "provider_rejected",
+              status: source === "4xx" ? 400 : 502,
+            } as const)
+          : ({ code: source } as const);
     const failure = { provider: response.provider, cause };
-    if (source === "message")
-      Object.assign(response, { modelFailure: failure });
+    if (source !== "lease") Object.assign(response, { modelFailure: failure });
     response.errorMessage = "Synthetic usage limit reached.";
     faux.setResponses([response]);
+    const phases: TurnPhase[] = [];
     const open = async () => {
       const fixture = createNativeSqliteOwnerFixture(databasePath);
       const runtime = createCompatibilityRuntimeHost();
       const agent = await Shiitake.make({
         store: fixture.owner,
+        observeTurn: (event) => phases.push(event),
         extensions: noExtensions,
         runtime: runtime.runtime,
         instructions: {
@@ -48,7 +66,10 @@ it.each(["lease", "message"] as const)(
             Promise.resolve({
               model: faux.model,
               retryable: () => false,
-              rejection: () => (source === "lease" ? cause : undefined),
+              rejection: () =>
+                source === "lease" && cause.code === "usage-limit-reached"
+                  ? cause
+                  : undefined,
               failureReason: () => "Synthetic usage limit reached.",
               stream: faux.stream,
               release: () => Promise.resolve(),
@@ -60,8 +81,48 @@ it.each(["lease", "message"] as const)(
     let current = await open();
     try {
       const session = current.agent.session("typed-failure");
-      await session.send("fixture", { requestId: "typed-failure" });
+      const data =
+        "R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==";
+      const image = { type: "image", data, mimeType: "image/gif" } as const;
+      const imageCount = source === "lease" ? "1" : "2-4";
+      await session.send("inspect private-file.gif", {
+        requestId: "typed-failure",
+        images: source === "lease" ? [image] : [image, image],
+      });
       await current.runtime.runNext();
+      expect(phases[0]).toMatchObject({
+        phase: "start",
+        hasImage: true,
+        imageCount,
+      });
+      expect(phases.at(-1)).toMatchObject({
+        phase: "settle",
+        outcome: "failed",
+        failure:
+          source === "lease" || source === "message"
+            ? "payment"
+            : source === "4xx"
+              ? "bad_request"
+              : source === "5xx"
+                ? "upstream_error"
+                : source,
+        supplierCode: cause.code,
+        ...(source === "4xx" && { statusClass: source, imageInContext: true }),
+        ...(source === "5xx" && { statusClass: source }),
+        failedPhase: "first_event",
+        turnRecovery: "none",
+        hasImage: true,
+        imageCount,
+      });
+      if (source !== "4xx")
+        expect(phases.at(-1)).not.toHaveProperty("imageInContext");
+      for (const secret of [
+        "inspect",
+        "private-file.gif",
+        data,
+        response.errorMessage,
+      ])
+        expect(JSON.stringify(phases)).not.toContain(secret);
       const failed = (await session.read()).messages.find(
         ({ value }) =>
           value.role === "assistant" && value.stopReason === "error",
@@ -222,8 +283,10 @@ it("keeps Mule's safe model-phase reason after its failed run terminal", async (
   const runtime = createCompatibilityRuntimeHost();
   const faux = fauxModel([]);
   const privateMarker = "synthetic-private-provider-body";
+  const phases: TurnPhase[] = [];
   const agent = await Shiitake.make({
     store: fixture.owner,
+    observeTurn: (event) => phases.push(event),
     runtime: runtime.runtime,
     extensions: noExtensions,
     instructions: {
@@ -267,6 +330,11 @@ it("keeps Mule's safe model-phase reason after its failed run terminal", async (
       diagnostic: "model:rejected: Pi model stream could not start",
     });
     expect((await session.read()).terminals).toHaveLength(1);
+    expect(phases.at(-1)).toMatchObject({
+      failure: "model",
+      outcome: "failed",
+    });
+    expect(JSON.stringify(phases)).not.toContain(privateMarker);
     expect(JSON.stringify(await session.read())).not.toContain(privateMarker);
   } finally {
     await agent.close();
@@ -274,58 +342,121 @@ it("keeps Mule's safe model-phase reason after its failed run terminal", async (
   }
 });
 
-it("reports a failed accepted run with its redacted original model cause", async () => {
-  const marker = "synthetic-model-secret-marker";
-  const original = new Error(`Model I/O failed ${marker}`, {
-    cause: new Error(`Nested failure ${marker}`),
-  });
-  const failure = new ShiitakeError(
-    "model",
-    "unavailable",
-    "Model unavailable",
-    undefined,
-    original,
-  );
-  const report = vi.spyOn(console, "log").mockImplementation(() => undefined);
-  const fixture = createNativeSqliteOwnerFixture();
-  const runtime = manualExtensionRuntime();
-  try {
-    const agent = await Effect.runPromise(
-      make({
-        store: fixture.owner,
-        extensions: noExtensions,
-        runtime: runtime.runtime,
-        instructions: {
-          load: () => Effect.succeed({ revision: "v1", text: "Reply." }),
-        },
-        model: { acquire: () => Effect.fail(failure) },
-      }),
+it.each([
+  ["model", "model"],
+  ["extensions", "extensions"],
+  ["store", "store_unavailable"],
+  ["tools", "tools"],
+] as const)(
+  "reports a failed accepted run with its redacted original %s cause",
+  async (boundary, expected) => {
+    const phases: TurnPhase[] = [];
+    const marker = "synthetic-model-secret-marker";
+    const original = new Error(`Model I/O failed ${marker}`, {
+      cause: new Error(`Nested failure ${marker}`),
+    });
+    const failure = new ShiitakeError(
+      boundary,
+      "unavailable",
+      "Model unavailable",
+      undefined,
+      original,
     );
+    const report = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const fixture = createNativeSqliteOwnerFixture();
+    const runtime = manualExtensionRuntime();
     try {
-      const session = agent.session("failure-report");
-      await Effect.runPromise(
-        session.send("fixture", { requestId: "report-failure" }),
+      const agent = await Effect.runPromise(
+        make({
+          store: fixture.owner,
+          extensions: noExtensions,
+          runtime: runtime.runtime,
+          instructions: {
+            load: () => Effect.succeed({ revision: "v1", text: "Reply." }),
+          },
+          observeTurn: (event) => phases.push(event),
+          model: { acquire: () => Effect.fail(failure) },
+        }),
       );
-      await runtime.drain();
-      const retained = report.mock.calls
-        .flatMap((args: unknown[]) => args)
-        .filter(Redacted.isRedacted)
-        .map(Redacted.value);
-      expect(retained).toContain(failure);
-      expect(retained.find((value) => value === failure)).toBe(failure);
-      expect(JSON.stringify(report.mock.calls)).toContain(
-        "shiitake_run_failed",
-      );
-      expect(JSON.stringify(report.mock.calls)).toContain("model:unavailable");
-      expect(JSON.stringify(report.mock.calls)).not.toContain(marker);
-      expect(inspect(report.mock.calls, { depth: null })).not.toContain(marker);
-      expect(
-        (await Effect.runPromise(session.read())).terminals.at(-1)?.outcome,
-      ).toBe("failed");
+      try {
+        const session = agent.session("failure-report");
+        await Effect.runPromise(
+          session.send("fixture", { requestId: "report-failure" }),
+        );
+        await runtime.drain();
+        const retained = report.mock.calls
+          .flatMap((args: unknown[]) => args)
+          .filter(Redacted.isRedacted)
+          .map(Redacted.value);
+        expect(retained).toContain(failure);
+        expect(retained.find((value) => value === failure)).toBe(failure);
+        expect(JSON.stringify(report.mock.calls)).toContain(
+          "shiitake_run_failed",
+        );
+        expect(phases.at(-1)).toMatchObject({
+          outcome: "failed",
+          failure: expected,
+        });
+        expect(JSON.stringify(phases)).not.toContain(marker);
+        expect(JSON.stringify(report.mock.calls)).toContain(
+          `${boundary}:unavailable`,
+        );
+        expect(JSON.stringify(report.mock.calls)).not.toContain(marker);
+        expect(inspect(report.mock.calls, { depth: null })).not.toContain(
+          marker,
+        );
+        expect(
+          (await Effect.runPromise(session.read())).terminals.at(-1)?.outcome,
+        ).toBe("failed");
+      } finally {
+        await Effect.runPromise(agent.close);
+      }
     } finally {
-      await Effect.runPromise(agent.close);
+      fixture.close();
     }
+  },
+);
+
+it("reports an aborted model without Stop intent as a cancellation of unknown origin", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const runtime = createCompatibilityRuntimeHost();
+  const faux = fauxModel([]);
+  faux.setResponses([
+    fauxAssistantMessage("", {
+      stopReason: "aborted",
+      errorMessage: "client_gone",
+    }),
+  ]);
+  const phases: TurnPhase[] = [];
+  const agent = await Shiitake.make({
+    store: fixture.owner,
+    runtime: runtime.runtime,
+    extensions: noExtensions,
+    observeTurn: (event) => phases.push(event),
+    instructions: {
+      load: () => Promise.resolve({ revision: "v1", text: "Reply." }),
+    },
+    model: {
+      acquire: () =>
+        Promise.resolve({
+          model: faux.model,
+          stream: faux.stream,
+          retryable: () => false,
+          release: () => Promise.resolve(),
+        }),
+    },
+  });
+  try {
+    await agent.session("aborted").send("fixture", { requestId: "aborted" });
+    await runtime.runNext();
+    expect(phases.at(-1)).toMatchObject({
+      phase: "settle",
+      outcome: "cancelled",
+      cancelCause: "unknown",
+    });
+    expect(phases.at(-1)).not.toHaveProperty("failure");
   } finally {
+    await agent.close();
     fixture.close();
   }
 });

@@ -89,9 +89,11 @@ export function openCore(
   extensions: ExtensionRosterV0,
   mailRoom?: BirdDogEffect,
   hostJobs?: ShiitakeEffectOptions["hostJobs"],
+  observeTurn?: ShiitakeEffectOptions["observeTurn"],
 ) {
   const host = manualExtensionRuntime();
   const options = completingRunOptions(store, host.runtime, extensions);
+  if (observeTurn !== undefined) Object.assign(options, { observeTurn });
   if (hostJobs !== undefined) Object.assign(options, { hostJobs });
   return Effect.runPromise(openRuntimeCore(options, mailRoom)).then((core) => ({
     core,

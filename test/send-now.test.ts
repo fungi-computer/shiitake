@@ -252,6 +252,82 @@ it("shortens a chat that is too long at once, without ending the command", async
   }
 });
 
+it("answers after picture refusal and shortening while the background command is still held", async () => {
+  const picture = btoa(
+    "\u0089PNG\r\n\u001a\n" +
+      "\0\0\0\rIHDR\0\0\0\u0028\0\0\0\u0028\u0008\u0002\0\0\0" +
+      "\0\0\0\0\0\0\0\u0010IDATdamaged pixels",
+  );
+  const refused = Object.assign(
+    fauxAssistantMessage("", { stopReason: "error", errorMessage: "refused" }),
+    {
+      modelFailure: {
+        provider: "faux",
+        cause: {
+          code: "provider_rejected" as const,
+          status: 400,
+          picture: true as const,
+        },
+      },
+    },
+  );
+  const harness = await openSendNowAgent(
+    [
+      runCommand(),
+      refused,
+      refusedAsTooLong("prompt is too long: 213462 tokens > 200000 maximum"),
+      fauxAssistantMessage("Blue now."),
+      fauxAssistantMessage("Green."),
+    ],
+    { compaction: { keepRecentTokens: 20 } },
+  );
+  try {
+    await harness.session().send(`Build it ${"x".repeat(8_000)}`, {
+      requestId: "build",
+      delivery: "followUp",
+    });
+    const running = harness.run();
+    await harness.started;
+    const sent = await harness.session().command({
+      type: "prompt",
+      text: "Use blue from this picture",
+      images: [{ type: "image", mimeType: "image/png", data: picture }],
+      requestId: "blue",
+      delivery: "followUp",
+    });
+    await harness
+      .session()
+      .command({ type: "send_now", commandId: sent.commandId });
+    // Must dispatch BEFORE finish(): the unrelated command is still blocked.
+    await untilRequests(harness, 4);
+    expect(harness.stopped()).toBe(false);
+    expect(harness.settled).toEqual([]);
+    expect(
+      toolRows(harness).filter(({ type }) => type === "tool_late_result"),
+    ).toEqual([]);
+    const rebuilt = JSON.stringify(harness.requests[3]);
+    expect(rebuilt).toContain("SUMMARY");
+    expect(rebuilt).toContain("The model provider could not use this picture");
+    expect(rebuilt).not.toContain(picture);
+    const chat = await harness.session().read();
+    expect(chat.compactions).toHaveLength(1);
+    expect(
+      chat.messages.some(
+        ({ value }) =>
+          value.role === "assistant" &&
+          value.diagnostics?.some(({ type }) => type === "refused_picture"),
+      ),
+    ).toBe(true);
+    expect(JSON.stringify(chat.messages)).toContain(picture);
+    harness.finish();
+    await running;
+    expect(harness.settled).toEqual(["slow-call"]);
+  } finally {
+    harness.finish();
+    await harness.close();
+  }
+});
+
 it("does the same for a message that waited for the step to end", async () => {
   const harness = await openSendNowAgent([
     runCommand(),

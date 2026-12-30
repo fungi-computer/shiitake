@@ -1,6 +1,7 @@
 import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import {
   isContextOverflow,
+  leftPicturesOut,
   supplierCause,
   supplierCauseSentence,
   type MuleRunOutcome,
@@ -97,6 +98,9 @@ export function returnedFailureReason(
   run: MuleRunOutcome,
   shorteningState: () => ShorteningState = () => "open",
 ): string {
+  // Mule wrote this sentence itself, over whatever the provider had said.
+  if (leftPicturesOut(run.message) && run.message.errorMessage !== undefined)
+    return run.message.errorMessage;
   // The cause is a closed kind plus a numeric status. Pi errorMessage can
   // contain raw SDK messages and response bodies, so it is never read.
   const cause =

@@ -499,7 +499,7 @@ function waitForAgentSettlement(
     delegator: string | null;
     terminal: SessionTerminal;
     content: string;
-    usage: readonly Pick<AssistantMessage, "model" | "usage" | "provider">[];
+    usage: readonly Pick<AssistantMessage, "model" | "provider" | "usage">[];
     toolCalls: number;
     waitingOnYou: readonly Readonly<{
       itemId: string;
@@ -526,7 +526,7 @@ Await one exact durable terminal without opening a transcript observation.
 
 `Promise`\<`Readonly`\<\{ `acceptedSender`: `string` \| `null`; `delegator`:
 `string` \| `null`; `terminal`: `SessionTerminal`; `content`: `string`; `usage`:
-readonly `Pick`\<`AssistantMessage`, `"model"` \| `"usage"` \| `"provider"`\>[];
+readonly `Pick`\<`AssistantMessage`, `"model"` \| `"provider"` \| `"usage"`\>[];
 `toolCalls`: `number`; `waitingOnYou`: readonly `Readonly`\<\{ `itemId`:
 `string`; `kind`: `string`; `summary`: `string`; \}\>[]; \}\>\>
 

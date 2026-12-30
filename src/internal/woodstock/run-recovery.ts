@@ -4,6 +4,7 @@ import type {
   ToolResultMessage,
 } from "@fungi.computer/mule/effect";
 import type { StoredSessionEntry } from "./session-entry.js";
+import { leftPicturesOut } from "@fungi.computer/mule/effect";
 import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow";
 import type { StoredSessionRow } from "./session-store.js";
 
@@ -166,7 +167,11 @@ function recoverModelRetry(
   return undefined;
 }
 
-/** One visibility rule for model context and compaction, including recovered runs. */
+/**
+ * One visibility rule for model context and compaction, including recovered
+ * runs. A failed answer is no context, except one that left refused pictures
+ * out: no request carries it, but it keeps those pictures out of all of them.
+ */
 export function contextMessageIds(
   path: readonly StoredSessionRow[],
   activeWorkId?: string,
@@ -182,13 +187,16 @@ export function contextMessageIds(
     const entry = row.entry;
     if (entry.kind === "message") {
       if (entry.value.role === "assistant") {
-        lastWorkAssistant.set(entry.workId, row.id);
+        if (leftPicturesOut(entry.value))
+          lastWorkAssistant.delete(entry.workId);
+        else lastWorkAssistant.set(entry.workId, row.id);
       }
       if (
         (terminalWork.has(entry.workId) || entry.workId === activeWorkId) &&
         (entry.value.role !== "assistant" ||
           (entry.value.stopReason !== "error" &&
-            entry.value.stopReason !== "aborted"))
+            entry.value.stopReason !== "aborted") ||
+          leftPicturesOut(entry.value))
       )
         messages.add(row.id);
     }

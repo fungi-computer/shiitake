@@ -35,6 +35,7 @@ const unrepairable: WatchdogSettledJob = {
   payload: { work: { sessionId: "session-1", commandFactId: "command-1" } },
   state: "settled",
   outcome: "failed",
+  failureReason: "store:unavailable: private/path",
 };
 
 const unused = () => {
@@ -233,7 +234,7 @@ function reconcileWith(
   observeTurn?: TurnObserver,
 ) {
   return reconcileRuntime({
-    // SAFETY: reconcileRuntime reads only tick and readSettled from Watchdog.
+    // SAFETY: These failed jobs need only tick and readSettled from Watchdog.
     watchdog: watchdog as WatchdogRuntimeEffect,
     store,
     mailRoom: undefined,
@@ -275,6 +276,9 @@ async function publishedFor(
         phase: "settle",
         outcome: "failed",
         reason: "retrying",
+        attempt: 1,
+        failure: "store_unavailable",
+        failedPhase: "unknown",
       },
     ]);
     const signal = await Effect.runPromise(watcher.pollSignal);

@@ -67,6 +67,9 @@ it.each(["finish", "finish-without-model"])(
         finish,
       );
       expect(result).toMatchObject({ endings: ["failed"], calls: [] });
+      expect(await readFile(path + ".settle", "utf8")).toContain(
+        '"failure":"model"',
+      );
       expect(result.diagnostics[0]).toMatch(/^reason_unavailable: /u);
     }),
 );

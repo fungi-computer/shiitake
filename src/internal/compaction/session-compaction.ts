@@ -2,6 +2,7 @@ import type { TurnObserver } from "../turn-observation.js";
 import {
   answerOutputTokens,
   isContextOverflow,
+  leftPicturesOut,
   makeMuleBackgroundCalls,
   supplierCause,
   type SupplierCauseKind,
@@ -1506,6 +1507,7 @@ function classifyRecovery(
 function removeFailedAssistant(messages: readonly Message[]) {
   const last = messages.at(-1);
   return last?.role === "assistant" &&
+    !leftPicturesOut(last) &&
     (last.stopReason === "error" || last.stopReason === "length")
     ? messages.slice(0, -1)
     : messages;

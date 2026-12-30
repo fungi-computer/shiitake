@@ -1,3 +1,4 @@
+import { TurnObservation } from "./turn-observation.js";
 import {
   agentJobFromInput,
   type BirdDogEffect,
@@ -56,6 +57,7 @@ import {
   readCursor,
   readRecordedEnding,
   readSessionInboxPage,
+  restartedMidTask,
   type RecordAcceptedCancellation,
   type RunContract,
   type StorageAdmission,
@@ -198,6 +200,7 @@ export function openRuntimeCoordinator(
     const hostExecutor: HostExecutorCell = { current: undefined };
     const activeSessions = new Set<string>();
     const runningSlots = new Map<"serial" | "host", ExecutorWork>();
+    const observations = new Map<string, TurnObservation>();
     const runCustody = new Map<string, RunCustody>();
     const watchdogOptions: EffectWatchdogOptions = {
       owner: options.store,
@@ -274,6 +277,10 @@ export function openRuntimeCoordinator(
                     released: true,
                   };
                   if (runningWork.kind === "session") {
+                    if (options.observeTurn !== undefined) {
+                      custody.observation = new TurnObservation();
+                      observations.set(job.jobId, custody.observation);
+                    }
                     activeSessions.add(job.queue);
                     runCustody.set(job.jobId, custody);
                   }
@@ -303,8 +310,17 @@ export function openRuntimeCoordinator(
                           turnOptions = { ...base, ...pending.configuration };
                           pendingConfiguration = undefined;
                         }
+                        const observation = custody.observation;
                         return yield* executeAcceptedRun(
-                          turnOptions,
+                          observation === undefined
+                            ? turnOptions
+                            : {
+                                ...turnOptions,
+                                observeTurn: (event) =>
+                                  options.observeTurn?.(
+                                    observation.phase(event),
+                                  ),
+                              },
                           coreDigest,
                           job,
                           extensionsRef.current,
@@ -317,9 +333,11 @@ export function openRuntimeCoordinator(
                             describeFailureChain(error),
                           ),
                         ),
-                        Effect.mapError(
-                          () => new WatchdogError("execution_failed"),
-                        ),
+                        Effect.mapError(() => {
+                          if (custody.observation)
+                            custody.observation.failure = "configuration";
+                          return new WatchdogError("execution_failed");
+                        }),
                       ),
                 () =>
                   Effect.sync(() => {
@@ -497,6 +515,7 @@ export function openRuntimeCoordinator(
     const reconcile = reconcileRuntime({
       hostMeta: options.meta,
       observeTurn: options.observeTurn,
+      observations,
       watchdog,
       store: options.store,
       createdBy: options.createdBy,
@@ -579,7 +598,7 @@ export function openRuntimeCoordinator(
             lane: "default",
             state: "running",
             except,
-            reason: "The Agent restarted mid-task. Ask it to continue.",
+            reason: restartedMidTask,
           })
           .pipe(
             Effect.mapError(
