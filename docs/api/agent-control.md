@@ -81,6 +81,17 @@ Outcome of authenticated exact-delegator goal control.
 
 ---
 
+### LinkedAgentControlStatus
+
+```ts
+type LinkedAgentControlStatus = z.infer<typeof linkedStatusOutput>;
+```
+
+Linked transport and sender-local correspondence facts; live Local Session state
+is not reported.
+
+---
+
 ### AgentControlStatus
 
 ```ts
@@ -180,6 +191,10 @@ type AgentControlDirectory = Readonly<{
   callerAgentId?: () => string;
   isOutsideSession?: (sessionId) => boolean;
   list: (signal, options?) => Promise<readonly AgentControlAgent[]>;
+  linkedStatus?: (
+    agentId,
+    signal,
+  ) => Promise<LinkedAgentControlStatus | undefined>;
   send?: (
     input,
     sourceSessionId,
@@ -448,28 +463,33 @@ Wire schema for one directed Session's state.
 
 ---
 
-### statusOutput
+### linkedStatusOutput
 
 ```ts
-const statusOutput: ZodObject<
+const linkedStatusOutput: ZodObject<
   {
-    sessions: ZodArray<
+    kind: ZodLiteral<"linked">;
+    connection: ZodEnum<{
+      unknown: "unknown";
+      connected: "connected";
+      disconnected: "disconnected";
+    }>;
+    sessionState: ZodLiteral<"not_reported">;
+    letters: ZodArray<
       ZodObject<
         {
-          sessionId: ZodString;
-          title: ZodString;
-          lastActivityAt: ZodNumber;
+          key: ZodString;
+          sourceSessionId: ZodString;
+          sessionId: ZodExactOptional<ZodString>;
+          commandId: ZodExactOptional<ZodString>;
           state: ZodEnum<{
-            failed: "failed";
-            unknown: "unknown";
-            waiting: "waiting";
-            working: "working";
-            stopped_with_work_assigned: "stopped_with_work_assigned";
-            finished: "finished";
+            settled: "settled";
+            accepted: "accepted";
+            pending: "pending";
+            undeliverable: "undeliverable";
+            held: "held";
           }>;
-          objective: ZodExactOptional<ZodString>;
-          pausedBy: ZodExactOptional<ZodString>;
-          waitingOn: ZodExactOptional<ZodString>;
+          createdAt: ZodNumber;
         },
         $strict
       >
@@ -480,7 +500,80 @@ const statusOutput: ZodObject<
 >;
 ```
 
-Wire schema for `agents.status`.
+A linked Agent has transport and correspondence facts, not hosted Session
+inventory.
+
+---
+
+### statusOutput
+
+```ts
+const statusOutput: ZodUnion<
+  readonly [
+    ZodObject<
+      {
+        sessions: ZodArray<
+          ZodObject<
+            {
+              sessionId: ZodString;
+              title: ZodString;
+              lastActivityAt: ZodNumber;
+              state: ZodEnum<{
+                failed: "failed";
+                unknown: "unknown";
+                waiting: "waiting";
+                working: "working";
+                stopped_with_work_assigned: "stopped_with_work_assigned";
+                finished: "finished";
+              }>;
+              objective: ZodExactOptional<ZodString>;
+              pausedBy: ZodExactOptional<ZodString>;
+              waitingOn: ZodExactOptional<ZodString>;
+            },
+            $strict
+          >
+        >;
+        truncated: ZodBoolean;
+      },
+      $strict
+    >,
+    ZodObject<
+      {
+        kind: ZodLiteral<"linked">;
+        connection: ZodEnum<{
+          unknown: "unknown";
+          connected: "connected";
+          disconnected: "disconnected";
+        }>;
+        sessionState: ZodLiteral<"not_reported">;
+        letters: ZodArray<
+          ZodObject<
+            {
+              key: ZodString;
+              sourceSessionId: ZodString;
+              sessionId: ZodExactOptional<ZodString>;
+              commandId: ZodExactOptional<ZodString>;
+              state: ZodEnum<{
+                settled: "settled";
+                accepted: "accepted";
+                pending: "pending";
+                undeliverable: "undeliverable";
+                held: "held";
+              }>;
+              createdAt: ZodNumber;
+            },
+            $strict
+          >
+        >;
+        truncated: ZodBoolean;
+      },
+      $strict
+    >,
+  ]
+>;
+```
+
+Hosted Session inventory or explicitly linked transport/correspondence facts.
 
 ## Functions
 

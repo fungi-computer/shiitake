@@ -1067,3 +1067,181 @@ it("a delegator reads only settlements no other Agent's mail admitted", () => {
     settlementReadableBy({ acceptedSender: null, delegator: "first" }, "later"),
   ).toBe(false);
 });
+
+it("reads only this sender's newest 32 letter receipts across reopen without disclosing text or sending", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  let deliveries = 0;
+  const options = {
+    storage: fixture.owner,
+    open: () =>
+      Promise.reject(new Error("addressed letters do not open Sessions")),
+    deliver: (mail: import("@fungi.computer/bird-dog").BirdDogMail) => {
+      deliveries += 1;
+      return Promise.resolve({
+        status: "accepted" as const,
+        commandId: `command-${mail.key}`,
+      });
+    },
+  };
+  const grant = (sender: string): AgentGrant => ({
+    agents: ["parent", "other", "child", "sibling"],
+    actions: ["delegate"],
+    expiresAt: Date.now() + 60_000,
+    provenance: {
+      actor: sender,
+      session: { agentId: sender, sessionId: `${sender}-main` },
+    },
+  });
+  try {
+    const fleet = createFleetCorrespondence(options);
+    expect(fleet.letters("parent", "child")).toEqual({
+      letters: [],
+      truncated: false,
+    });
+    for (let index = 0; index < 33; index += 1)
+      await fleet.start(grant("parent"), {
+        requestId: `letter-${index.toString()}`,
+        agentId: "child",
+        sessionId: "child-main",
+        text: "private-letter-sentinel",
+      });
+    await fleet.start(grant("parent"), {
+      requestId: "other-target",
+      agentId: "sibling",
+      sessionId: "sibling-main",
+      text: "private-letter-sentinel",
+    });
+    await fleet.start(grant("other"), {
+      requestId: "other-sender",
+      agentId: "child",
+      sessionId: "child-main",
+      text: "private-letter-sentinel",
+    });
+    const reopened = createFleetCorrespondence(options);
+    const result = reopened.letters("parent", "child");
+    expect(result.truncated).toBe(true);
+    expect(result.letters).toHaveLength(32);
+    expect(result.letters[0]).toMatchObject({
+      key: "letter-32",
+      sourceSessionId: "parent-main",
+      sessionId: "child-main",
+      commandId: "command-letter-32",
+      state: "accepted",
+    });
+    expect(result.letters[0]?.createdAt).toBeGreaterThan(0);
+    expect(result.letters.at(-1)?.key).toBe("letter-1");
+    expect(JSON.stringify(result)).not.toContain("private-letter-sentinel");
+    expect(
+      result.letters.some(({ key }) =>
+        ["other-sender", "other-target"].includes(key),
+      ),
+    ).toBe(false);
+    expect(deliveries).toBe(35);
+  } finally {
+    fixture.close();
+  }
+});
+
+it("distinguishes held and undeliverable letters without pretending a command was accepted", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  let original: import("@fungi.computer/bird-dog").BirdDogMail | undefined;
+  const fleet = createFleetCorrespondence({
+    storage: fixture.owner,
+    open: () => Promise.reject(new Error("unused")),
+    deliver: (mail) => {
+      original = mail;
+      return Promise.resolve({
+        status: "held",
+        reason: "recipient_offline",
+        message: "waiting: recipient offline",
+      });
+    },
+  });
+  try {
+    await fleet.start(
+      {
+        agents: ["parent", "child"],
+        actions: ["delegate"],
+        expiresAt: Date.now() + 60_000,
+        provenance: {
+          actor: "parent",
+          session: { agentId: "parent", sessionId: "parent-main" },
+        },
+      },
+      {
+        requestId: "held-letter",
+        agentId: "child",
+        sessionId: "child-main",
+        text: "Work",
+      },
+    );
+    expect(fleet.letters("parent", "child").letters).toMatchObject([
+      { state: "held" },
+    ]);
+    expect(fleet.letters("parent", "child").letters[0]).not.toHaveProperty(
+      "commandId",
+    );
+    if (original?.from.kind !== "agent")
+      throw new Error("Expected frozen sender");
+    fleet.recordAnswered({
+      key: `${original.key}:reply:0`,
+      from: { kind: "system", systemId: "hub" },
+      to: original.from,
+      replyTo: [],
+      content: "undeliverable",
+      createdAt: Date.now(),
+      reply: { outcome: "undeliverable", reason: "recipient_offline" },
+    });
+    expect(fleet.letters("parent", "child").letters).toMatchObject([
+      { state: "undeliverable" },
+    ]);
+    expect(fleet.letters("parent", "child").letters[0]).not.toHaveProperty(
+      "commandId",
+    );
+  } finally {
+    fixture.close();
+  }
+});
+
+it("a failed delivery stays pending and status reads never redeliver it", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  let attempts = 0;
+  const fleet = createFleetCorrespondence({
+    storage: fixture.owner,
+    open: () => Promise.reject(new Error("unused")),
+    deliver: () => {
+      attempts += 1;
+      return Promise.reject(new Error("fixture transport unavailable"));
+    },
+  });
+  try {
+    await expect(
+      fleet.start(
+        {
+          agents: ["parent", "child"],
+          actions: ["delegate"],
+          expiresAt: Date.now() + 60_000,
+          provenance: {
+            actor: "parent",
+            session: { agentId: "parent", sessionId: "parent-main" },
+          },
+        },
+        {
+          requestId: "pending-letter",
+          agentId: "child",
+          sessionId: "child-main",
+          text: "Work",
+        },
+      ),
+    ).rejects.toThrow("fixture transport unavailable");
+    expect(fleet.letters("parent", "child").letters).toMatchObject([
+      { key: "pending-letter", state: "pending" },
+    ]);
+    expect(fleet.letters("parent", "child").letters[0]).not.toHaveProperty(
+      "commandId",
+    );
+    expect(attempts).toBe(1);
+  } finally {
+    fixture.close();
+  }
+});

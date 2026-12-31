@@ -193,6 +193,15 @@ export class AgentDelegation {
     return { ...identity, agents, source };
   }
 
+  /** Receipt-only status of this Agent's letters to an admitted teammate. */
+  async letters(agentId: string, signal: AbortSignal) {
+    const scope = await this.scope(signal);
+    if (!scope.agents.some((agent) => agent.agentId === agentId))
+      throw new OperationRefused("Agent is outside this scope");
+    signal.throwIfAborted();
+    return this.fleet().letters(scope.agentId, agentId);
+  }
+
   /** Whether an Agent is still in this Team; an unreadable directory fails. */
   async isTeammate(agentId: string, signal: AbortSignal): Promise<boolean> {
     const agents = await this.deps.directory().list(signal);
@@ -489,14 +498,9 @@ export class AgentDelegation {
       admitted.reply,
       stageAcceptedNotice,
     );
-    if (
-      admitted.reply?.outcome === "undeliverable" &&
-      admitted.mail.from.kind === "system"
-    ) {
-      this.fleet().recordUndeliverableReply(
-        admitted.mail.key.slice(0, -":reply:0".length),
-      );
-    }
+    // Persist only an authenticated, successfully admitted answer as settled.
+    if (admitted.reply !== undefined)
+      this.fleet().recordAnswered(admitted.mail);
     const sessionId = admitted.mail.to.sessionId ?? receipt.sessionId;
     return {
       status: "accepted",

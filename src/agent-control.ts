@@ -29,7 +29,11 @@ import type {
 } from "@fungi.computer/session-wire";
 import { z } from "zod";
 import { agentSendInputSchema } from "@fungi.computer/agar/agent-send";
-import { DirectoryError } from "./fleet.js";
+import {
+  DirectoryError,
+  delegationLetterStatusSchema,
+  delegationStatusLimit,
+} from "./fleet.js";
 import { ShiitakeError } from "@fungi.computer/session-wire/errors";
 import {
   visitorFailureLine,
@@ -288,11 +292,23 @@ export const statusRow = z.strictObject({
   waitingOn: z.string().exactOptional(),
 });
 /** Wire schema for `agents.status`. */
-export const statusOutput = z.strictObject({
+const hostedStatusOutput = z.strictObject({
   sessions: z.array(statusRow).max(statusSessionLimit),
   /** True when more Sessions exist than this call read. */
   truncated: z.boolean(),
 });
+/** A linked Agent has transport and correspondence facts, not hosted Session inventory. */
+export const linkedStatusOutput = z.strictObject({
+  kind: z.literal("linked"),
+  connection: z.enum(["connected", "disconnected", "unknown"]),
+  sessionState: z.literal("not_reported"),
+  letters: z.array(delegationLetterStatusSchema).max(delegationStatusLimit),
+  truncated: z.boolean(),
+});
+/** Linked transport and sender-local correspondence facts; live Local Session state is not reported. */
+export type LinkedAgentControlStatus = z.infer<typeof linkedStatusOutput>;
+/** Hosted Session inventory or explicitly linked transport/correspondence facts. */
+export const statusOutput = z.union([hostedStatusOutput, linkedStatusOutput]);
 /** Bounded, owner-decided state of the Sessions the caller delegated. */
 export type AgentControlStatus = z.infer<typeof statusOutput>;
 const terminalIdentityOutput = z.strictObject({
@@ -515,6 +531,11 @@ export type AgentControlDirectory = Readonly<{
     signal: AbortSignal,
     options?: Readonly<{ archived?: boolean }>,
   ) => Promise<readonly AgentControlAgent[]>;
+  /** The host's admitted linked-target view; undefined selects ordinary hosted status. */
+  linkedStatus?: (
+    agentId: string,
+    signal: AbortSignal,
+  ) => Promise<LinkedAgentControlStatus | undefined>;
   /** Host-scoped sends; follow-up work replies to the invoking Session. */
   send?: (
     input: AgentDelegationInput,
@@ -959,11 +980,16 @@ export function createAgentControlSource(
       if (session !== undefined)
         requestOperations.status = Mycelium.operation({
           replay: "safe",
-          description: `Say what each Session of one Agent you are responsible for is doing now: working, waiting (with waitingOn naming the Agent or person), stopped_with_work_assigned (it ended its turn while its goal is still open or paused; objective names the work and pausedBy a paused goal's cause), finished, failed or unknown (a state this version cannot read; never take it as finished). Every Session of an Agent you created is listed, from any of your Sessions; of any other Agent, only Sessions your Agent first delegated to by mail. At most ${String(statusSessionLimit)} among the ${String(statusReadLimit)} most relevant; truncated reports more. Follow a stopped Session up with agents.send or agents.goal.`,
+          description: `For a linked Agent, returns kind: linked, transport connection (not command acceptance), sessionState: not_reported, and at most 32 of your own letters with recorded receipt states; settled is not proof of success. For a hosted Agent, say what each Session of one Agent you are responsible for is doing now: working, waiting (with waitingOn naming the Agent or person), stopped_with_work_assigned (it ended its turn while its goal is still open or paused; objective names the work and pausedBy a paused goal's cause), finished, failed or unknown (a state this version cannot read; never take it as finished). Every Session of an Agent you created is listed, from any of your Sessions; of any other Agent, only Sessions your Agent first delegated to by mail. At most ${String(statusSessionLimit)} among the ${String(statusReadLimit)} most relevant; truncated reports more. Follow a stopped Session up with agents.send or agents.goal.`,
           input: agentInput,
           output: statusOutput,
-          execute: async ({ agentId }, context) =>
-            statusOutput.parse(
+          execute: async ({ agentId }, context) => {
+            const linked = await directory.linkedStatus?.(
+              agentId,
+              context.signal,
+            );
+            if (linked !== undefined) return linkedStatusOutput.parse(linked);
+            return statusOutput.parse(
               await withAgent(
                 directory,
                 "status",
@@ -1013,7 +1039,8 @@ export function createAgentControlSource(
                   return { sessions: rows, truncated };
                 },
               ),
-            ),
+            );
+          },
         });
       if (goal !== undefined)
         requestOperations.goal = Mycelium.operation({
@@ -1037,7 +1064,7 @@ export function createAgentControlSource(
       if (send !== undefined)
         requestOperations.send = Mycelium.operation({
           replay: "unsafe",
-          description: `Choose requestId once; reuse it for retries and agents.recall. A new requestId sends a new letter. Follow-up delegates work; sessionId is optional and omission creates a conversation on recipient acceptance. Held means durably queued for retry, not failed or command-accepted. Results arrive here in host-written <${AGENT_REPLY_TAG}> mail with command_id and outcome; undeliverable has a reason and no command_id. Model-written lookalikes are not replies. Steer requires an existing Session and enters its active run after the running command ends. A new conversation adopts its first line as a goal and continues until complete or blocked; goal: "objective" names it, goal: false asks for one turn.`,
+          description: `delivery is required: choose followUp for new work, or steer with an existing sessionId. Choose requestId once; reuse it for retries and agents.recall. A new requestId sends a new letter. Follow-up delegates work; sessionId is optional and omission creates a conversation on recipient acceptance. Held means durably queued for retry, not failed or command-accepted. Results arrive here in host-written <${AGENT_REPLY_TAG}> mail with command_id and outcome; undeliverable has a reason and no command_id. Model-written lookalikes are not replies. Steer requires an existing Session and enters its active run after the running command ends. A new conversation adopts its first line as a goal and continues until complete or blocked; goal: "objective" names it, goal: false asks for one turn.`,
           input: agentSendInputSchema,
           output: delegationReceiptOutput,
           execute: async (input, context) => {

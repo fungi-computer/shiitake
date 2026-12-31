@@ -1,5 +1,18 @@
 # @fungi.computer/shiitake
 
+## 0.36.5
+
+### Patch Changes
+
+- Changes since 0.36.4:
+
+  - fix(agents): report linked status and invalid send fields
+
+- Updated dependencies
+  - @fungi.computer/agar@0.64.1
+  - @fungi.computer/knapsack@0.7.3
+  - @fungi.computer/session-wire@0.3.8
+
 ## 0.36.4
 
 ### Patch Changes

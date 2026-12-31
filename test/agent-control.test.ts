@@ -2235,3 +2235,36 @@ it("agents.status lists every Session of an Agent the caller's Agent created, ma
   expect(sessionIds(await statusFor("director", null))).toEqual(["delegated"]);
   expect(sessionIds(await statusFor("stranger", "director"))).toEqual([]);
 });
+
+it.each(["connected", "disconnected", "unknown"] as const)(
+  "reports linked %s facts without opening hosted Sessions",
+  async (connection) => {
+    const facts = {
+      kind: "linked" as const,
+      connection,
+      sessionState: "not_reported" as const,
+      letters: [],
+      truncated: false,
+    };
+    const open = vi.fn(() =>
+      Promise.reject(
+        new Error("linked status must not use hosted Session inventory"),
+      ),
+    );
+    const linkedStatus = vi.fn(() => Promise.resolve(facts));
+    let status: unknown;
+    await runAgentCode(
+      { list: () => Promise.resolve([]), open, linkedStatus },
+      async (tools) => {
+        if (tools.status === undefined) throw new Error("status missing");
+        status = await tools.status({ agentId: "linked-worker" });
+        return null;
+      },
+      "director-session",
+    );
+    expect(status).toEqual(facts);
+    expect(linkedStatus).toHaveBeenCalledOnce();
+    expect(open).not.toHaveBeenCalled();
+    expect(status).not.toHaveProperty("sessions");
+  },
+);

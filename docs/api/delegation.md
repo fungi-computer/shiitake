@@ -54,6 +54,28 @@ accepted receipt outstanding for busySync to refuse.
 
 `Promise`\<`void`\>
 
+##### letters()
+
+```ts
+letters(agentId, signal): Promise<{
+  letters: object[];
+  truncated: boolean;
+}>;
+```
+
+Receipt-only status of this Agent's letters to an admitted teammate.
+
+###### Parameters
+
+| Parameter | Type          |
+| --------- | ------------- |
+| `agentId` | `string`      |
+| `signal`  | `AbortSignal` |
+
+###### Returns
+
+`Promise`\<\{ `letters`: `object`[]; `truncated`: `boolean`; \}\>
+
 ##### isTeammate()
 
 ```ts

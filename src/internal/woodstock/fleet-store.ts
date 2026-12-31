@@ -161,6 +161,37 @@ export function createFleetDelegationStore(storage: WatchdogSqliteOwner) {
           requestId,
         )
         .toArray()[0],
+    /** Bounded correspondence this Agent sent to one target; no private text is exposed. */
+    correspondence: (
+      senderAgentId: string,
+      targetAgentId: string,
+      limit: number,
+    ) =>
+      storage.sql
+        .exec(
+          `SELECT delegation.input, delegation.mail, delegation.receipt,
+          CASE
+            WHEN terminal.request_id IS NOT NULL THEN 'undeliverable'
+            WHEN held.request_id IS NOT NULL THEN 'held'
+            WHEN delegation.receipt IS NOT NULL THEN 'accepted'
+            ELSE 'pending'
+          END AS state,
+          settled.request_id IS NOT NULL AS settled
+        FROM shiitake_fleet_delegations AS delegation
+        LEFT JOIN shiitake_fleet_held_delegations AS held
+          ON held.request_id = delegation.request_id
+        LEFT JOIN shiitake_fleet_undeliverable_delegations AS terminal
+          ON terminal.request_id = delegation.request_id
+        LEFT JOIN shiitake_fleet_settled_delegations AS settled
+          ON settled.request_id = delegation.request_id
+        WHERE json_extract(delegation.mail, '$.from.agentId') = ?
+          AND json_extract(delegation.mail, '$.to.agentId') = ?
+        ORDER BY delegation.rowid DESC LIMIT ?`,
+          senderAgentId,
+          targetAgentId,
+          limit,
+        )
+        .toArray(),
     /** Accepted sends not yet observed settled, for owner-local archive admission. */
     unsettled: () =>
       storage.sql

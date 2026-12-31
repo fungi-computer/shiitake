@@ -748,6 +748,17 @@ const delegationRowSchema = z.lazy(() =>
     receipt: z.string().nullable(),
   }),
 );
+/** Most recent letters one status read discloses from this sender's own store. */
+export const delegationStatusLimit = 32;
+/** Receipt facts, not an inference about a recipient's live Session. */
+export const delegationLetterStatusSchema = z.strictObject({
+  key: z.string().min(1),
+  sourceSessionId: z.string().min(1),
+  sessionId: z.string().min(1).exactOptional(),
+  commandId: z.string().min(1).exactOptional(),
+  state: z.enum(["pending", "held", "accepted", "settled", "undeliverable"]),
+  createdAt: z.number(),
+});
 /** Durable custody without confirmed recipient command acceptance. */
 export const heldRecipientOffline: Held = {
   status: "held",
@@ -1171,6 +1182,43 @@ export function createFleetCorrespondence(
     recordUndeliverableReply,
     /** Record that an authenticated answer settled the work it answers. */
     recordAnswered,
+    /** Read only this sender's bounded correspondence with one target. */
+    letters(senderAgentId: string, targetAgentId: string) {
+      const rows = store.correspondence(
+        senderAgentId,
+        targetAgentId,
+        delegationStatusLimit + 1,
+      );
+      const letters = rows.slice(0, delegationStatusLimit).map((raw) => {
+        const row = delegationRowSchema
+          .unwrap()
+          .extend({ settled: z.union([z.literal(0), z.literal(1)]) })
+          .parse(raw);
+        const mail = decodeMail(row.mail);
+        if (
+          mail.from.kind !== "agent" ||
+          mail.from.agentId !== senderAgentId ||
+          mail.to.agentId !== targetAgentId
+        )
+          throw new DirectoryError(503, "partial_init");
+        const accepted =
+          row.receipt === null ? undefined : parseAccepted(row.receipt);
+        const letter: z.infer<typeof delegationLetterStatusSchema> = {
+          key: mail.key,
+          sourceSessionId: mail.from.sessionId,
+          state:
+            row.state === "accepted" && row.settled === 1
+              ? "settled"
+              : row.state,
+          createdAt: mail.createdAt,
+        };
+        if (mail.to.sessionId !== undefined)
+          letter.sessionId = mail.to.sessionId;
+        if (accepted !== undefined) letter.commandId = accepted.commandId;
+        return delegationLetterStatusSchema.parse(letter);
+      });
+      return { letters, truncated: rows.length > delegationStatusLimit };
+    },
     /** Read an existing acceptance receipt without reserving or delivering mail. */
     receipt,
     /** Consume a recipient's stable `<mailKey>:accepted` notice. */
