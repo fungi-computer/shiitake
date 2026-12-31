@@ -1,5 +1,12 @@
 # @fungi.computer/shiitake
 
+## 0.36.2
+
+### Patch Changes
+
+- Updated dependencies
+  - @fungi.computer/knapsack@0.7.0
+
 ## 0.36.1
 
 ### Patch Changes
