@@ -10,6 +10,7 @@ import type { Json } from "@fungi.computer/session-wire/extensions";
 import type { WorkCauseV0 } from "../../extensions.js";
 import type { SqliteOwner } from "../contracts.js";
 import { sessionIds } from "./identities.js";
+import { workMetadataSchema } from "./work-metadata-schema.js";
 
 const decodeRow = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -23,19 +24,8 @@ const decodeResumptionSources = Schema.decodeUnknownResult(
 
 /** One durable host-metadata projection per accepted work, separate from its lines. */
 export function prepareWorkMetadata(owner: SqliteOwner): void {
-  owner.sql.exec(`CREATE TABLE IF NOT EXISTS session_work_metadata (
-    session_id TEXT NOT NULL,
-    work_id TEXT NOT NULL,
-    meta_json TEXT,
-    PRIMARY KEY (session_id, work_id)
-  )`);
-  owner.sql.exec(`CREATE TABLE IF NOT EXISTS session_work_resumptions (
-    session_id TEXT NOT NULL,
-    work_id TEXT NOT NULL,
-    previous_work_ids_json TEXT NOT NULL,
-    resumed_at INTEGER NOT NULL,
-    PRIMARY KEY (session_id, work_id)
-  )`);
+  owner.sql.exec(workMetadataSchema.createSessionWorkMetadata);
+  owner.sql.exec(workMetadataSchema.createSessionWorkResumptions);
 }
 
 /** Undefined means no work record; a known work may itself have no host metadata. */

@@ -87,6 +87,7 @@ import {
   unfinishedBackgroundCalls,
 } from "./run-recovery.js";
 import type { SqliteValue } from "../contracts.js";
+import { sessionStoreSchema } from "./session-store-schema.js";
 
 const closed = { onExcessProperty: "error" } as const;
 const encoder = new TextEncoder();
@@ -2000,9 +2001,7 @@ function ensureWoodstockSchemaVersion(owner: SqliteOwner): void {
     throw incompatible(
       "Fungi cannot read this Agent store. Its files have not been changed.",
     );
-  owner.sql.exec(
-    "CREATE TABLE woodstock_schema (version INTEGER NOT NULL, protocol TEXT NOT NULL)",
-  );
+  owner.sql.exec(sessionStoreSchema.createWoodstockSchema);
   owner.sql.exec(
     "INSERT INTO woodstock_schema (version, protocol) VALUES (?, ?)",
     currentWoodstockSchemaVersion,
@@ -2011,23 +2010,7 @@ function ensureWoodstockSchemaVersion(owner: SqliteOwner): void {
 }
 
 function createSessionEntryTable(owner: SqliteOwner): void {
-  owner.sql.exec(`
-    CREATE TABLE IF NOT EXISTS session_entries (
-      id TEXT PRIMARY KEY,
-      session_id TEXT NOT NULL,
-      parent_id TEXT,
-      sequence INTEGER NOT NULL,
-      type TEXT NOT NULL,
-      role TEXT,
-      state TEXT NOT NULL CHECK (state IN ('complete', 'streaming')),
-      request_id TEXT,
-      work_id TEXT,
-      data_json TEXT NOT NULL,
-      timestamp INTEGER NOT NULL,
-      completed_at INTEGER,
-      UNIQUE (session_id, sequence)
-    )
-  `);
+  owner.sql.exec(sessionStoreSchema.createSessionEntries);
 }
 
 const lineageGuards = [
@@ -2206,9 +2189,7 @@ function brokenSessionRefusal(owner: SqliteOwner, sessionId: string): string {
  * blocks installing them or writing elsewhere. Deleting the Session clears it.
  */
 function guardSessionLineage(owner: SqliteOwner): void {
-  owner.sql.exec(
-    "CREATE TABLE IF NOT EXISTS session_lineage_damage (session_id TEXT PRIMARY KEY)",
-  );
+  owner.sql.exec(sessionStoreSchema.createSessionLineageDamage);
   const installed = decodeInstalledGuards(
     owner.sql
       .exec(
@@ -2257,80 +2238,17 @@ function guardSessionLineage(owner: SqliteOwner): void {
   // Woodstock never turns on. So the delete guard cannot see a REPLACE; this
   // guard refuses a replacing row that would leave the replaced row's
   // children under a streaming, later or foreign parent.
-  owner.sql.exec(`
-    CREATE TRIGGER IF NOT EXISTS session_entries_lineage_replace
-    BEFORE INSERT ON session_entries
-    WHEN EXISTS (
-      SELECT 1 FROM session_entries AS child
-       WHERE child.parent_id = NEW.id
-         AND (child.session_id != NEW.session_id
-              OR child.sequence <= NEW.sequence
-              OR NEW.state != 'complete'))
-    BEGIN
-      SELECT RAISE(ABORT, 'Session entry would strand its children');
-    END
-  `);
+  owner.sql.exec(sessionStoreSchema.createSessionEntriesLineageReplace);
   // REPLACE also resolves the UNIQUE (session_id, sequence) conflict by
   // deleting whichever row holds that position, under any id. Refuse a
   // replacing row whose position belongs to another row with children.
-  owner.sql.exec(`
-    CREATE TRIGGER IF NOT EXISTS session_entries_lineage_replace_position
-    BEFORE INSERT ON session_entries
-    WHEN EXISTS (
-      SELECT 1 FROM session_entries AS held
-        JOIN session_entries AS child ON child.parent_id = held.id
-       WHERE held.session_id = NEW.session_id
-         AND held.sequence = NEW.sequence
-         AND held.id != NEW.id)
-    BEGIN
-      SELECT RAISE(ABORT, 'Session entry would strand its children');
-    END
-  `);
-  owner.sql.exec(`
-    CREATE TRIGGER IF NOT EXISTS session_entries_damaged_session
-    BEFORE INSERT ON session_entries
-    WHEN EXISTS (
-      SELECT 1 FROM session_lineage_damage WHERE session_id = NEW.session_id)
-    BEGIN
-      SELECT RAISE(ABORT, '${brokenSessionMessage}');
-    END
-  `);
-  owner.sql.exec(`
-    CREATE TRIGGER IF NOT EXISTS session_entries_lineage_insert
-    BEFORE INSERT ON session_entries
-    BEGIN
-      SELECT RAISE(ABORT, 'Session entry parent is not an earlier complete entry of its Session')
-       WHERE NEW.parent_id IS NOT NULL AND NOT EXISTS (
-         SELECT 1 FROM session_entries AS parent
-          WHERE parent.id = NEW.parent_id
-            AND parent.session_id = NEW.session_id
-            AND parent.state = 'complete'
-            AND parent.sequence < NEW.sequence);
-      SELECT RAISE(ABORT, 'Session already has a root entry')
-       WHERE NEW.parent_id IS NULL AND EXISTS (
-         SELECT 1 FROM session_entries AS other
-          WHERE other.session_id = NEW.session_id
-            AND other.state = 'complete'
-            AND other.id != NEW.id);
-    END
-  `);
-  owner.sql.exec(`
-    CREATE TRIGGER IF NOT EXISTS session_entries_lineage_update
-    BEFORE UPDATE OF id, session_id, parent_id, sequence, state
-    ON session_entries
-    BEGIN
-      SELECT RAISE(ABORT, 'Session entry lineage columns are immutable');
-    END
-  `);
-  owner.sql.exec(`
-    CREATE TRIGGER IF NOT EXISTS session_entries_lineage_delete
-    BEFORE DELETE ON session_entries
-    WHEN EXISTS (SELECT 1 FROM sessions WHERE id = OLD.session_id)
-     AND EXISTS (SELECT 1 FROM session_entries WHERE parent_id = OLD.id)
-    BEGIN
-      SELECT RAISE(ABORT, 'Session entry still has children');
-    END
-  `);
+  owner.sql.exec(sessionStoreSchema.createSessionEntriesLineageReplacePosition);
+  owner.sql.exec(
+    sessionStoreSchema.createSessionEntriesDamagedSession(brokenSessionMessage),
+  );
+  owner.sql.exec(sessionStoreSchema.createSessionEntriesLineageInsert);
+  owner.sql.exec(sessionStoreSchema.createSessionEntriesLineageUpdate);
+  owner.sql.exec(sessionStoreSchema.createSessionEntriesLineageDelete);
 }
 
 /** Create the retained Session schema and private creation/admission receipts. */
@@ -2343,17 +2261,7 @@ export function prepareSessionStore(owner: SqliteOwner): void {
 /** Schema preparation and old-data rewrites share the caller's transaction. */
 function prepareSessionStoreInTransaction(owner: SqliteOwner): void {
   ensureWoodstockSchemaVersion(owner);
-  owner.sql.exec(`
-    CREATE TABLE IF NOT EXISTS sessions (
-      id TEXT PRIMARY KEY,
-      cwd TEXT NOT NULL,
-      parent_session TEXT,
-      leaf_id TEXT,
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL,
-      metadata_json TEXT
-    )
-  `);
+  owner.sql.exec(sessionStoreSchema.createSessions);
   createSessionEntryTable(owner);
   prepareSessionDocuments(owner);
   prepareSessionAttention(owner);
@@ -2365,12 +2273,7 @@ function prepareSessionStoreInTransaction(owner: SqliteOwner): void {
   prepareSessionGrants(owner);
   prepareSessionWriters(owner);
   prepareSessionInbox(owner);
-  owner.sql.exec(`
-    CREATE TABLE IF NOT EXISTS session_creation_receipts (
-      request_id TEXT PRIMARY KEY,
-      session_id TEXT NOT NULL UNIQUE REFERENCES sessions(id)
-    )
-  `);
+  owner.sql.exec(sessionStoreSchema.createSessionCreationReceipts);
   // Preview admissions could have mistaken a later worker for the creator.
   owner.sql.exec(`DELETE FROM session_delegators
       WHERE NOT EXISTS (
@@ -2378,78 +2281,24 @@ function prepareSessionStoreInTransaction(owner: SqliteOwner): void {
         WHERE creation.session_id = session_delegators.session_id
           AND creation.request_id = session_delegators.mail_key
       )`);
-  owner.sql.exec(
-    "CREATE INDEX IF NOT EXISTS idx_session_entries_parent ON session_entries(parent_id)",
-  );
+  owner.sql.exec(sessionStoreSchema.createIdxSessionEntriesParent);
   // Replace the preview index, not its payload-length expression: preparing
   // identity lookup must never read every stored message's payload.
-  owner.sql.exec("DROP INDEX IF EXISTS idx_session_entries_lineage");
-  owner.sql.exec(
-    `CREATE INDEX IF NOT EXISTS idx_session_entries_ancestry
-       ON session_entries(id, session_id, parent_id, sequence, state, type)`,
-  );
-  owner.sql.exec(
-    "CREATE INDEX IF NOT EXISTS idx_session_entries_session ON session_entries(session_id, sequence)",
-  );
-  owner.sql.exec(
-    "CREATE INDEX IF NOT EXISTS idx_session_entries_streaming ON session_entries(session_id, state)",
-  );
-  owner.sql.exec(
-    `CREATE UNIQUE INDEX IF NOT EXISTS idx_session_entries_request
-       ON session_entries(session_id, request_id)
-       WHERE request_id IS NOT NULL`,
-  );
-  owner.sql.exec(
-    "CREATE INDEX IF NOT EXISTS idx_session_entries_work ON session_entries(work_id, sequence)",
-  );
-  owner.sql.exec(
-    `CREATE INDEX IF NOT EXISTS idx_session_entries_work_terminal
-       ON session_entries(session_id, work_id)
-       WHERE type IN ('run_terminal', 'work_terminal')`,
-  );
+  owner.sql.exec(sessionStoreSchema.dropIF);
+  owner.sql.exec(sessionStoreSchema.createIdxSessionEntriesAncestry);
+  owner.sql.exec(sessionStoreSchema.createIdxSessionEntriesSession);
+  owner.sql.exec(sessionStoreSchema.createIdxSessionEntriesStreaming);
+  owner.sql.exec(sessionStoreSchema.createIdxSessionEntriesRequest);
+  owner.sql.exec(sessionStoreSchema.createIdxSessionEntriesWork);
+  owner.sql.exec(sessionStoreSchema.createIdxSessionEntriesWorkTerminal);
   // Context and preference reads look up these rare older facts directly
   // rather than walking the history behind them.
-  owner.sql.exec(
-    `CREATE INDEX IF NOT EXISTS idx_session_entries_model_preference
-       ON session_entries(session_id, sequence)
-       WHERE type = 'model_preference'`,
-  );
-  owner.sql.exec(
-    `CREATE INDEX IF NOT EXISTS idx_session_entries_cancellation_target
-       ON session_entries(session_id, json_extract(data_json, '$.targetWorkId'))
-       WHERE type = 'cancellation'`,
-  );
-  owner.sql.exec(`CREATE INDEX IF NOT EXISTS idx_session_entries_successful_tool
-      ON session_entries(session_id, work_id, json_extract(data_json, '$.call.id'))
-      WHERE type = 'tool_outcome' AND json_extract(data_json, '$.result.isError') = 0`);
+  owner.sql.exec(sessionStoreSchema.createIdxSessionEntriesModelPreference);
+  owner.sql.exec(sessionStoreSchema.createIdxSessionEntriesCancellationTarget);
+  owner.sql.exec(sessionStoreSchema.createIdxSessionEntriesSuccessfulTool);
   guardSessionLineage(owner);
-  owner.sql.exec(`
-    CREATE TABLE IF NOT EXISTS session_request_withdrawals (
-      session_id TEXT NOT NULL,
-      request_id TEXT NOT NULL,
-      PRIMARY KEY (session_id, request_id)
-    )
-  `);
-  owner.sql.exec(`
-    CREATE TABLE IF NOT EXISTS session_command_admissions (
-      id TEXT PRIMARY KEY,
-      session_id TEXT NOT NULL,
-      sequence INTEGER NOT NULL,
-      request_id TEXT NOT NULL,
-      work_id TEXT NOT NULL,
-      data_json TEXT NOT NULL,
-      timestamp INTEGER NOT NULL,
-      origin_kind TEXT NOT NULL CHECK (origin_kind IN ('user', 'extension')),
-      origin_id TEXT,
-      origin_correlation TEXT,
-      CHECK ((origin_kind = 'user') = (origin_id IS NULL)),
-      CHECK (origin_kind = 'extension' OR origin_correlation IS NULL),
-      -- This orders durable acceptance facts, not conversation entries.
-      UNIQUE (session_id, sequence),
-      UNIQUE (session_id, request_id),
-      UNIQUE (session_id, work_id)
-    )
-  `);
+  owner.sql.exec(sessionStoreSchema.createSessionRequestWithdrawals);
+  owner.sql.exec(sessionStoreSchema.createSessionCommandAdmissions);
   prepareExtensionStoreInTransaction(owner);
 }
 

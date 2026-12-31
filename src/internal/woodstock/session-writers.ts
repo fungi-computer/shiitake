@@ -3,6 +3,7 @@ import type { Json } from "@fungi.computer/session-wire/extensions";
 import type { HostMetaOptions } from "@fungi.computer/session-wire/host-meta";
 import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
 import type { SqliteOwner } from "../contracts.js";
+import { sessionWritersSchema } from "./session-writers-schema.js";
 
 const decodeRow = Schema.decodeUnknownSync(
   Schema.Struct({ writer: Schema.String }),
@@ -24,11 +25,7 @@ export function prepareSessionWriters(owner: SqliteOwner): void {
     )
     .toArray();
   if (known.length > 0) return;
-  owner.sql.exec(`CREATE TABLE session_writers (
-    session_id TEXT NOT NULL,
-    writer TEXT NOT NULL,
-    PRIMARY KEY (session_id, writer)
-  )`);
+  owner.sql.exec(sessionWritersSchema.createSessionWriters);
   // An older Session must not look as if nobody else had written in it.
   owner.sql.exec(
     "INSERT INTO session_writers (session_id, writer) SELECT id, ? FROM sessions",
@@ -109,12 +106,7 @@ function sessionWriters(
  * App, a Team key, or a line from before writers were recorded.
  */
 export function createWorkMembers(owner: Pick<WatchdogSqliteOwner, "sql">) {
-  owner.sql.exec(`CREATE TABLE IF NOT EXISTS session_mail_members (
-    session_id TEXT NOT NULL,
-    agent_id TEXT NOT NULL,
-    member TEXT NOT NULL,
-    PRIMARY KEY (session_id, agent_id, member)
-  )`);
+  owner.sql.exec(sessionWritersSchema.createSessionMailMembers);
   function stated(sessionId: string, agentId?: string): readonly string[] {
     return owner.sql
       .exec(

@@ -1,40 +1,22 @@
 import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
 import { z } from "zod";
+import { fleetStoreSchema } from "./fleet-store-schema.js";
 
 /** Fleet identity and receipt storage; the caller owns the enclosing transaction. */
 export function createFleetDirectoryStore(sql: WatchdogSqliteOwner["sql"]) {
   const input = { sql };
-  input.sql.exec(`CREATE TABLE IF NOT EXISTS hub_team_agents (
-        agent_id TEXT PRIMARY KEY,
-        name TEXT NOT NULL UNIQUE,
-        actor_user_id TEXT NOT NULL,
-        created_by TEXT,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      ) STRICT`);
+  input.sql.exec(fleetStoreSchema.createHubTeamAgents);
   // Existing pre-release Agents have no recorded maker. Never infer one from
   // correspondence or actor_user_id (the human credential owner).
   const columns = input.sql
     .exec("PRAGMA table_info(hub_team_agents)")
     .toArray();
   if (!columns.some((column) => column.name === "created_by"))
-    input.sql.exec("ALTER TABLE hub_team_agents ADD COLUMN created_by TEXT");
-  input.sql.exec(`CREATE TABLE IF NOT EXISTS hub_team_agent_create_receipts (
-        request_id TEXT PRIMARY KEY,
-        actor_user_id TEXT NOT NULL,
-        name TEXT NOT NULL,
-        agent_id TEXT NOT NULL,
-        computer_mode TEXT NOT NULL,
-        FOREIGN KEY (agent_id) REFERENCES hub_team_agents (agent_id)
-      ) STRICT`);
+    input.sql.exec(fleetStoreSchema.alterHubTeamAgents);
+  input.sql.exec(fleetStoreSchema.createHubTeamAgentCreateReceipts);
   // Team erasure must retain the DO address after a directory removal.
-  input.sql.exec(`CREATE TABLE IF NOT EXISTS hub_team_agent_erasure_ids (
-        agent_id TEXT PRIMARY KEY
-      ) STRICT`);
-  input.sql.exec(`CREATE TABLE IF NOT EXISTS hub_team_agent_erasure_scope (
-        singleton INTEGER PRIMARY KEY CHECK(singleton=1),
-        complete INTEGER NOT NULL CHECK(complete IN (0,1))
-      ) STRICT`);
+  input.sql.exec(fleetStoreSchema.createHubTeamAgentErasureIds);
+  input.sql.exec(fleetStoreSchema.createHubTeamAgentErasureScope);
   input.sql.exec(
     "INSERT OR IGNORE INTO hub_team_agent_erasure_scope(singleton,complete) VALUES (1,1)",
   );
@@ -150,23 +132,14 @@ export function createFleetDirectoryStore(sql: WatchdogSqliteOwner["sql"]) {
 
 /** Durable correspondence is frozen before delivery; retries reuse the same row. */
 export function createFleetDelegationStore(storage: WatchdogSqliteOwner) {
-  storage.sql.exec(`CREATE TABLE IF NOT EXISTS shiitake_fleet_delegations (
-    request_id TEXT PRIMARY KEY, input TEXT NOT NULL, mail TEXT NOT NULL,
-    receipt TEXT
-  ) STRICT`);
-  storage.sql.exec(`CREATE TABLE IF NOT EXISTS shiitake_fleet_held_delegations (
-    request_id TEXT PRIMARY KEY
-  ) STRICT`);
-  storage.sql
-    .exec(`CREATE TABLE IF NOT EXISTS shiitake_fleet_undeliverable_delegations (
-    request_id TEXT PRIMARY KEY
-  ) STRICT`);
+  storage.sql.exec(fleetStoreSchema.createShiitakeFleetDelegations);
+  storage.sql.exec(fleetStoreSchema.createShiitakeFleetHeldDelegations);
+  storage.sql.exec(
+    fleetStoreSchema.createShiitakeFleetUndeliverableDelegations,
+  );
   // A remote settlement confirmed by this owner. Without this local fact an
   // accepted sender receipt remains indistinguishable from outstanding work.
-  storage.sql
-    .exec(`CREATE TABLE IF NOT EXISTS shiitake_fleet_settled_delegations (
-    request_id TEXT PRIMARY KEY
-  ) STRICT`);
+  storage.sql.exec(fleetStoreSchema.createShiitakeFleetSettledDelegations);
   return {
     read: (requestId: string) =>
       storage.sql
