@@ -1910,6 +1910,8 @@ const currentWoodstockSchemaVersion = 8;
  * to a build that can read it.
  */
 const backgroundCallsSchemaVersion = 9;
+/** Reader-first: understand capacity stores without writing their marker. */
+const readableWoodstockSchemaVersion = 10;
 const oldestUpgradableWoodstockSchemaVersion = 1;
 const currentWoodstockProtocol = "shiitake.extension/v0";
 
@@ -1950,7 +1952,7 @@ export function readWoodstockStoreProtocol(
   const decoded = decodeWoodstockSchemaVersionRow(rows[0]);
   if (decoded._tag !== "Success") return "unmarked";
   const version = decoded.success.version;
-  if (version > backgroundCallsSchemaVersion) return "newer";
+  if (version > readableWoodstockSchemaVersion) return "newer";
   if (decoded.success.protocol !== currentWoodstockProtocol) return "unmarked";
   if (version >= currentWoodstockSchemaVersion) return "v0";
   return version >= oldestUpgradableWoodstockSchemaVersion &&
@@ -4343,6 +4345,28 @@ export function readRecordedEnding(
   workId: string,
 ): RecordedEnding | undefined {
   return recordedEnding(readSessionEntriesForWork(owner, sessionId, workId));
+}
+
+/** An ending or positive non-admission can be replayed without a crash charge. */
+export function readRecordedReplaySafe(
+  owner: SqliteOwner,
+  sessionId: string,
+  workId: string,
+): boolean {
+  try {
+    const rows = readSessionEntriesForWork(owner, sessionId, workId);
+    if (recordedEnding(rows) !== undefined) return true;
+    const latest = rows[rows.length - 1]?.entry;
+    if (latest?.kind === "compaction_wait") return true;
+    if (latest?.kind !== "model_wait") return false;
+    const resume = recoverAssistantTurn(rows);
+    return resume?.kind === "retry" && resume.phase === "ready";
+  } catch (cause) {
+    // The executor settles damaged work for its own reason. A broken lineage
+    // is not positive non-admission, and must not stop unrelated queues.
+    if (cause instanceof BrokenSessionError) return false;
+    throw cause;
+  }
 }
 
 /** Prepare one accepted command against its frozen selected lineage. */

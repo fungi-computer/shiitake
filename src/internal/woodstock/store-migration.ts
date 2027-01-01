@@ -30,8 +30,9 @@ import { decodeStoredSessionEntry } from "./session-entry.js";
  * - 8: command entries may carry host-attested inputSource. Old records remain
  *   unattributed, not person-typed; only the marker changes.
  *
- * Marker 9 is no step of an upgrade: a store gets it with its first tool answer
- * that says its call goes on in the background, and both markers are current.
+ * Markers 9 and 10 are feature writes, not upgrade steps: background-call
+ * answers require 9; capacity-wait facts and parked jobs require 10. Until
+ * then a store stays at its current marker. Both preserve all stored work.
  *
  * The structural steps also look at the store's real shape, so they are
  * no-ops where they already hold.

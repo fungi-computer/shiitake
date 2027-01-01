@@ -1,5 +1,28 @@
 # @fungi.computer/shiitake
 
+## 0.36.8
+
+### Patch Changes
+
+- Changes since 0.36.7:
+
+  - fix(shiitake): contain live replay safety read failures
+  - fix(shiitake): read capacity waits before writer rollout
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.67.0
+  - @fungi.computer/mule@0.7.3
+  - @fungi.computer/watchdog@0.5.3
+  - @fungi.computer/knapsack@0.7.6
+  - @fungi.computer/session-wire@0.3.11
+  - @fungi.computer/mycelium@0.6.54
+  - @fungi.computer/bird-dog@0.3.34
+  - @fungi.computer/carrier@0.5.9
+  - @fungi.computer/veil@0.18.8
+  - @fungi.computer/seam@0.3.1
+
 ## 0.36.7
 
 ### Patch Changes

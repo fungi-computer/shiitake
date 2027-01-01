@@ -103,19 +103,29 @@ export function unfinishedBackgroundCalls(
   return [...calls.values()];
 }
 
-/** Existing retry and model-prompt facts distinguish sleeping from dispatched. */
-function recoverModelRetry(
+type RetryResume = Extract<MuleResume, { kind: "retry" }>;
+
+/** Only the same attempt's host-attested non-admission makes it ready again. */
+function unsentModelAttempt(
+  wait: StoredSessionRow | undefined,
+  prompt: StoredSessionRow | undefined,
+): RetryResume | undefined {
+  if (
+    wait?.entry.kind === "model_wait" &&
+    prompt?.entry.kind === "model_prompt" &&
+    wait.sequence > prompt.sequence &&
+    wait.entry.turn.value === prompt.entry.turn.value &&
+    wait.entry.attempt === prompt.entry.attempt
+  )
+    return { kind: "retry", phase: "ready", attempt: wait.entry.attempt - 1 };
+  return undefined;
+}
+
+/** Read the attempt's state; a later retry ending still takes precedence. */
+function readModelAttemptState(
   rows: readonly StoredSessionRow[],
-  assistant: StoredSessionRow | undefined,
-): Extract<MuleResume, { kind: "retry" }> | undefined {
-  const boundary = Math.max(
-    assistant?.sequence ?? 0,
-    ...rows
-      .filter(({ entry }) => entry.kind === "compaction")
-      .map(({ sequence }) => sequence),
-  );
-  const after = rows.filter(({ sequence }) => sequence > boundary);
-  const reversed = [...after].reverse();
+): RetryResume | undefined {
+  const reversed = [...rows].reverse();
   const retry = reversed.find(({ entry }) => entry.kind === "live_retry");
   const prompt = reversed.find(({ entry }) => entry.kind === "model_prompt");
   if (
@@ -124,25 +134,11 @@ function recoverModelRetry(
     (prompt === undefined || prompt.sequence < retry.sequence)
   )
     return undefined;
-  const scheduled = reversed.find(
-    ({ entry }) =>
-      entry.kind === "live_retry" && entry.event.type === "auto_retry_start",
+  const unsent = unsentModelAttempt(
+    reversed.find(({ entry }) => entry.kind === "model_wait"),
+    prompt,
   );
-  let common: Pick<
-    Extract<MuleResume, { kind: "retry" }>,
-    "kind" | "message" | "maxAttempts"
-  > = { kind: "retry" };
-  if (
-    assistant?.entry.kind === "message" &&
-    assistant.entry.value.role === "assistant" &&
-    assistant.entry.value.stopReason === "error"
-  )
-    common = { ...common, message: assistant.entry.value };
-  if (
-    scheduled?.entry.kind === "live_retry" &&
-    scheduled.entry.event.type === "auto_retry_start"
-  )
-    common = { ...common, maxAttempts: scheduled.entry.event.maxAttempts };
+  if (unsent !== undefined) return unsent;
   if (retry?.entry.kind === "live_retry") {
     const event = retry.entry.event;
     if (
@@ -150,21 +146,58 @@ function recoverModelRetry(
       (prompt === undefined || prompt.sequence < retry.sequence)
     )
       return {
-        ...common,
+        kind: "retry",
         phase: "waiting",
         attempt: event.attempt,
         dueAt: event.dueAt,
       };
     if (event.type === "auto_retry_attempt")
-      return { ...common, phase: "dispatched", attempt: event.attempt };
+      return { kind: "retry", phase: "dispatched", attempt: event.attempt };
   }
   if (prompt?.entry.kind === "model_prompt")
     return {
-      ...common,
+      kind: "retry",
       phase: "dispatched",
       attempt: prompt.entry.attempt - 1,
     };
   return undefined;
+}
+
+/** Recover only this transcript boundary, retaining its error and retry policy. */
+function recoverModelRetry(
+  rows: readonly StoredSessionRow[],
+  assistant: StoredSessionRow | undefined,
+): RetryResume | undefined {
+  const boundary = Math.max(
+    assistant?.sequence ?? 0,
+    ...rows
+      .filter(({ entry }) => entry.kind === "compaction")
+      .map(({ sequence }) => sequence),
+  );
+  const after = rows.filter(({ sequence }) => sequence > boundary);
+  let recovered = readModelAttemptState(after);
+  if (recovered === undefined) return undefined;
+  if (
+    assistant?.entry.kind === "message" &&
+    assistant.entry.value.role === "assistant" &&
+    assistant.entry.value.stopReason === "error"
+  )
+    recovered = { ...recovered, message: assistant.entry.value };
+  const scheduled = [...after]
+    .reverse()
+    .find(
+      ({ entry }) =>
+        entry.kind === "live_retry" && entry.event.type === "auto_retry_start",
+    );
+  if (
+    scheduled?.entry.kind === "live_retry" &&
+    scheduled.entry.event.type === "auto_retry_start"
+  )
+    recovered = {
+      ...recovered,
+      maxAttempts: scheduled.entry.event.maxAttempts,
+    };
+  return recovered;
 }
 
 /**

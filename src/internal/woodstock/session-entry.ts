@@ -236,6 +236,17 @@ const StoredSessionEntrySchema = Schema.Union([
   }),
   Schema.Struct({
     ...common,
+    kind: Schema.Literal("compaction_wait"),
+  }),
+  Schema.Struct({
+    ...common,
+    kind: Schema.Literal("model_wait"),
+    run: CausalIdentitySchema,
+    turn: CausalIdentitySchema,
+    attempt: Schema.Int.pipe(Schema.check(Schema.isGreaterThan(0))),
+  }),
+  Schema.Struct({
+    ...common,
     kind: Schema.Literal("model_prompt"),
     run: CausalIdentitySchema,
     turn: CausalIdentitySchema,

@@ -1,8 +1,9 @@
 # Historical Agent stores
 
-One real Agent store per Woodstock schema marker, written by Fungi's own Local
-host at the last commit that used that marker. They prove that a person's
-Agents, Sessions and history survive the in-place upgrade.
+Historical Agent stores written by Fungi's own hosts. The marker 1–6 stores
+below come from the last commit that used each marker; the capacity stores are
+synthetic pre-release snapshots described separately. They exercise retained
+Agents, Sessions and history, never data copied from a person's Computer.
 
 | File                    | Marker | Written by commit                          |
 | ----------------------- | ------ | ------------------------------------------ |
@@ -67,3 +68,82 @@ Markers 1 and 2 predate automatic retries in Local, so they are generated with
 `FIXTURE_RETRY=0`. The generator prints the store's path; copy that one file. In
 a current checkout the same script is
 `pnpm --dir runtimes/local fixture:historical-store <folder>`.
+
+## Reader-first capacity stores
+
+EXISTING OWNERS IN THIS REPO: reuse Woodstock's versioned decoder/recovery and
+Watchdog's durable jobs. `test/capacity-store-reader.test.ts` uses the ordinary
+Cloudflare adapter on `createNativeSqliteOwnerFixture`, not a compatibility
+reader. The producer is Part 2's existing
+`test/fixtures/restart-capacity.fixture.ts`, at the local, unpublished writer
+revision `64d03b4fc58ddaf64bab37fcf14d61aa5bfa6324`.
+
+All four databases were captured from that clean revision. The synthetic
+producer uses stub models, a temporary folder, its real outer-commit checkpoint,
+and SIGKILL. Python's maintained SQLite `backup` copies committed bytes,
+including WAL state; no record or job was hand-authored. The saved variants stop
+after the non-admission fact and run-start refund commit but before parking. The
+other variants stop at the committed park.
+
+| File                                           | Producer mode           | Kill checkpoint         | SHA-256                                                            |
+| ---------------------------------------------- | ----------------------- | ----------------------- | ------------------------------------------------------------------ |
+| `marker-10-model-wait.agent.sqlite`            | `parked`                | `job-parked`            | `3b3c0c7dcd9cbd1c404348bd4dfc143418e239e0dc4c6a022d054b3dac317533` |
+| `marker-10-model-wait-saved.agent.sqlite`      | `wait-saved`            | `model-wait-saved`      | `1325f8da827f59b82ea4ac7ccb82383cf1b6cc04a2134e4827d8dbb57279ce0b` |
+| `marker-10-compaction-wait.agent.sqlite`       | `compaction-parked`     | `job-parked`            | `a0fa4820fc1639ef9fcaba846c0f43c5fff0034b4981b6fd013a27b6ada60f47` |
+| `marker-10-compaction-wait-saved.agent.sqlite` | `compaction-wait-saved` | `compaction-wait-saved` | `c90478c5c5e7e672a3419e39501dd5b488e69ae8f0ff965e4233df732114ac89` |
+
+Each snapshot has marker 10 and its own original accepted default-lane job, with
+`wait_for_wake=1`, no supplier send or terminal for that waiting work, and no
+restart/recovery charge for it. Compaction snapshots also retain the earlier,
+completed setup commands. These are native engine outputs, not production
+stores. Regeneration changes IDs, timestamps and checksums; retain the producer
+revision and checkpoint rather than editing SQLite rows to fit a test.
+
+### Executed previous-release proof
+
+Reader implementation `1f87118451c29f545b6d887c01d82b1c245a9df4` was applied as
+a three-package patch to literal release
+`eee838d2259cafa7c291f7e5abb67c724246d8f2`, built in that isolated worktree,
+then exercised by the same real-consumer tests. No current Integration runtime
+source was borrowed. `04b25209b3` has byte-identical entire Mule, Shiitake and
+Watchdog package trees; the executed checkout was `eee838d225`, not a claimed
+second binary run.
+
+The local release build passed 24 tasks. Compatibility/history/unknown-format
+scope passed 50 tests, plus 2 Mule ready-resume tests. The consumer opens the
+stores using fail-running startup, drives alarms, and compares original job
+IDs/payloads/FIFO sequence/deadlines/counters and journal bytes. Saved-running
+jobs become queued; no accepted work is failed or removed and no model
+acquisition occurs. Incoming stores stay marker 10. Separate ordinary-work
+coverage completes a prompt while keeping marker 8 and emitting no wait fact or
+armed readiness bit.
+
+A counterfactual on that release checkout disabled only the positive
+non-admission replay exemption: both saved-before-park cases failed. Restoring
+the exact reader source returned all 5 consumer tests to green. This proves more
+than marker/JSON recognition.
+
+Reproduce the backport in an isolated worktree prepared with the maintained
+`tooling/repository/scripts/worktree-ready.sh` interface:
+
+```sh
+# In the reader checkout:
+git diff --binary 43a1c962e15abbd567572e8a9d7c7c52cf4f6ecb 1f87118451c29f545b6d887c01d82b1c245a9df4 \
+  -- packages/mule packages/shiitake packages/watchdog > /tmp/reader.patch
+# In the isolated eee838d225 release worktree, with its own installed dependencies:
+git apply --3way --index /tmp/reader.patch
+HEAVY_CLASS=build ~/bin/heavy pnpm turbo:run run build \
+  --filter=@fungi.computer/mule --filter=@fungi.computer/watchdog \
+  --filter=@fungi.computer/shiitake --concurrency=3 --output-logs=errors-only
+HEAVY_CLASS=other ~/bin/heavy pnpm --dir packages/shiitake exec vitest run \
+  test/capacity-store-reader.test.ts test/historical-store-upgrade.test.ts \
+  test/compaction-entry-shape.test.ts
+HEAVY_CLASS=other ~/bin/heavy pnpm --dir packages/mule exec vitest run \
+  test/model-wait-reader.test.ts
+```
+
+This is Agent-store compatibility evidence, not a full Hub rollback or a
+production rollout receipt. Hub migration numbering stays on the Integration
+lane; it is not borrowed into this three-package release proof. The reader does
+not produce waits or release them. Part 2 remains retained-data, rollback-unsafe
+writer work and needs its own review and rollout decision.

@@ -86,7 +86,7 @@ it("stores compaction model/data/head separately and derives context from model 
   }
 });
 
-it.each([0, 10])(
+it.each([0, 11])(
   "version-refuses obsolete or unknown store %s without rewriting its entries",
   (version) => {
     const fixture = createNativeSqliteOwnerFixture();

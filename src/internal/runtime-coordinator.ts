@@ -55,7 +55,7 @@ import {
   projectSessionRun,
   openStorageAdmission,
   readCursor,
-  readRecordedEnding,
+  readRecordedReplaySafe,
   readSessionInboxPage,
   restartedMidTask,
   type RecordAcceptedCancellation,
@@ -209,7 +209,23 @@ export function openRuntimeCoordinator(
       // Hosts must keep one runtime per SQLite owner, never two live coordinators.
       isAlive: () => Effect.succeed(false),
       executor: {
-        replaySafe: (job) => job.lane === extensionTimerLane,
+        replaySafe: (job) => {
+          if (job.lane === extensionTimerLane) return true;
+          if (job.lane !== "default") return false;
+          try {
+            return readRecordedReplaySafe(options.store, job.queue, job.jobId);
+          } catch (cause) {
+            // Watchdog's predicate is synchronous: report through the logger,
+            // but an unreadable journal is never proof of safe replay.
+            Effect.runSync(
+              Effect.logError(
+                "recorded_replay_unreadable",
+                describeFailureChain(cause),
+              ),
+            );
+            return false;
+          }
+        },
         retryPolicy: (job) =>
           job.lane === options.hostJobs?.lane
             ? (hostExecutor.current?.retryPolicy?.(job) ??
@@ -579,19 +595,20 @@ export function openRuntimeCoordinator(
       });
       const except: string[] = [];
       for (const job of running) {
-        const ending = yield* Effect.try({
-          try: () => readRecordedEnding(options.store, job.queue, job.jobId),
+        const replaySafe = yield* Effect.try({
+          try: () =>
+            readRecordedReplaySafe(options.store, job.queue, job.jobId),
           catch: (cause) => cause,
         }).pipe(
           // One unreadable Session fails its own work, not the opening Agent.
           Effect.catch((cause) =>
             Effect.logError(
-              "recorded_ending_unreadable",
+              "recorded_replay_unreadable",
               describeFailureChain(cause),
-            ).pipe(Effect.as(undefined)),
+            ).pipe(Effect.as(false)),
           ),
         );
-        if (ending !== undefined) except.push(job.jobId);
+        if (replaySafe) except.push(job.jobId);
       }
       let more = true;
       while (more) {

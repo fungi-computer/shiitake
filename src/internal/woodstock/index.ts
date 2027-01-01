@@ -122,7 +122,7 @@ export { forgetRunCalls, runModelCalls } from "./run-calls.js";
 export {
   PermanentSettlementError,
   type SettlementFault,
-  readRecordedEnding,
+  readRecordedReplaySafe,
   readWoodstockStoreProtocol,
   upgradeWoodstockStore,
 } from "./session-store.js";
