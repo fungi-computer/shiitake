@@ -69,6 +69,7 @@ import {
   readSessionModelPreference,
   readSessionInbox,
   readLatestPendingPrompt,
+  readSessionCommandAdmissionByRequest,
   createSession,
   deleteSession,
   deliverSessionGrants,
@@ -846,6 +847,15 @@ export function openCoordinator(
   return Object.freeze({
     ...agent,
     prepareConfiguration: runtime.prepareConfiguration,
+    readAdmittedMeta: (sessionId: string, requestId: string) =>
+      sessionOwnerOperation(runtime, sessionId, (decoded) => {
+        const admitted = readSessionCommandAdmissionByRequest(
+          options.store,
+          decoded,
+          requestId,
+        );
+        return admitted === undefined ? null : { meta: admitted.entry.meta };
+      }),
     grants: Object.freeze({
       // A synchronous owner write: a delivery lands before any other work
       // can interleave, so the very next tool call reads it.

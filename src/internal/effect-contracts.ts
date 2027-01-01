@@ -293,6 +293,18 @@ export type ShiitakeEffectOwner = SessionAgentEffect &
       }>,
       ShiitakeError
     >;
+    /**
+     * Host-only lookup of an original admission's frozen metadata. Null means
+     * no command was accepted. An admitted undefined meta remains undefined.
+     * Replaying the command still checks its input and admission origin.
+     */
+    readAdmittedMeta: (
+      sessionId: string,
+      requestId: string,
+    ) => Effect.Effect<
+      Readonly<{ meta: Json | undefined }> | null,
+      ShiitakeError
+    >;
     /** Each Session's delivered tool grants, read at every call. */
     grants: Readonly<{
       /** Store one versioned delivery; versions only move forward. */

@@ -184,6 +184,15 @@ type ShiitakeEffectOwner = SessionAgentEffect &
       }>,
       ShiitakeError
     >;
+    readAdmittedMeta: (
+      sessionId,
+      requestId,
+    ) => Effect.Effect<
+      Readonly<{
+        meta: Json | undefined;
+      }> | null,
+      ShiitakeError
+    >;
     grants: Readonly<{
       deliver: (
         sessionId,

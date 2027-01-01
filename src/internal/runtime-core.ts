@@ -88,6 +88,7 @@ export function openRuntimeCore(
     const owner: ShiitakeEffectOwner = Object.freeze({
       ...agent,
       prepareConfiguration: runtime.prepareConfiguration,
+      readAdmittedMeta: coordinator.readAdmittedMeta,
       grants: coordinator.grants,
       withMeta: (meta, inputSource, continuesWorkRefs) => {
         const bound = coordinator.withMeta(

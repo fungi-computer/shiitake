@@ -498,6 +498,12 @@ type ShiitakeOwnerAgent = SessionAgent &
         discard: () => Promise<void>;
       }>
     >;
+    readAdmittedMeta: (
+      sessionId,
+      requestId,
+    ) => Promise<Readonly<{
+      meta: Json | undefined;
+    }> | null>;
     grants: Readonly<{
       deliver: (sessionId, delivery) => GrantsDeliveryResult;
       read: (sessionId) => GrantsDelivery | null;

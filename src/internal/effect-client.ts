@@ -113,6 +113,8 @@ export function toPromiseOwner(owner: ShiitakeEffectOwner): ShiitakeOwnerAgent {
         discard: () => runSessionPromise(prepared.discard),
       };
     },
+    readAdmittedMeta: (sessionId, requestId) =>
+      runSessionPromise(owner.readAdmittedMeta(sessionId, requestId)),
     grants: Object.freeze({
       deliver: (sessionId: string, delivery: GrantsDelivery) =>
         runShiitakeSync(owner.grants.deliver(sessionId, delivery)),

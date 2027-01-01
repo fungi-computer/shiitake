@@ -1,5 +1,13 @@
 # @fungi.computer/shiitake
 
+## 0.36.12
+
+### Patch Changes
+
+- Changes since 0.36.11:
+
+  - fix(discord): retain role mentions and calls across gaps
+
 ## 0.36.11
 
 ### Patch Changes
