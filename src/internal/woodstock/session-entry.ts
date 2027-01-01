@@ -201,9 +201,17 @@ const StoredSessionEntrySchema = Schema.Union([
     kind: Schema.Literal("operator"),
     workId: Schema.Null,
     requestId: boundedId,
-    author: Schema.Literals(["operator", "party"]),
+    author: Schema.Literal("operator"),
     meta: Schema.optionalKey(HostMetaSchema),
     message: promptMessage,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("operator"),
+    workId: Schema.Null,
+    requestId: boundedId,
+    author: Schema.Literal("party"),
+    meta: Schema.optionalKey(HostMetaSchema),
+    message: userMessage,
   }),
   Schema.Struct({
     ...common,
@@ -653,7 +661,7 @@ export function operatorClientMessage(
 }
 
 function operatorAssistantMessage(
-  entry: OperatorSessionEntry,
+  entry: Extract<OperatorSessionEntry, { author: "operator" }>,
 ): AssistantMessage {
   const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
   return {

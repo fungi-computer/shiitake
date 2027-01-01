@@ -175,6 +175,80 @@ it("records operator and party lines without a run, idempotently, as context for
   }
 });
 
+it("keeps a held party picture run-free and supplies the same pixels on the next run", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const runtime = createCompatibilityRuntimeHost();
+  const contexts: Context[] = [];
+  const faux = fauxModel([]);
+  faux.setResponses([fauxAssistantMessage("back on duty")]);
+  const agent = await Shiitake.make({
+    ...compatibilityRunDependencies(),
+    store: fixture.owner,
+    runtime: runtime.runtime,
+    model: {
+      acquire: () =>
+        Promise.resolve({
+          model: faux.model,
+          retryable: () => false,
+          stream: (model, context, options) => {
+            contexts.push({ ...context, messages: [...context.messages] });
+            return faux.stream(model, context, options);
+          },
+          release: () => Promise.resolve(),
+        }),
+    },
+  });
+  const picture = {
+    type: "image" as const,
+    mimeType: "image/png",
+    data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jfssAAAAASUVORK5CYII=",
+  };
+  try {
+    const sessionId = await agent.createSession("held-party-picture");
+    const session = agent.session(sessionId);
+    const line = {
+      type: "operator" as const,
+      author: "party" as const,
+      requestId: "held-picture",
+      text: "",
+      images: [picture],
+    };
+    await session.command(line);
+    await session.command(line);
+    await expect(
+      session.command({
+        ...line,
+        images: [{ ...picture, data: btoa("different image bytes") }],
+      }),
+    ).rejects.toMatchObject({ cause: "conflict" });
+    await runtime.runNext();
+    expect(contexts).toEqual([]);
+    const read = await session.read();
+    expect(read.activity.queue.state).toBe("idle");
+    expect(read.terminals).toEqual([]);
+    expect(read.messages).toHaveLength(1);
+    expect(read.messages[0]?.value).toMatchObject({
+      role: "user",
+      content: [picture],
+    });
+    await session.command({
+      type: "prompt",
+      requestId: "read-after-held-picture",
+      text: "Describe the picture from the held conversation.",
+      delivery: "followUp",
+    });
+    await runtime.runNext();
+    expect(contexts).toHaveLength(1);
+    expect(requestMessages(contexts[0])[0]).toMatchObject({
+      role: "user",
+      content: [picture],
+    });
+  } finally {
+    await agent.close();
+    fixture.close();
+  }
+});
+
 it("refuses an operator line while a run is queued and serves it over HTTP", async () => {
   const fixture = createNativeSqliteOwnerFixture();
   const runtime = createCompatibilityRuntimeHost();

@@ -5038,7 +5038,9 @@ function isPromptParts(
   return Array.isArray(content);
 }
 
-function promptContent(input: PromptCommand): UserMessage["content"] {
+function promptContent(
+  input: Readonly<{ text: string; images?: PromptCommand["images"] }>,
+): UserMessage["content"] {
   if (input.images === undefined) return input.text;
   const content: Exclude<UserMessage["content"], string> = [];
   if (input.text.length > 0) content.push({ type: "text", text: input.text });
@@ -5740,6 +5742,7 @@ export function appendOperatorEntry(
     author: "operator" | "party";
     meta: Json | undefined;
     text: string;
+    images?: PromptCommand["images"];
     hostMeta: HostMetaOptions | undefined;
     assertIdleSession: (queue: string) => void;
   }>,
@@ -5764,7 +5767,7 @@ export function appendOperatorEntry(
         row?.entry.kind === "operator" &&
         row.entry.author === input.author &&
         sameHostMeta(row.entry.meta, input.meta) &&
-        row.entry.message.content === input.text
+        samePromptContent(row.entry.message.content, promptContent(input))
       )
         return false;
       throw new ShiitakeError(
@@ -5775,13 +5778,24 @@ export function appendOperatorEntry(
     }
     input.assertIdleSession(input.sessionId);
     recordSessionWriter(owner, input.sessionId, input.meta, input.hostMeta);
-    const entry: OperatorSessionEntry = {
-      kind: "operator",
+    const shared = {
+      kind: "operator" as const,
       workId: null,
       requestId: input.requestId,
-      author: input.author,
-      message: { role: "user", content: input.text, timestamp: Date.now() },
     };
+    const timestamp = Date.now();
+    const entry: OperatorSessionEntry =
+      input.author === "party"
+        ? {
+            ...shared,
+            author: input.author,
+            message: { role: "user", content: promptContent(input), timestamp },
+          }
+        : {
+            ...shared,
+            author: input.author,
+            message: { role: "user", content: input.text, timestamp },
+          };
     appendSessionEntry(owner, {
       sessionId: input.sessionId,
       id: sessionIds.fact.generate(),

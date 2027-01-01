@@ -525,6 +525,8 @@ function executeSessionCommand(
                   meta: checked,
                   hostMeta: options.meta,
                   text: command.text,
+                  images:
+                    command.author === "party" ? command.images : undefined,
                   assertIdleSession: runtime.assertIdleSession,
                 }),
               ),

@@ -16,6 +16,7 @@ import type {
 } from "../../cold-sessions.js";
 import type {
   ReadOptions,
+  PromptCommand,
   SessionExtensionSlots,
   SessionSnapshot,
 } from "@fungi.computer/session-wire";
@@ -355,6 +356,7 @@ export function recordOperatorLine(
     meta: Json | undefined;
     hostMeta: HostMetaOptions | undefined;
     text: string;
+    images?: PromptCommand["images"];
     assertIdleSession: (queue: string) => void;
   }>,
 ): Effect.Effect<void, ShiitakeError> {
