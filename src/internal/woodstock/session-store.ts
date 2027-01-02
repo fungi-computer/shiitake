@@ -2597,33 +2597,12 @@ const lineageFailures = {
   },
 } as const;
 
-const decodeAncestryRow = Schema.decodeUnknownResult(
-  Schema.Struct({
-    id: boundedId,
-    parent_id: Schema.NullOr(Schema.String),
-    sequence,
-    state: Schema.Literals(["complete", "streaming"]),
-  }),
-  closed,
-);
-type AncestryRow = Readonly<{
-  id: string;
-  parent_id: string | null;
-  sequence: number;
-  state: "complete" | "streaming";
-}>;
-type SessionRead = {
-  sessionId: string;
-  before: number;
-  ancestry?: readonly AncestryRow[];
-  encoded: Map<string, string>;
-};
 type AncestryRange = Readonly<{ floor: number; ceiling?: number }>;
-const sessionReads = new WeakMap<SqliteOwner, SessionRead>();
+const sessionReads = new WeakMap<SqliteOwner, string>();
 
 /**
  * One synchronous, transaction-consistent Session baseline. Activity, timeline,
- * extension projections and context figures share its identity-only ancestry;
+ * extension projections and bounded context figures share its transaction;
  * asynchronous model description runs after this scope has ended. Nothing is
  * retained between reads, and payload windows keep their row and byte bounds.
  */
@@ -2631,10 +2610,9 @@ export function withSessionRead<A>(
   owner: SqliteOwner,
   sessionId: string,
   read: () => A,
-  before = Number.MAX_SAFE_INTEGER,
 ): A {
   const previous = sessionReads.get(owner);
-  sessionReads.set(owner, { sessionId, before, encoded: new Map() });
+  sessionReads.set(owner, sessionId);
   try {
     return owner.transactionSync(read);
   } finally {
@@ -2649,126 +2627,9 @@ export function withSessionReadTransaction<A>(
   sessionId: string,
   read: () => A,
 ): A {
-  return sessionReads.get(owner)?.sessionId === sessionId
+  return sessionReads.get(owner) === sessionId
     ? read()
     : owner.transactionSync(read);
-}
-
-/**
- * Walk identities once to the kept context boundary and the requested page's
- * row lookahead, whichever needs the older floor. Only compactions need their
- * payload to identify that boundary. A historical page's intervening gap is
- * traversed in SQL, not materialized into this request's identity cache.
- *
- * A context's kept entry can reuse the suffix starting at that ancestor. A later
- * tip may share only if it is the seed or an ancestor retained in that suffix;
- * another valid leaf uses its own walk instead of becoming an unavailable read.
- * A query crossing an omitted gap or asking below the cached floor also uses
- * its existing bounded walk. Nothing is retained between requests.
- */
-function readAncestry(
-  owner: SqliteOwner,
-  sessionId: string,
-  tipId: string,
-  range?: AncestryRange,
-): string | undefined {
-  const read = sessionReads.get(owner);
-  if (read?.sessionId !== sessionId) return undefined;
-  // A replay cursor already bounds its walk. Do not materialize the whole
-  // kept context just to answer that range; a later context read can still
-  // seed the shared cache inside this same transaction.
-  if (
-    read.ancestry === undefined &&
-    read.before === Number.MAX_SAFE_INTEGER &&
-    range !== undefined &&
-    range.floor > 0
-  )
-    return undefined;
-  read.ancestry ??= owner.sql
-    .exec(
-      `WITH RECURSIVE read_window (before_sequence, rows) AS (VALUES (?, ?)),
-       ancestry (id, parent_id, sequence, state, head, context_closed, taken) AS (
-         SELECT id, parent_id, sequence, state,
-                ${compactionHead("session_entries")}, 0,
-                CASE WHEN state != 'streaming'
-                           AND sequence < (SELECT before_sequence FROM read_window)
-                     THEN 1 ELSE 0 END
-           FROM session_entries INDEXED BY idx_session_entries_ancestry
-          WHERE session_id = ? AND id = ?
-         UNION ALL
-         SELECT parent.id, parent.parent_id, parent.sequence, parent.state,
-                COALESCE(child.head, ${compactionHead("parent")}),
-                child.context_closed OR
-                  (child.head IS child.id AND child.state != 'streaming'),
-                child.taken + CASE WHEN parent.state != 'streaming'
-                         AND parent.sequence < (SELECT before_sequence FROM read_window)
-                     THEN 1 ELSE 0 END
-           FROM ancestry AS child
-           CROSS JOIN session_entries AS parent INDEXED BY idx_session_entries_ancestry
-          WHERE parent.id = child.parent_id AND parent.session_id = ?
-            AND +parent.sequence < child.sequence
-            AND (child.taken < (SELECT rows FROM read_window)
-                 OR (child.context_closed = 0
-                     AND (child.head IS NOT child.id OR child.state = 'streaming')))
-       )
-       SELECT id, parent_id, sequence, state FROM ancestry
-        WHERE context_closed = 0
-           OR sequence <= (SELECT before_sequence FROM read_window)
-        ORDER BY sequence DESC`,
-      read.before,
-      lineageRowLimit + 1,
-      sessionId,
-      tipId,
-      sessionId,
-    )
-    .toArray()
-    .map((raw) => {
-      const decoded = decodeAncestryRow(raw);
-      if (decoded._tag === "Failure")
-        throw unavailable("Stored Session ancestry is invalid");
-      return decoded.success;
-    });
-  const start = read.ancestry.findIndex(({ id }) => id === tipId);
-  if (start === -1) return undefined;
-  const rows = read.ancestry.slice(start);
-  if (range !== undefined) {
-    const deepest = rows.at(-1);
-    if (
-      deepest !== undefined &&
-      deepest.parent_id !== null &&
-      deepest.sequence > range.floor + 1
-    )
-      return undefined;
-    const ceiling = range.ceiling ?? Number.MAX_SAFE_INTEGER;
-    for (let index = 1; index < rows.length; index += 1) {
-      const child = rows[index - 1];
-      const parent = rows[index];
-      if (
-        child !== undefined &&
-        parent !== undefined &&
-        child.parent_id !== parent.id &&
-        range.floor < child.sequence - 1 &&
-        ceiling > parent.sequence
-      )
-        return undefined;
-    }
-  }
-  const encoded = read.encoded.get(tipId);
-  if (encoded !== undefined) return encoded;
-  const value = JSON.stringify(rows);
-  read.encoded.set(tipId, value);
-  return value;
-}
-
-/** A table over already-walked identities, decoded by SQLite's JSON reader. */
-function ancestryTable(name: "ancestors" | "branch"): string {
-  return `${name} AS MATERIALIZED (
-    SELECT json_extract(value, '$.id') AS id,
-           json_extract(value, '$.parent_id') AS parent_id,
-           json_extract(value, '$.sequence') AS sequence,
-           json_extract(value, '$.state') AS state
-      FROM json_each(?)
-  )`;
 }
 
 const count = Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0)));
@@ -2825,14 +2686,6 @@ function lineageQuery(
   query: string,
   ...bindings: SqliteValue[]
 ): readonly RawRow[] {
-  const ancestry =
-    lineage.walk === "selected"
-      ? readAncestry(owner, lineage.sessionId, lineage.tipId, range)
-      : undefined;
-  if (ancestry !== undefined)
-    return owner.sql
-      .exec(`WITH ${ancestryTable("branch")} ${query}`, ancestry, ...bindings)
-      .toArray();
   return owner.sql
     .exec(
       `${lineageWalks[lineage.walk]} ${query}`,
@@ -3047,8 +2900,8 @@ const decodeWindowSizes = Schema.decodeUnknownResult(
  * walk visits the rows from the tip down to the window, never the history
  * below it. The deepest walked row comes back with the sizes, so a walk that
  * ended at a missing parent above where it meant to stop is refused, never
- * read as the end of history. When a read already owns the ancestry, choose
- * the same bounded candidate identities before consulting their record sizes.
+ * read as the end of history. Ancestry stays in SQLite, never a rebound JSON
+ * array of the Session history.
  * SQLite's octet_length(column) reads the byte count from record metadata,
  * without loading the text's overflow pages or a payload-length index.
  */
@@ -3060,31 +2913,6 @@ function readWindowSizes(
   before: number,
   rows: number,
 ): readonly Readonly<{ sequence: number; bytes: number }>[] {
-  let ancestry =
-    lineage.walk === "selected"
-      ? readAncestry(
-          owner,
-          lineage.sessionId,
-          lineage.tipId,
-          from === "oldest" ? { floor: after, ceiling: before - 1 } : undefined,
-        )
-      : undefined;
-  if (ancestry !== undefined) {
-    const candidates = sessionReads
-      .get(owner)
-      ?.ancestry?.filter(
-        (row) =>
-          row.sequence <= lineage.newestSequence &&
-          row.state !== "streaming" &&
-          row.sequence > after &&
-          row.sequence < before,
-      );
-    const last = from === "newest" ? candidates?.[rows - 1] : undefined;
-    ancestry = readAncestry(owner, lineage.sessionId, lineage.tipId, {
-      floor: last === undefined ? after : last.sequence - 1,
-      ceiling: before - 1,
-    });
-  }
   const direction = from === "newest" ? "DESC" : "ASC";
   const ends = `SELECT
          (SELECT json_group_array(json_array(sequence, bytes)) FROM (
@@ -3093,7 +2921,7 @@ function readWindowSizes(
              WHERE ${from === "newest" ? "" : "session_id = ? AND"}
                    state != 'streaming'
                AND sequence > ? AND sequence < ?
-               AND id IN (SELECT id FROM ${ancestry === undefined ? "branch" : "candidates"})
+               AND id IN (SELECT id FROM branch)
              ORDER BY sequence ${direction}
              LIMIT ?)) AS sizes,
          (SELECT parent_id FROM branch ORDER BY sequence ASC LIMIT 1)
@@ -3105,29 +2933,10 @@ function readWindowSizes(
                AND ${row}.sequence < ? AND ${row}.sequence > ?
           THEN 1 ELSE 0 END`;
   const raw =
-    ancestry !== undefined
+    from === "newest"
       ? owner.sql
           .exec(
-            `WITH ${ancestryTable("branch")},
-             candidates AS MATERIALIZED (
-               SELECT id FROM branch
-                WHERE state != 'streaming' AND sequence > ? AND sequence < ?
-                ORDER BY sequence ${direction} LIMIT ?
-             ) ${ends}`,
-            ancestry,
-            after,
-            before,
-            rows,
-            ...(from === "newest" ? [] : [lineage.sessionId]),
-            after,
-            before,
-            rows,
-          )
-          .toArray()
-      : from === "newest"
-        ? owner.sql
-            .exec(
-              `WITH RECURSIVE branch (id, parent_id, sequence, state, taken) AS (
+            `WITH RECURSIVE branch (id, parent_id, sequence, state, taken) AS (
                SELECT id, parent_id, sequence, state,
                       ${counts("session_entries")}
                  FROM session_entries
@@ -3142,30 +2951,30 @@ function readWindowSizes(
                   AND child.taken < ? AND child.sequence > ?
              )
              ${ends}`,
-              before,
-              after,
-              lineage.sessionId,
-              lineage.tipId,
-              before,
-              after,
-              lineage.sessionId,
-              rows,
-              after,
-              after,
-              before,
-              rows,
-            )
-            .toArray()
-        : lineageQuery(
-            owner,
-            lineage,
-            { floor: after },
-            ends,
+            before,
+            after,
             lineage.sessionId,
+            lineage.tipId,
+            before,
+            after,
+            lineage.sessionId,
+            rows,
+            after,
             after,
             before,
             rows,
-          );
+          )
+          .toArray()
+      : lineageQuery(
+          owner,
+          lineage,
+          { floor: after },
+          ends,
+          lineage.sessionId,
+          after,
+          before,
+          rows,
+        );
   const decoded = decodeWindowSizes(raw[0]);
   if (decoded._tag === "Failure")
     throw unavailable("Stored Session entry size is invalid");
@@ -3520,28 +3329,7 @@ export function readSelectedPath(
  * steps past it; a statement without targets reads only its starting row,
  * so a missing one is still refused.
  */
-function targetWalk(
-  sessionId: string,
-  tipId: string,
-  continues: string,
-  ancestry: string | undefined,
-) {
-  if (ancestry !== undefined)
-    return {
-      sql: `${ancestryTable("ancestors")},
-        stopped AS (
-          SELECT child.*,
-                 COALESCE(SUM(CASE WHEN ${continues} THEN 0 ELSE 1 END)
-                   OVER (ORDER BY child.sequence DESC
-                     ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS stops
-            FROM ancestors AS child
-        ),
-        walk AS (
-          SELECT id, parent_id, sequence, state FROM stopped WHERE stops = 0
-        )`,
-      bindings: [ancestry],
-      recursive: false,
-    };
+function targetWalk(sessionId: string, tipId: string, continues: string) {
   return {
     sql: `walk (id, parent_id, sequence, state) AS (
        SELECT id, parent_id, sequence, state
@@ -3561,9 +3349,8 @@ function targetWalk(
 }
 
 /**
- * A shared prefix can answer a target read only if it reaches that read's
- * stopping point without crossing an omitted gap. Otherwise run the original
- * target-bounded walk; a cache horizon is not evidence of damaged history.
+ * Answer ancestry in SQLite, stopping at the indexed targets. No identity
+ * list is materialized in JavaScript or rebound as a SQL parameter.
  */
 function readTargetIds(
   owner: SqliteOwner,
@@ -3573,38 +3360,18 @@ function readTargetIds(
   bindings: readonly SqliteValue[],
   continues: (row: string) => string,
 ): readonly string[] {
-  const ancestry = readAncestry(owner, sessionId, tipId);
-  const run = (shared: string | undefined) => {
-    const walk = targetWalk(sessionId, tipId, continues("child"), shared);
-    return owner.sql
-      .exec(
-        `WITH ${walk.recursive ? "RECURSIVE " : ""}targets AS MATERIALIZED (
-           ${targets}
-         ),
-         ${walk.sql}
-         ${walkSteps(continues("walk"))}`,
-        ...bindings,
-        ...walk.bindings,
-      )
-      .toArray();
-  };
-  let raw = run(ancestry);
-  if (ancestry !== undefined) {
-    const last = raw.at(-1);
-    if (last !== undefined) {
-      const deepest = decodeWalkStep(last);
-      if (deepest._tag === "Failure")
-        throw unavailable("Stored Session walk row is invalid");
-      if (
-        (deepest.success.continues === 1 &&
-          deepest.success.parent_id !== null) ||
-        readAncestry(owner, sessionId, tipId, {
-          floor: deepest.success.sequence - 1,
-        }) === undefined
-      )
-        raw = run(undefined);
-    }
-  }
+  const walk = targetWalk(sessionId, tipId, continues("child"));
+  const raw = owner.sql
+    .exec(
+      `WITH RECURSIVE targets AS MATERIALIZED (
+         ${targets}
+       ),
+       ${walk.sql}
+       ${walkSteps(continues("walk"))}`,
+      ...bindings,
+      ...walk.bindings,
+    )
+    .toArray();
   return walkedTargets(raw);
 }
 
@@ -3765,35 +3532,10 @@ function readContextWindow(
   later: readonly StoredSessionRow[];
 }> {
   const failures = lineageFailures.selected;
-  let ancestry = readAncestry(owner, sessionId, tipId);
-  // The seed owns this cache's compaction boundary. An ancestor tip can have an
-  // older boundary of its own (including one in an omitted historical gap).
-  if (sessionReads.get(owner)?.ancestry?.[0]?.id !== tipId)
-    ancestry = undefined;
-  const source =
-    ancestry === undefined
-      ? { sql: contextWalk, bindings: [sessionId, tipId, sessionId] }
-      : {
-          sql: `WITH ${ancestryTable("ancestors")},
-            boundary AS (
-              SELECT sequence, json_extract(data_json, '$.head') AS head
-                FROM session_entries
-               WHERE session_id = ? AND type = 'compaction'
-                 AND state != 'streaming'
-                 AND id IN (SELECT id FROM ancestors)
-               ORDER BY sequence DESC LIMIT 1
-            ),
-            walk AS (
-              SELECT * FROM ancestors
-               WHERE sequence >= COALESCE((
-                 SELECT ancestors.sequence FROM ancestors, boundary
-                  WHERE ancestors.id = boundary.head
-                    AND ancestors.state != 'streaming'
-                    AND ancestors.sequence <= boundary.sequence
-               ), 0)
-            )`,
-          bindings: [ancestry, sessionId],
-        };
+  const source = {
+    sql: contextWalk,
+    bindings: [sessionId, tipId, sessionId],
+  };
   const window = owner.sql
     .exec(
       `${source.sql}
@@ -4080,6 +3822,19 @@ function appendContextPath(
     !lineageHasSequence(owner, lineage, tip.sequence)
   )
     return undefined;
+  const sizes = readWindowSizes(
+    owner,
+    lineage,
+    "newest",
+    tip.sequence,
+    Number.MAX_SAFE_INTEGER,
+    lineageRowLimit + 1,
+  );
+  if (
+    sizes.length > lineageRowLimit ||
+    sizes.reduce((bytes, row) => bytes + row.bytes, 0) > lineageByteLimit
+  )
+    return undefined;
   const appended = lineageQuery(
     owner,
     lineage,
@@ -4124,16 +3879,57 @@ function appendContextPath(
  * descendant can reuse them and decode only its new rows. Keep at most one
  * Session and a bounded payload per reader, rather than retaining every
  * Session ever visited. Compaction and branch changes take a fresh window.
+ * If the kept context exceeds one bounded page, its optional meter is absent:
+ * opening a conversation must never load the run context to count it.
  */
 export function openSessionContextPathReader(owner: SqliteOwner) {
   let cached: (ContextPath & { sessionId: string }) | undefined;
-  return (sessionId: string): readonly StoredSessionRow[] => {
+  return (sessionId: string): readonly StoredSessionRow[] | undefined => {
     // This also refuses a Session whose lineage guard marked it damaged.
     const lineage = readSessionLineage(owner, { sessionId });
     let path: ContextPath | undefined;
     if (lineage !== undefined && cached?.sessionId === sessionId)
       path = appendContextPath(owner, sessionId, lineage, cached);
     if (path === undefined) {
+      if (lineage !== undefined) {
+        const page = readLineageWindow(owner, lineage, {
+          from: "newest",
+          rows: lineageRowLimit,
+        });
+        const boundary = [...page.rows]
+          .reverse()
+          .find(({ entry }) => entry.kind === "compaction");
+        const head =
+          boundary?.entry.kind === "compaction"
+            ? boundary.entry.head
+            : undefined;
+        const kept = page.rows.find(
+          ({ id, sequence }) =>
+            id === head &&
+            boundary !== undefined &&
+            sequence < boundary.sequence,
+        );
+        if (
+          kept === undefined &&
+          (page.more || page.rows[0]?.parentId !== null)
+        )
+          return undefined;
+        // An older cancellation can decide a kept command. Do not follow it
+        // outside this page merely to fill the optional context meter.
+        if (
+          kept !== undefined &&
+          owner.sql
+            .exec(
+              `SELECT 1 AS present FROM session_entries
+          INDEXED BY idx_session_entries_cancellation_target
+          WHERE session_id = ? AND type = 'cancellation' AND sequence < ? LIMIT 1`,
+              sessionId,
+              kept.sequence,
+            )
+            .toArray().length > 0
+        )
+          return undefined;
+      }
       const { rows, pictureBytes } = readContextPath(owner, { sessionId });
       path = { rows: Object.freeze(rows.map(footerRow)), pictureBytes };
     }

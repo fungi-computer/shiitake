@@ -559,7 +559,8 @@ it("a watched context update reads the appended rows without rereading the kept 
   Effect.runSync(prepareWoodstockSchema(measured.owner));
   const history = writeLargeSession(measured.owner, {
     sessionId: "incremental-context",
-    turns: 150,
+    // The cold footer fits its page; the moving watch must reuse it.
+    turns: 40,
     textBytes: 25_500,
   });
   const host = await memoryHost({ owner: measured.owner });

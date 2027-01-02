@@ -2,7 +2,6 @@
 import * as Effect from "effect/Effect";
 import { expect, it } from "vitest";
 
-import type { SqliteOwner } from "../src/index.js";
 import { memoryHost } from "../src/testing.js";
 import { prepareWoodstockSchema } from "../src/internal/woodstock/index.js";
 import * as woodstock from "../src/internal/woodstock/session-store.js";
@@ -18,7 +17,7 @@ import {
 } from "./fixtures/large-session.fixture.js";
 import { createNativeSqliteOwnerFixture } from "./fixtures/native-sqlite-owner.fixture.js";
 
-it("an explicit leaf on another branch remains readable after the shared ancestry is seeded", () => {
+it("explicit leaves on different branches stay readable within one atomic Session read", () => {
   const fixture = createNativeSqliteOwnerFixture();
   const { owner } = fixture;
   try {
@@ -172,20 +171,10 @@ it("an older model preference stays readable below the shared compaction and pag
   }
 });
 
-it("a public Session read traverses lineage at most once across cold, paged, branched and forked history", async () => {
+it("public Session reads stay bounded across cold, paged, branched and forked history", async () => {
   const fixture = createNativeSqliteOwnerFixture();
-  let walks = 0;
-  let reads = 0;
-  const owner: SqliteOwner = {
-    transactionSync: (operation) => fixture.owner.transactionSync(operation),
-    sql: {
-      exec: (statement, ...bindings) => {
-        if (/\bWITH\s+RECURSIVE\b/iu.test(statement)) walks += 1;
-        if (/^\s*(?:SELECT|WITH)\b/iu.test(statement)) reads += 1;
-        return fixture.owner.sql.exec(statement, ...bindings);
-      },
-    },
-  };
+  const measured = countMaterializedBytes(fixture.owner);
+  const owner = measured.owner;
   try {
     Effect.runSync(prepareWoodstockSchema(owner));
     const history = writeLargeSession(owner, {
@@ -202,13 +191,9 @@ it("a public Session read traverses lineage at most once across cold, paged, bra
         phase: string,
         input: Parameters<typeof session.read>[0],
       ) => {
-        walks = 0;
-        reads = 0;
+        measured.take();
         const snapshot = await target.read(input);
-        const cost = { walks, reads };
-        expect
-          .soft(cost.walks, `${phase} Session read: ${JSON.stringify(cost)}`)
-          .toBeLessThanOrEqual(1);
+        expect(measured.take(), phase).toBeLessThan(512 * 1_024);
         return snapshot;
       };
       let before: string | null = null;
@@ -353,4 +338,95 @@ it("an absent indexed preference does not materialize the kept context ancestry"
   if (small === undefined || large === undefined)
     throw new Error("Missing preference costs");
   expect(large).toBeLessThanOrEqual(small + 16_384);
+});
+
+it("opens an 18,000-entry never-compacted Session without materializing its ancestry or context", async () => {
+  const fixture = createNativeSqliteOwnerFixture();
+  const measured = countMaterializedBytes(fixture.owner);
+  try {
+    Effect.runSync(prepareWoodstockSchema(measured.owner));
+    const history = writeLargeSession(measured.owner, {
+      sessionId: "long-public-read",
+      turns: 6_000,
+      textBytes: 64,
+    });
+    const host = await memoryHost({ owner: measured.owner });
+    try {
+      measured.take();
+      const page = await host.agent
+        .session(history.sessionId)
+        .read({ limit: 20 });
+      const materialized = measured.take();
+      expect(page.messages).toHaveLength(20);
+      expect(page.messages.at(-1)?.id).toBe(history.turns.at(-1)?.assistantId);
+      expect(page.hasMore).toBe(true);
+      expect(materialized).toBeLessThan(512 * 1_024);
+      expect(page.context).toBeUndefined();
+      if (page.oldestCursor === null || page.oldestCursor === undefined)
+        throw new Error("Missing page cursor");
+      measured.take();
+      const older = await host.agent.session(history.sessionId).read({
+        limit: 20,
+        before: page.oldestCursor,
+      });
+      expect(measured.take()).toBeLessThan(512 * 1_024);
+      expect(older.messages).toHaveLength(20);
+      expect(
+        older.messages.some(({ id }) =>
+          page.messages.some((row) => row.id === id),
+        ),
+      ).toBe(false);
+      const session = host.agent.session(history.sessionId);
+      const watch = await session.watch({ limit: 20 });
+      const frames = watch.changes[Symbol.asyncIterator]();
+      try {
+        expect(watch.snapshot.messages).toHaveLength(20);
+        const update = (async () => {
+          for (;;) {
+            const item = await frames.next();
+            if (item.done)
+              throw new Error("Watch ended before the new message");
+            if (
+              item.value.kind === "update" &&
+              item.value.messages.some(({ value }) =>
+                JSON.stringify(value).includes("long-session-live-marker"),
+              )
+            )
+              return item.value;
+          }
+        })();
+        await session.command({
+          type: "operator",
+          requestId: "long-session-live",
+          author: "operator",
+          text: "long-session-live-marker",
+        });
+        expect((await update).cursor).not.toBe(page.cursor);
+      } finally {
+        await watch.close();
+        await frames.return?.();
+      }
+      const point = history.turns[19];
+      if (point === undefined) throw new Error("Missing branch point");
+      await session.command({ type: "branch", entryId: point.terminalId });
+      const branch = await session.read({ limit: 20 });
+      expect(branch.messages.at(-1)?.id).toBe(point.assistantId);
+      const compacted = writeLargeSession(measured.owner, {
+        sessionId: history.sessionId,
+        turns: 40,
+        textBytes: 64,
+        compactEvery: 20,
+        keepTurns: 4,
+      });
+      const compactedPage = await session.read({ limit: 20 });
+      expect(compactedPage.messages.at(-1)?.id).toBe(
+        compacted.turns.at(-1)?.assistantId,
+      );
+      expect(compactedPage.compactions?.length).toBeGreaterThan(0);
+    } finally {
+      await host.close();
+    }
+  } finally {
+    fixture.close();
+  }
 });

@@ -398,17 +398,13 @@ function subscriptionFrames(
                             )
                             .at(-1)
                         : undefined;
-                    // Capture the final moving page's stored context in the
-                    // same read transaction as its cursor. Model description
-                    // remains deferred until after that transaction.
+                    // Same-cursor updates still replace the context figure:
+                    // carry its cached count and resolve the current model
+                    // window. Description stays outside this transaction.
                     const context =
                       page.kind === "page" &&
                       !page.hasMore &&
-                      page.frames.some(
-                        (frame) =>
-                          frame.kind === "update" &&
-                          frame.cursor !== state.after,
-                      )
+                      page.frames.some((frame) => frame.kind === "update")
                         ? prepareSessionContext(
                             options,
                             sessionId,

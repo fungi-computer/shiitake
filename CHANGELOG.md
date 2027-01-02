@@ -1,5 +1,23 @@
 # @fungi.computer/shiitake
 
+## 0.36.18
+
+### Patch Changes
+
+- Changes since 0.36.17:
+
+  - fix(shiitake): keep counted context in same-cursor updates
+  - fix(shiitake): bound conversation opening ancestry
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/mycelium@0.6.57
+  - @fungi.computer/seam@0.3.3
+  - @fungi.computer/session-wire@0.3.19
+  - @fungi.computer/knapsack@0.7.13
+  - @fungi.computer/veil@0.18.11
+
 ## 0.36.17
 
 ### Patch Changes

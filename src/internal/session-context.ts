@@ -47,6 +47,7 @@ function settledContextTokens(
     contextPathReaders.set(options, read);
   }
   const path = read(sessionId);
+  if (path === undefined) return null;
   const messages = buildSessionContext(
     path,
     undefined,

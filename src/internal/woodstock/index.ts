@@ -47,7 +47,6 @@ import {
   type ClientReplayPage,
 } from "./client-projection.js";
 import { sessionIds } from "./identities.js";
-import { decodeWoodstockCursor } from "./cursor.js";
 import { openProgress, openToolProgress } from "./progress.js";
 import {
   sameStoredSessionEntry,
@@ -583,23 +582,17 @@ export function readSession<A>(
   return storeEffect(() => {
     const id = decodeClientSessionId(sessionId);
     const options = decodeClientReadOptions(input);
-    return withSessionRead(
-      owner,
-      id,
-      () =>
-        complete(
-          readClientSnapshot(
-            owner,
-            id,
-            options,
-            activity(),
-            projectExtensions,
-            createdBy,
-          ),
+    return withSessionRead(owner, id, () =>
+      complete(
+        readClientSnapshot(
+          owner,
+          id,
+          options,
+          activity(),
+          projectExtensions,
+          createdBy,
         ),
-      options.before === undefined
-        ? undefined
-        : decodeWoodstockCursor(options.before)?.sequence,
+      ),
     );
   });
 }

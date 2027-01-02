@@ -805,6 +805,7 @@ describe("a context read bounds the picture bytes it loads (Node, node:sqlite)",
         append(owner, sessionId, command(sessionIds.work.generate(), content));
         const full = woodstock.readSessionContextPath(owner, { sessionId });
         const cached = read(sessionId);
+        if (cached === undefined) throw new Error("Missing bounded context");
         // A second read at this tip returns the window still held by the reader.
         expect(read(sessionId)).toBe(cached);
         expect(contextTokens(cached)).toBe(contextTokens(full));
@@ -826,6 +827,7 @@ describe("a context read bounds the picture bytes it loads (Node, node:sqlite)",
       const looked = lookAtPictures(owner, sessionId, 1, 128);
       const read = woodstock.openSessionContextPathReader(owner);
       const cached = read(sessionId);
+      if (cached === undefined) throw new Error("Missing bounded context");
       const full = woodstock.readSessionContextPath(owner, { sessionId });
       expect(JSON.stringify(cached)).not.toContain(looked.picture(0));
       const messages = (rows: typeof full) =>
@@ -837,7 +839,7 @@ describe("a context read bounds the picture bytes it loads (Node, node:sqlite)",
     });
   });
 
-  it("counts the same pictures as a fresh read when an append pushes old ones out", () => {
+  it("leaves the footer unknown rather than loading pictures beyond its bounded page", () => {
     withStore((store) => {
       const sessionId = "footer-cutoff";
       woodstock.boundLoadedPictures(store);
@@ -847,21 +849,14 @@ describe("a context read bounds the picture bytes it loads (Node, node:sqlite)",
         data: "A".repeat(1_000_000),
         mimeType: "image/png",
       } as const;
-      const send = () => {
+      for (let n = 0; n < 21; n++)
         append(store, sessionId, command(sessionIds.work.generate(), [image]));
-        return read(sessionId);
-      };
-      const first = send()[0];
-      for (let n = 2; n < 20; n++) send();
-      const before = send();
-      // The first marker is still reusable, though the images could not fit.
-      expect(before[0]).toBe(first);
-      const fresh = () =>
-        woodstock.readSessionContextPath(store, { sessionId });
-      expect(contextTokens(before)).toBe(contextTokens(fresh()));
-      const after = send();
-      expect(JSON.stringify(after[0])).toContain("no longer sent");
-      expect(contextTokens(after)).toBe(contextTokens(fresh()));
+      expect(read(sessionId)).toBeUndefined();
+      // Only the optional meter is absent. Model context keeps its existing
+      // picture-placement policy and the saved transcript stays untouched.
+      const fresh = woodstock.readSessionContextPath(store, { sessionId });
+      expect(fresh).toHaveLength(21);
+      expect(contextTokens(fresh)).toBeGreaterThan(0);
     });
   });
 
