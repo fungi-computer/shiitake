@@ -837,6 +837,29 @@ outside request, or states a reply.
 
 ---
 
+### receivedMemberWorkMeta()
+
+```ts
+function receivedMemberWorkMeta(meta, member): Json;
+```
+
+The same facts for work a Team member wrote themselves, through a channel of
+their Team. The author is that member, never an Agent standing in for them, so
+everything downstream reads a person where a person wrote.
+
+#### Parameters
+
+| Parameter | Type                                                  |
+| --------- | ----------------------------------------------------- |
+| `meta`    | `Json` \| `undefined`                                 |
+| `member`  | `Readonly`\<\{ `id`: `string`; `name`: `string`; \}\> |
+
+#### Returns
+
+`Json`
+
+---
+
 ### receivedReplyContent()
 
 ```ts

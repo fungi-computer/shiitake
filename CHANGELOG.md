@@ -1,5 +1,32 @@
 # @fungi.computer/shiitake
 
+## 0.37.0
+
+### Minor Changes
+
+- Changes since 0.36.18:
+
+  - perf(shiitake): reduce cold Session history reads
+  - fix: the review's seven on the receiving side
+  - feat(local): a member's own channel letter becomes their own work
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.69.3
+  - @fungi.computer/bird-dog@0.4.0
+  - @fungi.computer/cairn@0.1.4
+  - @fungi.computer/knapsack@0.7.14
+  - @fungi.computer/session-wire@0.3.20
+  - @fungi.computer/carrier@0.6.1
+  - @fungi.computer/mule@0.7.4
+  - @fungi.computer/mycelium@0.6.58
+  - @fungi.computer/veil@0.18.12
+  - @fungi.computer/watchdog@0.6.1
+  - @fungi.computer/seam@0.3.4
+
 ## 0.36.18
 
 ### Patch Changes

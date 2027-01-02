@@ -482,6 +482,26 @@ function agentMailRoute(
 }
   | {
   from: {
+     kind: "channel-member";
+     teamId: string;
+     bindingId: string;
+     memberId: string;
+     memberName: string;
+  };
+  replyTo: readonly [];
+  reply?: undefined;
+  key: string;
+  to: {
+     kind: "agent";
+     agentId: string;
+     sessionId?: string;
+  };
+  content: string;
+  createdAt: number;
+  meta?: Json | undefined;
+}
+  | {
+  from: {
      kind: "system";
      systemId: "hub";
   };
@@ -527,6 +547,26 @@ function agentMailRoute(
      sessionId?: string;
   };
   replyTo: readonly object[];
+  content: string;
+  createdAt: number;
+  meta?: Json | undefined;
+}
+  | {
+  from: {
+     kind: "channel-member";
+     teamId: string;
+     bindingId: string;
+     memberId: string;
+     memberName: string;
+  };
+  replyTo: readonly [];
+  reply?: undefined;
+  key: string;
+  to: {
+     kind: "agent";
+     agentId: string;
+     sessionId?: string;
+  };
   content: string;
   createdAt: number;
   meta?: Json | undefined;
@@ -584,6 +624,26 @@ function agentMailRoute(
 }
   | {
   from: {
+     kind: "channel-member";
+     teamId: string;
+     bindingId: string;
+     memberId: string;
+     memberName: string;
+  };
+  replyTo: readonly [];
+  reply?: undefined;
+  key: string;
+  to: {
+     kind: "agent";
+     agentId: string;
+     sessionId?: string;
+  };
+  content: string;
+  createdAt: number;
+  meta?: Json | undefined;
+}
+  | {
+  from: {
      kind: "system";
      systemId: "hub";
   };
@@ -629,6 +689,26 @@ function agentMailRoute(
      sessionId?: string;
   };
   replyTo: readonly object[];
+  content: string;
+  createdAt: number;
+  meta?: Json | undefined;
+}
+  | {
+  from: {
+     kind: "channel-member";
+     teamId: string;
+     bindingId: string;
+     memberId: string;
+     memberName: string;
+  };
+  replyTo: readonly [];
+  reply?: undefined;
+  key: string;
+  to: {
+     kind: "agent";
+     agentId: string;
+     sessionId?: string;
+  };
   content: string;
   createdAt: number;
   meta?: Json | undefined;
@@ -701,18 +781,27 @@ retries.
 `outcome`: `"undeliverable"`; `reason`: `"recipient_left"`; \}; `key`: `string`;
 `to`: \{ `kind`: `"agent"`; `agentId`: `string`; `sessionId?`: `string`; \};
 `replyTo`: readonly `object`[]; `content`: `string`; `createdAt`: `number`;
-`meta?`: Json \| undefined; \} \| \{ `from`: \{ `kind`: `"system"`; `systemId`:
-`"hub"`; \}; `reply`: \{ `outcome`: `"undeliverable"`; `reason`:
-`"recipient_offline"`; \}; `key`: `string`; `to`: \{ `kind`: `"agent"`;
-`agentId`: `string`; `sessionId?`: `string`; \}; `replyTo`: readonly `object`[];
-`content`: `string`; `createdAt`: `number`; `meta?`: Json \| undefined; \}, \|
-\{ `from`: \{ `kind`: `"agent"`; `agentId`: `string`; `sessionId`: `string`; \};
-`reply?`: \| \{ `commandId`: `string`; `outcome`: `"completed"` \| `"failed"` \|
-`"cancelled"` \| `"interrupted"` \| `"outcome_unknown"`; `diagnostic?`:
-`string`; `waitingOnYou?`: readonly `object`[]; \} \| \{ `outcome`:
-`"accepted"`; `commandId`: `string`; \} \| \{ `outcome`: `"undeliverable"`;
-`reason`: `"recipient_left"`; \}; `key`: `string`; `to`: \{ `kind`: `"agent"`;
-`agentId`: `string`; `sessionId?`: `string`; \}; `replyTo`: readonly `object`[];
+`meta?`: Json \| undefined; \} \| \{ `from`: \{ `kind`: `"channel-member"`;
+`teamId`: `string`; `bindingId`: `string`; `memberId`: `string`; `memberName`:
+`string`; \}; `replyTo`: readonly \[\]; `reply?`: `undefined`; `key`: `string`;
+`to`: \{ `kind`: `"agent"`; `agentId`: `string`; `sessionId?`: `string`; \};
+`content`: `string`; `createdAt`: `number`; `meta?`: Json \| undefined; \} \| \{
+`from`: \{ `kind`: `"system"`; `systemId`: `"hub"`; \}; `reply`: \{ `outcome`:
+`"undeliverable"`; `reason`: `"recipient_offline"`; \}; `key`: `string`; `to`:
+\{ `kind`: `"agent"`; `agentId`: `string`; `sessionId?`: `string`; \};
+`replyTo`: readonly `object`[]; `content`: `string`; `createdAt`: `number`;
+`meta?`: Json \| undefined; \}, \| \{ `from`: \{ `kind`: `"agent"`; `agentId`:
+`string`; `sessionId`: `string`; \}; `reply?`: \| \{ `commandId`: `string`;
+`outcome`: `"completed"` \| `"failed"` \| `"cancelled"` \| `"interrupted"` \|
+`"outcome_unknown"`; `diagnostic?`: `string`; `waitingOnYou?`: readonly
+`object`[]; \} \| \{ `outcome`: `"accepted"`; `commandId`: `string`; \} \| \{
+`outcome`: `"undeliverable"`; `reason`: `"recipient_left"`; \}; `key`: `string`;
+`to`: \{ `kind`: `"agent"`; `agentId`: `string`; `sessionId?`: `string`; \};
+`replyTo`: readonly `object`[]; `content`: `string`; `createdAt`: `number`;
+`meta?`: Json \| undefined; \} \| \{ `from`: \{ `kind`: `"channel-member"`;
+`teamId`: `string`; `bindingId`: `string`; `memberId`: `string`; `memberName`:
+`string`; \}; `replyTo`: readonly \[\]; `reply?`: `undefined`; `key`: `string`;
+`to`: \{ `kind`: `"agent"`; `agentId`: `string`; `sessionId?`: `string`; \};
 `content`: `string`; `createdAt`: `number`; `meta?`: Json \| undefined; \} \| \{
 `from`: \{ `kind`: `"system"`; `systemId`: `"hub"`; \}; `reply`: \{ `outcome`:
 `"undeliverable"`; `reason`: `"recipient_offline"`; \}; `key`: `string`; `to`:
@@ -727,34 +816,43 @@ retries.
 `"recipient_left"`; \}; `key`: `string`; `to`: \{ `kind`: `"agent"`; `agentId`:
 `string`; `sessionId?`: `string`; \}; `replyTo`: readonly `object`[]; `content`:
 `string`; `createdAt`: `number`; `meta?`: Json \| undefined; \} \| \{ `from`: \{
-`kind`: `"system"`; `systemId`: `"hub"`; \}; `reply`: \{ `outcome`:
-`"undeliverable"`; `reason`: `"recipient_offline"`; \}; `key`: `string`; `to`:
-\{ `kind`: `"agent"`; `agentId`: `string`; `sessionId?`: `string`; \};
-`replyTo`: readonly `object`[]; `content`: `string`; `createdAt`: `number`;
-`meta?`: Json \| undefined; \}, \| \{ `from`: \{ `kind`: `"agent"`; `agentId`:
-`string`; `sessionId`: `string`; \}; `reply?`: \| \{ `commandId`: `string`;
-`outcome`: `"completed"` \| `"failed"` \| `"cancelled"` \| `"interrupted"` \|
-`"outcome_unknown"`; `diagnostic?`: `string`; `waitingOnYou?`: readonly
-`object`[]; \} \| \{ `outcome`: `"accepted"`; `commandId`: `string`; \} \| \{
-`outcome`: `"undeliverable"`; `reason`: `"recipient_left"`; \}; `key`: `string`;
-`to`: \{ `kind`: `"agent"`; `agentId`: `string`; `sessionId?`: `string`; \};
-`replyTo`: readonly `object`[]; `content`: `string`; `createdAt`: `number`;
-`meta?`: Json \| undefined; \} \| \{ `from`: \{ `kind`: `"system"`; `systemId`:
-`"hub"`; \}; `reply`: \{ `outcome`: `"undeliverable"`; `reason`:
+`kind`: `"channel-member"`; `teamId`: `string`; `bindingId`: `string`;
+`memberId`: `string`; `memberName`: `string`; \}; `replyTo`: readonly \[\];
+`reply?`: `undefined`; `key`: `string`; `to`: \{ `kind`: `"agent"`; `agentId`:
+`string`; `sessionId?`: `string`; \}; `content`: `string`; `createdAt`:
+`number`; `meta?`: Json \| undefined; \} \| \{ `from`: \{ `kind`: `"system"`;
+`systemId`: `"hub"`; \}; `reply`: \{ `outcome`: `"undeliverable"`; `reason`:
 `"recipient_offline"`; \}; `key`: `string`; `to`: \{ `kind`: `"agent"`;
 `agentId`: `string`; `sessionId?`: `string`; \}; `replyTo`: readonly `object`[];
-`content`: `string`; `createdAt`: `number`; `meta?`: Json \| undefined; \}\> &
-`Omit`\<`Readonly`\<\{ `addressKind`: `string`; `deadlineMs?`: `number`;
-`attemptLeaseMs?`: `number`; `address`: `Codec`\<`unknown`, `unknown`\>;
-`event`: `Codec`\<`unknown`, `unknown`\>; `encodeEnvelope`: (`envelope`) =>
-`object`; `parseDelivery`: (`envelope`) => `object`; `prepareEnvelope?`:
-(`envelope`, `signal`) => `Promise`\<\{ `key`: `string`; `kind`: `string`;
-`address`: `unknown`; `event`: `unknown`; \}\>; `coveredEnvelope?`: (`envelope`)
-=> `boolean`; `recordDelivered?`: (`envelope`) => `void`; `nameOf`: (`envelope`)
-=> `string`; `namespace`: `Readonly`\<\{ `getByName`: (`name`) => `Readonly`\<\{
-`deliver`: (`envelope`) => `Promise`\<...\>; \}\>; \}\>; `recordCursor?`:
-(`envelope`, `cursor`) => `void`; `recordRefused?`: (`envelope`) => `void`;
-\}\>, `"event"` \| `"address"`\>
+`content`: `string`; `createdAt`: `number`; `meta?`: Json \| undefined; \}, \|
+\{ `from`: \{ `kind`: `"agent"`; `agentId`: `string`; `sessionId`: `string`; \};
+`reply?`: \| \{ `commandId`: `string`; `outcome`: `"completed"` \| `"failed"` \|
+`"cancelled"` \| `"interrupted"` \| `"outcome_unknown"`; `diagnostic?`:
+`string`; `waitingOnYou?`: readonly `object`[]; \} \| \{ `outcome`:
+`"accepted"`; `commandId`: `string`; \} \| \{ `outcome`: `"undeliverable"`;
+`reason`: `"recipient_left"`; \}; `key`: `string`; `to`: \{ `kind`: `"agent"`;
+`agentId`: `string`; `sessionId?`: `string`; \}; `replyTo`: readonly `object`[];
+`content`: `string`; `createdAt`: `number`; `meta?`: Json \| undefined; \} \| \{
+`from`: \{ `kind`: `"channel-member"`; `teamId`: `string`; `bindingId`:
+`string`; `memberId`: `string`; `memberName`: `string`; \}; `replyTo`: readonly
+\[\]; `reply?`: `undefined`; `key`: `string`; `to`: \{ `kind`: `"agent"`;
+`agentId`: `string`; `sessionId?`: `string`; \}; `content`: `string`;
+`createdAt`: `number`; `meta?`: Json \| undefined; \} \| \{ `from`: \{ `kind`:
+`"system"`; `systemId`: `"hub"`; \}; `reply`: \{ `outcome`: `"undeliverable"`;
+`reason`: `"recipient_offline"`; \}; `key`: `string`; `to`: \{ `kind`:
+`"agent"`; `agentId`: `string`; `sessionId?`: `string`; \}; `replyTo`: readonly
+`object`[]; `content`: `string`; `createdAt`: `number`; `meta?`: Json \|
+undefined; \}\> & `Omit`\<`Readonly`\<\{ `addressKind`: `string`; `deadlineMs?`:
+`number`; `attemptLeaseMs?`: `number`; `address`: `Codec`\<`unknown`,
+`unknown`\>; `event`: `Codec`\<`unknown`, `unknown`\>; `encodeEnvelope`:
+(`envelope`) => `object`; `parseDelivery`: (`envelope`) => `object`;
+`prepareEnvelope?`: (`envelope`, `signal`) => `Promise`\<\{ `key`: `string`;
+`kind`: `string`; `address`: `unknown`; `event`: `unknown`; \}\>;
+`coveredEnvelope?`: (`envelope`) => `boolean`; `recordDelivered?`: (`envelope`)
+=> `void`; `nameOf`: (`envelope`) => `string`; `namespace`: `Readonly`\<\{
+`getByName`: (`name`) => `Readonly`\<\{ `deliver`: (`envelope`) =>
+`Promise`\<...\>; \}\>; \}\>; `recordCursor?`: (`envelope`, `cursor`) => `void`;
+`recordRefused?`: (`envelope`) => `void`; \}\>, `"event"` \| `"address"`\>
 
 ---
 

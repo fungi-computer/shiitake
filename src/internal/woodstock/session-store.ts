@@ -2914,13 +2914,15 @@ function readWindowSizes(
   rows: number,
 ): readonly Readonly<{ sequence: number; bytes: number }>[] {
   const direction = from === "newest" ? "DESC" : "ASC";
+  // Keep branch membership, but seek exact positions through the existing
+  // Session index; a min/max range could cross a large abandoned sibling.
   const ends = `SELECT
          (SELECT json_group_array(json_array(sequence, bytes)) FROM (
             SELECT sequence, octet_length(data_json) AS bytes
               FROM session_entries
-             WHERE ${from === "newest" ? "" : "session_id = ? AND"}
-                   state != 'streaming'
+             WHERE session_id = ? AND state != 'streaming'
                AND sequence > ? AND sequence < ?
+               ${from === "newest" ? "AND sequence IN (SELECT sequence FROM branch)" : ""}
                AND id IN (SELECT id FROM branch)
              ORDER BY sequence ${direction}
              LIMIT ?)) AS sizes,
@@ -2960,6 +2962,7 @@ function readWindowSizes(
             lineage.sessionId,
             rows,
             after,
+            lineage.sessionId,
             after,
             before,
             rows,
@@ -3209,14 +3212,21 @@ export function readLineageWorkFacts(
       cancellations: new Map<string, Json>(),
     });
   const works = JSON.stringify([...workIds]);
+  // Separate extrema let the work/sequence index stop at each end. Combining
+  // MIN and MAX in one aggregate would visit every retained row of each work.
+  // Visit requested works in index order rather than their page encounter order.
   const bounds = decodeWorkBounds(
     owner.sql
       .exec(
         `SELECT MIN(oldest) AS oldest, MAX(newest) AS newest FROM (
-           SELECT MIN(sequence) AS oldest, MAX(sequence) AS newest
-             FROM session_entries INDEXED BY idx_session_entries_work
-            WHERE work_id IN (SELECT value FROM json_each(?))
-              AND session_id = ?
+           SELECT
+             (SELECT MIN(sequence)
+                FROM session_entries INDEXED BY idx_session_entries_work
+               WHERE work_id = works.value AND session_id = ?) AS oldest,
+             (SELECT MAX(sequence)
+                FROM session_entries INDEXED BY idx_session_entries_work
+               WHERE work_id = works.value AND session_id = ?) AS newest
+             FROM (SELECT value FROM json_each(?) ORDER BY value) AS works
            UNION ALL
            SELECT MIN(sequence), MAX(sequence) FROM session_entries
                   INDEXED BY idx_session_entries_cancellation_target
@@ -3224,8 +3234,9 @@ export function readLineageWorkFacts(
               AND json_extract(data_json, '$.targetWorkId')
                   IN (SELECT value FROM json_each(?))
          )`,
-        works,
         lineage.sessionId,
+        lineage.sessionId,
+        works,
         lineage.sessionId,
         works,
       )
@@ -3541,8 +3552,10 @@ function readContextWindow(
       `${source.sql}
        SELECT ${measuredColumns}
          FROM session_entries
-        WHERE id IN (SELECT id FROM walk) AND state != 'streaming'`,
+        WHERE session_id = ? AND sequence IN (SELECT sequence FROM walk)
+          AND id IN (SELECT id FROM walk) AND state != 'streaming'`,
       ...source.bindings,
+      sessionId,
     )
     .toArray()
     .map(parseMeasuredRow);

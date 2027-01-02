@@ -72,7 +72,7 @@ const budgets = { reserveTokens: 16_384, backgroundTokens: 23_616 };
  * which placement rereads) or prepared, issues for its kept window.
  */
 const contextWindowRead =
-  "WHERE id IN (SELECT id FROM walk) AND state != 'streaming'";
+  "AND id IN (SELECT id FROM walk) AND state != 'streaming'";
 
 function deferred() {
   let resolve: () => void = () => undefined;

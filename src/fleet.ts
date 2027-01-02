@@ -624,10 +624,29 @@ export function receivedWorkMeta(
   meta: Json | undefined,
   sender: Readonly<{ id: string; name: string }>,
 ): Json {
+  return receivedAuthoredWorkMeta(meta, { ...sender, kind: "agent" });
+}
+
+/**
+ * The same facts for work a Team member wrote themselves, through a channel
+ * of their Team. The author is that member, never an Agent standing in for
+ * them, so everything downstream reads a person where a person wrote.
+ */
+export function receivedMemberWorkMeta(
+  meta: Json | undefined,
+  member: Readonly<{ id: string; name: string }>,
+): Json {
+  return receivedAuthoredWorkMeta(meta, { ...member, kind: "member" });
+}
+
+function receivedAuthoredWorkMeta(
+  meta: Json | undefined,
+  author: Readonly<{ kind: "agent" | "member"; id: string; name: string }>,
+): Json {
   const { workOrigin, delegation } = FungiMessageMetaSchema.parse(
     delegationWorkMeta(meta),
   );
-  const line: Record<string, Json> = authorMeta({ ...sender, kind: "agent" });
+  const line: Record<string, Json> = authorMeta(author);
   if (delegation !== undefined) {
     const { ancestors, maxDepth, steer, goal } = delegation;
     line.delegation = {
