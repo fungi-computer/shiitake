@@ -1722,13 +1722,15 @@ function nextSequence(owner: SqliteOwner, sessionId: string): number {
 function nextAdmissionSequence(owner: SqliteOwner, sessionId: string): number {
   const raw = owner.sql
     .exec(
+      // Aggregate each side first so existing indexes can seek their newest
+      // match; the outer maximum then combines at most two values.
       `SELECT COALESCE(MAX(sequence), 0) + 1 AS next_sequence
          FROM (
-           SELECT sequence
+           SELECT MAX(sequence) AS sequence
              FROM session_command_admissions
             WHERE session_id = ?
            UNION ALL
-           SELECT sequence
+           SELECT MAX(sequence) AS sequence
              FROM session_entries
             WHERE session_id = ? AND type = 'command'
          )`,

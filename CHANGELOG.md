@@ -1,5 +1,13 @@
 # @fungi.computer/shiitake
 
+## 0.36.17
+
+### Patch Changes
+
+- Changes since 0.36.16:
+
+  - perf(shiitake): seek command admission maxima before combining
+
 ## 0.36.16
 
 ### Patch Changes
